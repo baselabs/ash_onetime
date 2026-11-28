@@ -3182,6 +3182,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
       Enum.find_value(frames, &finished_receiver_actions/1) ||
         Enum.find_value(frames, &hello_receiver_actions/1) ||
         Enum.find_value(frames, &legacy_receiver_actions/1) ||
+        Enum.find_value(frames, &certificate_receiver_actions(&1, version)) ||
         Enum.find_value(frames, &active_receiver_actions(&1, version))
 
     cond do
@@ -3214,6 +3215,19 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
        do: []
 
   defp legacy_receiver_actions(_frame), do: nil
+
+  defp certificate_receiver_actions(
+         %{
+           source: %{mfa: {:ssl_gen_statem, :connection, 3}},
+           event: %{value: {{:call, from}, :peer_certificate}}
+         },
+         version
+       ) do
+    certificate = version.data |> elem(8) |> elem(3)
+    [{:reply, from, {:ok, certificate}}]
+  end
+
+  defp certificate_receiver_actions(_frame, _version), do: nil
 
   defp active_receiver_actions(
          %{
@@ -9143,8 +9157,11 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
     options = elem(original, 4)
     specific = elem(original, 7)
     previous_states = elem(original, 10)
+    version = elem(elem(original, 3), 5)
 
-    with {3, 4} = version <- elem(elem(original, 3), 5),
+    # SSL chooses the handshake encoder from the pre-retry connection version.
+    with true <- version in [{3, 3}, {3, 4}],
+         {3, 4} <- elem(elem(current, 3), 5),
          {[retry, first | _], _} <- elem(elem(original, 6), 3),
          {[^retry, [254, 0, 0, _, _] | _] = messages, _} = previous_history <- elem(handshake, 3),
          {:key_share_client_hello, [{:key_share_entry, group, private}]} <- elem(handshake, 30),

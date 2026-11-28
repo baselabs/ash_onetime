@@ -8,7 +8,10 @@ defmodule AshOnetime.Delivery.ComparatorSchedulingTest do
 
   @partition_file Path.expand("../../../.github/test-shards.json", __DIR__)
   @external_resource @partition_file
-  @partitions @partition_file |> File.read!() |> Jason.decode!() |> Map.fetch!("scheduling_shards")
+  @partitions @partition_file
+              |> File.read!()
+              |> Jason.decode!()
+              |> Map.fetch!("scheduling_shards")
   @shards_by_path for(
                     shard <- @partitions,
                     ordinal <- shard["path_indices"],

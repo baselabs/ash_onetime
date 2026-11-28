@@ -621,7 +621,16 @@
         1,
         2,
         3,
-        4,
+        4
+      ]
+    },
+    {
+      "name": "external_retire_e_first_tail",
+      "action": "external_retire",
+      "values": [
+        "ve"
+      ],
+      "path_indices": [
         5,
         6,
         7,
@@ -812,7 +821,7 @@
     {"name": "2", "path_indices": [5, 6, 7, 8, 9]},
     {"name": "3", "path_indices": [10, 11, 12, 13, 14]},
     {"name": "4", "path_indices": [15, 16]},
-    {"name": "5", "path_indices": [20, 21, 22, 23, 24]},
+    {"name": "5", "path_indices": [20, 21]},
     {"name": "6", "path_indices": [25, 26, 27, 28, 29]},
     {"name": "7", "path_indices": [30, 31]},
     {"name": "8", "path_indices": [35, 36, 37, 38, 39]},
@@ -846,7 +855,7 @@
     {"name": "36", "path_indices": [173, 174]},
     {"name": "37", "path_indices": [57, 58, 59]},
     {"name": "38", "path_indices": [122]},
-    {"name": "39", "path_indices": [171, 172]},
+    {"name": "39", "path_indices": [171]},
     {"name": "40", "path_indices": [17, 18, 19]},
     {"name": "41", "path_indices": [87]},
     {"name": "42", "path_indices": [127, 128, 129]},
@@ -865,6 +874,8 @@
     {"name": "55", "path_indices": [138, 139]},
     {"name": "56", "path_indices": [157]},
     {"name": "57", "path_indices": [158, 159]},
-    {"name": "58", "path_indices": [162, 163, 164]}
+    {"name": "58", "path_indices": [162, 163, 164]},
+    {"name": "59", "path_indices": [22, 23, 24]},
+    {"name": "60", "path_indices": [172]}
   ]
 }

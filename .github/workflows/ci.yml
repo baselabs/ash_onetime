@@ -178,8 +178,8 @@ jobs:
     name: "Comparator matrix (PostgreSQL ${{ matrix.postgres.major }}, ${{ matrix.route }})"
     needs: toolchain
     runs-on: ubuntu-24.04
-    # New tuple partitions halve each local path batch; no merged green run yet.
-    timeout-minutes: 90
+    # Split the matrix partition that reached the ExUnit deadline in Work 46165450887.
+    timeout-minutes: 90 # split shards have no green run yet
     strategy:
       fail-fast: false
       matrix:
@@ -207,7 +207,7 @@ jobs:
     name: "Comparator scheduling (PostgreSQL ${{ matrix.postgres.major }}, ${{ matrix.shard.name }})"
     needs: toolchain
     runs-on: ubuntu-24.04
-    # Work 46153761311 measured several scheduling shards above 45 minutes.
+    # Split scheduling partitions above 45 minutes in Work 46165450887.
     timeout-minutes: 90 # split shards have no green run yet
     strategy:
       fail-fast: false
