@@ -29,8 +29,8 @@ inputs:
     description: matrix, scheduling, native or controls
     required: true
   selector:
-    description: Native, route or scheduling shard name; empty for controls
-    default: ''
+    description: Native, route, scheduling or controls shard name
+    required: true
 runs:
   using: composite
   steps:

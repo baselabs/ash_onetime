@@ -60,6 +60,7 @@ jobs:
       matrix_routes: ${{ steps.test-shards.outputs.matrix_routes }}
       scheduling_shards: ${{ steps.test-shards.outputs.scheduling_shards }}
       native_shards: ${{ steps.test-shards.outputs.native_shards }}
+      control_shards: ${{ steps.test-shards.outputs.control_shards }}
       postgres_all_lanes: ${{ steps.versions.outputs.postgres_all_lanes }}
       mutation_shards: ${{ steps.test-shards.outputs.mutation_shards }}
       default_branch: ${{ steps.ref.outputs.default_branch }}
@@ -207,8 +208,8 @@ jobs:
     name: "Native connection prerequisites ${{ matrix.shard }} (PostgreSQL ${{ matrix.postgres.major }})"
     needs: toolchain
     runs-on: ubuntu-24.04
-    # Split from Work 45265968417 (cold PG18 44m12s); no green partition run yet.
-    timeout-minutes: 90
+    # Slowest cold partition: 34m06s on Work 46184381556.
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:
@@ -235,13 +236,18 @@ jobs:
           selector: ${{ matrix.shard }}
 
   comparator-controls:
-    name: "Comparator controls"
+    name: "Comparator controls ${{ matrix.shard }}"
     needs: [toolchain, comparator-native]
     runs-on: ubuntu-24.04
-    # Cached 28m50s on Work 44873694440, plus historical 57s cold setup delta; remeasure cold.
+    # Split after both combined jobs hit the 60-minute limit on Work 46184381556.
+    # No green run of these partitions yet.
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.toolchain.outputs.control_shards) }}
     env:
-      ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-comparator-controls"
+      ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-comparator-controls-${{ strategy.job-index }}"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -255,6 +261,7 @@ jobs:
           postgres-client: ${{ needs.toolchain.outputs.postgres_client }}
           pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
           lane: controls
+          selector: ${{ matrix.shard }}
 
   mutations:
     name: "Mutation battery ${{ matrix.shard }}"

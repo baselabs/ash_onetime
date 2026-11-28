@@ -11,9 +11,24 @@ import subprocess
 import sys
 
 
+CONTROL_TESTS = {
+    "observations": [
+        "comparator_controls_test.exs",
+        "comparator_positive_controls_test.exs",
+        "exit_boundary_controls_test.exs",
+    ],
+    "finalize-1": ["comparator_matrix_test.exs"],
+    "finalize-2": ["comparator_matrix_test.exs"],
+    "mutation-1": ["comparator_mutations_test.exs"],
+    "mutation-2": ["comparator_mutations_test.exs"],
+    "mutation-3": ["comparator_mutations_test.exs"],
+}
+
+
 def configuration():
     data = json.loads(Path(".github/test-shards.json").read_text())
     data["mutation_shards"] = json.loads(Path(".github/mutation-shards.json").read_text())
+    data["control_shards"] = list(CONTROL_TESTS)
     natives = data["native_shards"]
     if not natives or len(natives) != len(set(natives)) or any(not name for name in natives):
         raise ValueError("native shards must have unique, nonempty names")
@@ -91,13 +106,12 @@ def main(arguments):
     elif lane == "native" and selector in data["native_shards"]:
         command += [directory + "comparator_controls_test.exs", "--only",
                     f"connection_streams:{selector}"]
-    elif lane == "controls" and selector == "":
-        command += [directory + name for name in [
-            "comparator_controls_test.exs", "comparator_matrix_test.exs",
-            "comparator_mutations_test.exs", "comparator_positive_controls_test.exs",
-            "exit_boundary_controls_test.exs",
-        ]]
-        command += ["--exclude", "full_matrix", "--exclude", "connection_streams"]
+    elif lane == "controls" and selector in CONTROL_TESTS:
+        command += [directory + name for name in CONTROL_TESTS[selector]]
+        if selector == "observations":
+            command += ["--exclude", "full_matrix", "--exclude", "connection_streams"]
+        else:
+            command += ["--only", f"comparator_control_shard:{selector}"]
     else:
         raise ValueError("unknown comparator lane or selector")
     return subprocess.run(command, check=False).returncode

@@ -16,6 +16,7 @@ defmodule AshOnetime.Delivery.ComparatorMutationsTest do
   use AshOnetime.Test.ExitBoundary.ComparatorCase, async: false
 
   @tag :mutation_hash
+  @tag comparator_control_shard: "mutation-1"
   test "mutation hashes equal SHA-256 without a preceding crypto call" do
     source = AshOnetime.DeliveryComparatorHash.inline("input", "digest")
     {hash, _} = Code.eval_string("fn input ->\n" <> source <> "digest\nend")
@@ -34,6 +35,7 @@ defmodule AshOnetime.Delivery.ComparatorMutationsTest do
   end
 
   @tag :exit_boundary_search
+  @tag comparator_control_shard: "mutation-2"
   test "rule 3: no plaintext crosses an undeclared exit", context do
     pair = observe(context, row!(:issue, :execute), Values.set()[:va])
     assert Analysis.unclaimed(pair.run.run.events) == []
@@ -46,8 +48,9 @@ defmodule AshOnetime.Delivery.ComparatorMutationsTest do
     assert Comparator.compare(pair).errors == []
   end
 
-  for mutation <- AshOnetime.DeliveryComparatorMutations.rows() do
+  for {mutation, index} <- Enum.with_index(AshOnetime.DeliveryComparatorMutations.rows()) do
     @tag mutation.id
+    @tag comparator_control_shard: "mutation-#{rem(index, 3) + 1}"
     if mutation.extra == :u12 do
       @tag :u12
     end
@@ -131,8 +134,9 @@ defmodule AshOnetime.Delivery.ComparatorMutationsTest do
     end
   end
 
-  for mutation <- AshOnetime.DeliveryComparatorMutations.set_rows() do
+  for {mutation, index} <- Enum.with_index(AshOnetime.DeliveryComparatorMutations.set_rows()) do
     @tag :c_set
+    @tag comparator_control_shard: "mutation-#{rem(index, 3) + 1}"
     @tag String.to_atom(Atom.to_string(mutation.id) <> "_c_set")
     test "#{AshOnetime.DeliveryComparatorMutations.label(mutation)}: C-set input pair", context do
       mutation =

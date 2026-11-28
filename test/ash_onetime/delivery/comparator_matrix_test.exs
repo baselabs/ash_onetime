@@ -12,10 +12,22 @@ defmodule AshOnetime.Delivery.ComparatorMatrixTest do
     Values
   }
 
-  @tag :u3
-  test "U3: finalize-to-replay follows a real seal on every route and tuple", context do
+  @finalize_rows Scenarios.rows()
+                 |> Enum.filter(&(&1.branch == :finalize_replay))
+                 |> Enum.with_index()
+
+  for shard <- 1..2 do
+    rows = for {row, index} <- @finalize_rows, rem(index, 2) + 1 == shard, do: row
+
+    @tag :u3
+    @tag comparator_control_shard: "finalize-#{shard}"
+    test "U3: finalize-to-replay follows a real seal (shard #{shard})", context do
+      check_finalize_replay(unquote(Macro.escape(rows)), context)
+    end
+  end
+
+  defp check_finalize_replay(rows, context) do
     Repo.put_dynamic_repo(context.repo)
-    rows = Enum.filter(Scenarios.rows(), &(&1.branch == :finalize_replay))
     context = with_references(context, rows)
 
     outcomes =

@@ -41,6 +41,7 @@ jobs:
       matrix_routes: ${{ steps.test-shards.outputs.matrix_routes }}
       scheduling_shards: ${{ steps.test-shards.outputs.scheduling_shards }}
       native_shards: ${{ steps.test-shards.outputs.native_shards }}
+      control_shards: ${{ steps.test-shards.outputs.control_shards }}
       mutation_shards: ${{ steps.test-shards.outputs.mutation_shards }}
     steps:
       # The default branch is read from the repository, as in every workflow here.
@@ -251,8 +252,8 @@ jobs:
     name: "Native connection prerequisites ${{ matrix.shard }} (PostgreSQL ${{ matrix.postgres.major }})"
     needs: toolchain
     runs-on: ubuntu-24.04
-    # Split from Work 45265968417 (cold PG18 44m12s); no green partition run yet.
-    timeout-minutes: 90
+    # Slowest cold partition: 34m06s on Work 46184381556.
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:
@@ -275,19 +276,19 @@ jobs:
           pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
           lane: native
           selector: ${{ matrix.shard }}
-          cache: none
 
   comparator-controls:
-    name: "Comparator controls (PostgreSQL ${{ matrix.postgres.major }})"
+    name: "Comparator controls ${{ matrix.shard }} (PostgreSQL ${{ matrix.postgres.major }})"
     needs: [toolchain, comparator-native]
     runs-on: ubuntu-24.04
-    # Platform cached 28m50s on Work 44873694440, plus historical 57s cold setup delta.
-    # New declared-major cells have no green run yet; remeasure cold.
+    # Split after both combined jobs hit the 60-minute limit on Work 46184381556.
+    # No green run of these partitions yet.
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         postgres: ${{ fromJSON(needs.toolchain.outputs.postgres_all_lanes) }}
+        shard: ${{ fromJSON(needs.toolchain.outputs.control_shards) }}
     env:
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-comparator-controls-${{ strategy.job-index }}"
     steps:
@@ -304,6 +305,7 @@ jobs:
           libpq-version: ${{ needs.toolchain.outputs.postgres_client }}
           pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
           lane: controls
+          selector: ${{ matrix.shard }}
 
   format:
     name: Format check

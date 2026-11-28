@@ -1710,10 +1710,9 @@ defmodule AshOnetime.Test.ExitBoundary.ComparatorMutants do
   defp remote_outputs_form(form, sites, _module, _targets), do: {form, sites}
 
   defp with_owner_mutant(module, required, transform, callback) do
-    loaded? = :code.is_loaded(module) != false
     {:module, ^module} = :code.ensure_loaded(module)
 
-    owner_ready(module, loaded?)
+    require_owner_idle!(module)
     {^module, original, path} = :code.get_object_code(module)
 
     {:ok, {^module, [abstract_code: {:raw_abstract_v1, forms}]}} =
@@ -1729,7 +1728,7 @@ defmodule AshOnetime.Test.ExitBoundary.ComparatorMutants do
     {:ok, ^module, mutant, mutant_warnings} =
       :compile.forms(forms, [:binary, :return, :debug_info])
 
-    owner_warnings!(original_warnings, mutant_warnings)
+    ^original_warnings = mutant_warnings
 
     sticky? = :code.is_sticky(module)
     require_owner_idle!(module)
@@ -1750,41 +1749,11 @@ defmodule AshOnetime.Test.ExitBoundary.ComparatorMutants do
         if sticky?, do: true = :code.stick_mod(module)
         ^sticky? = :code.is_sticky(module)
       end
-
-      owner_restored(module)
     end
-  end
-
-  defp owner_ready(:gen_statem, loaded?) do
-    IO.puts(
-      "NATIVE_MACHINE_OWNER_READY: " <>
-        Diagnostics.render(%{loaded_before: loaded?, sticky: :code.is_sticky(:gen_statem)})
-    )
-
-    require_machine_idle!()
-  end
-
-  defp owner_ready(_module, _loaded?), do: :ok
-
-  defp owner_warnings!(original, actual) do
-    if actual !== original do
-      for {file, warnings} <- actual,
-          baseline = List.keyfind(original, file, 0, {file, []}) |> elem(1),
-          warning <- warnings -- baseline do
-        IO.puts("NATIVE_OWNER_ADDED_WARNING: " <> Diagnostics.render(warning))
-      end
-    end
-
-    ^original = actual
   end
 
   defp require_owner_idle!(:gen_statem), do: require_machine_idle!()
   defp require_owner_idle!(_module), do: :ok
-
-  defp owner_restored(:gen_statem),
-    do: IO.puts("NATIVE_MACHINE_OWNER_RESTORED: original bytes and sticky flag")
-
-  defp owner_restored(_module), do: :ok
 
   defp require_machine_idle! do
     executors =
@@ -1792,11 +1761,7 @@ defmodule AshOnetime.Test.ExitBoundary.ComparatorMutants do
           {:current_stacktrace, stack} <- [Process.info(pid, :current_stacktrace)],
           mfa = :proc_lib.translate_initial_call(pid),
           current_machine?(mfa, stack),
-          do: %{mfa: mfa}
-
-    for executor <- executors do
-      IO.puts("NATIVE_MACHINE_CURRENT_EXECUTOR: " <> Diagnostics.render(executor))
-    end
+          do: pid
 
     unless executors == [],
       do: raise("native machine mutation requires no current gen_statem executor")
