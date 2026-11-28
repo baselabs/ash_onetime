@@ -35,6 +35,7 @@ defmodule AshOnetime.Test.ExitBoundary.NativeTransport do
       reads: [],
       writes: [],
       options: [],
+      retired_options: %{},
       active: [],
       passive: [],
       passive_pending: %{},
@@ -57,6 +58,8 @@ defmodule AshOnetime.Test.ExitBoundary.NativeTransport do
       reads: Enum.reverse(state.reads),
       writes: Enum.reverse(state.writes),
       options: Enum.reverse(state.options),
+      retired_option_receipts:
+        state.retired_options |> Map.values() |> Enum.concat() |> MapSet.new(),
       active: Enum.reverse(state.active),
       passive: Enum.reverse(state.passive),
       historical: historical,
@@ -124,7 +127,9 @@ defmodule AshOnetime.Test.ExitBoundary.NativeTransport do
        when is_port(port) and command == @control_magic + 7 do
     case active_option_bytes?(IO.iodata_to_binary(data)) do
       true ->
-        bound? = Enum.any?(state.options, &(source.index in &1.indexes))
+        bound? =
+          Map.has_key?(state.retired_options, source.index) or
+            Enum.any?(state.options, &(source.index in &1.indexes))
 
         if bound? do
           state
@@ -365,8 +370,99 @@ defmodule AshOnetime.Test.ExitBoundary.NativeTransport do
       {:error, reason} ->
         failure(state, source, reason, %{options: Enum.map(options, &option_name/1)})
 
+      {:ok, {:error, :einval}} ->
+        retired_tls_option(state, source, port, options)
+
       _ ->
         failure(state, source, :native_option_program, option_failure_context(state, source))
+    end
+  end
+
+  # TLS makes the socket passive before draining it on close. When the peer
+  # has already retired the port, OTP maps port_control's badarg to einval.
+  defp retired_tls_option(state, source, port, [active: false] = options) do
+    with {:ok, _close, _timeout} <- tls_close_parent(state, source, port),
+         {:ok, outer} <- Map.fetch(state.pairs, source.index),
+         {:ok, encoded, encoder} <- option_encoding(options),
+         {:ok, control} <-
+           unique_call(state, outer, {:prim_inet, :ctl_cmd, 3}, [port, 7, encoded]),
+         {:ok, {:error, :einval}} <- return_value(control),
+         true <- retired_option_program?(state, outer, port, options, encoded, encoder),
+         {:ok, internal, receipts} <- retired_control(state, control, port, encoded) do
+      put_in(state.retired_options[internal.source.index], receipts)
+    else
+      _ -> retired_tls_option_failure(state, source)
+    end
+  end
+
+  defp retired_tls_option(state, source, _port, _options),
+    do: retired_tls_option_failure(state, source)
+
+  defp retired_tls_option_failure(state, source),
+    do: failure(state, source, :native_option_program, option_failure_context(state, source))
+
+  defp retired_option_program?(state, outer, port, options, encoded, encoder) do
+    pid = outer.source.pid
+    result = {:error, :einval}
+    control = program(:prim_inet, :ctl_cmd, [port, 7, encoded], result)
+    expected = program(:prim_inet, :setopts, [port, options], result, encoder ++ control)
+
+    calls =
+      in_interval(state.event_index, outer, fn
+        %{pid: ^pid, mfa: {:prim_inet, _, _}} -> true
+        _ -> false
+      end)
+      |> Enum.flat_map(&program_event/1)
+
+    calls === expected
+  end
+
+  defp retired_control(state, control, port, encoded) do
+    args = [port, @control_magic + 7, encoded]
+
+    with {:ok, erlang} <- unique_call(state, control, {:erlang, :port_control, 3}, args),
+         %{event: {_, :exception_from, _, {:error, :badarg}}} <- erlang.returned,
+         {:ok, internal} <- unique_call(state, erlang, {:erts_internal, :port_control, 3}, args),
+         {:ok, receipts} <- badarg_control_receipts(state, erlang, internal, port),
+         {[], []} <- control_signals(state.event_index, control, port) do
+      {:ok, internal, receipts}
+    else
+      _ -> :error
+    end
+  end
+
+  defp badarg_control_receipts(state, erlang, internal, port) do
+    case return_value(internal) do
+      {:ok, :badarg} ->
+        {:ok, []}
+
+      {:ok, ref} when is_reference(ref) ->
+        case deferred_receive(state.event_index, erlang, internal, port, ref) do
+          {:ok, :badarg, received} -> {:ok, [received.index]}
+          _ -> :error
+        end
+
+      _ ->
+        :error
+    end
+  end
+
+  defp tls_close_parent(state, %{pid: pid, index: index, stack: stack}, port) do
+    if {:tls_gen_connection, :close, 4} in stack do
+      parents =
+        for {_index, pair} <- state.pairs,
+            pair.source.index < index and index < pair.returned.index,
+            {^pid, :call, {:tls_gen_connection, :close, args}} <- [pair.source.event],
+            [{:close, timeout}, ^port, :gen_tcp, _] <- [args],
+            return_value(pair) == {:ok, :ok},
+            do: {pair, timeout}
+
+      case parents do
+        [{parent, timeout}] -> {:ok, parent, timeout}
+        _ -> :error
+      end
+    else
+      :error
     end
   end
 
@@ -425,9 +521,21 @@ defmodule AshOnetime.Test.ExitBoundary.NativeTransport do
   defp program_signature(nil), do: :absent
 
   defp option_controls(events, outer, port, encoded) do
-    pid = outer.source.pid
     command = @control_magic + 7
     bytes = IO.iodata_to_binary(encoded)
+    {requests, replies} = control_signals(events, outer, port)
+
+    with [%{event: {_, :receive, {_, {:control, {^command, ^bytes}}}}} = requested] <- requests,
+         [%{event: {_, :send, {_, {:control, <<1>>}}, _}} = replied] <- replies,
+         true <- requested.index < replied.index do
+      {:ok, %{requested: requested, replied: replied, indexes: [requested.index, replied.index]}}
+    else
+      _ -> {:error, :native_option_control}
+    end
+  end
+
+  defp control_signals(events, outer, port) do
+    pid = outer.source.pid
 
     requests =
       in_interval(events, outer, fn
@@ -441,13 +549,7 @@ defmodule AshOnetime.Test.ExitBoundary.NativeTransport do
         _ -> false
       end)
 
-    with [%{event: {_, :receive, {_, {:control, {^command, ^bytes}}}}} = requested] <- requests,
-         [%{event: {_, :send, {_, {:control, <<1>>}}, _}} = replied] <- replies,
-         true <- requested.index < replied.index do
-      {:ok, %{requested: requested, replied: replied, indexes: [requested.index, replied.index]}}
-    else
-      _ -> {:error, :native_option_control}
-    end
+    {requests, replies}
   end
 
   defp option_program(port, options, encoded, encoder, native_return) do
@@ -945,10 +1047,48 @@ defmodule AshOnetime.Test.ExitBoundary.NativeTransport do
 
       %{state | reads: [read | state.reads]}
     else
-      {:error, reason} -> failure(state, source, reason)
+      {:error, reason} ->
+        if retired_tls_read?(state, source, port, length, timeout),
+          do: state,
+          else: failure(state, source, reason)
+
       :error -> failure(state, source, :missing_native_return)
     end
   end
+
+  defp retired_tls_read?(state, source, port, 0, timeout) do
+    with {:ok, parent, ^timeout} <- tls_close_parent(state, source, port),
+         {:ok, shutdown} <- unique_call(state, parent, {:gen_tcp, :shutdown, 2}, [port, :write]),
+         true <- shutdown.returned.index < source.index,
+         {:ok, outer} <- Map.fetch(state.pairs, source.index),
+         {:ok, {:error, :closed}} <- return_value(outer),
+         {:ok, socket} <- unique_call(state, outer, {:erlang, :port_get_data, 1}, [port]),
+         true <- closed_socket_lookup?(socket) do
+      pid = source.pid
+      controls = [{:erlang, :port_control, 3}, {:erts_internal, :port_control, 3}]
+
+      intermediates =
+        in_interval(state.event_index, outer, fn
+          %{pid: ^pid, mfa: {:prim_inet, _, _}} -> true
+          %{pid: ^pid, mfa: mfa} -> mfa in controls
+          _ -> false
+        end)
+
+      intermediates == [] and control_signals(state.event_index, outer, port) == {[], []}
+    else
+      _ -> false
+    end
+  end
+
+  defp retired_tls_read?(_state, _source, _port, _length, _timeout), do: false
+
+  defp closed_socket_lookup?(%{returned: %{event: {_, :exception_from, _, {:error, :badarg}}}}),
+    do: true
+
+  defp closed_socket_lookup?(%{returned: %{event: {_, :return_from, _, value}}}),
+    do: not is_atom(value)
+
+  defp closed_socket_lookup?(_socket), do: false
 
   defp receive_bytes({:ok, bytes}) when is_binary(bytes), do: {:ok, bytes}
   defp receive_bytes({:error, reason}) when is_atom(reason), do: {:ok, nil}
@@ -1125,25 +1265,7 @@ defmodule AshOnetime.Test.ExitBoundary.NativeTransport do
   defp receive_result(_result), do: :other
 
   defp read_controls(events, outer, internal, [port, command, data], id) do
-    pid = outer.source.pid
-
-    requests =
-      in_interval(events, outer, fn
-        %{event: {^port, :receive, {^pid, {:control, _}}}} ->
-          true
-
-        _ ->
-          false
-      end)
-
-    replies =
-      in_interval(events, outer, fn
-        %{event: {^port, :send, {^port, {:control, _}}, ^pid}} ->
-          true
-
-        _ ->
-          false
-      end)
+    {requests, replies} = control_signals(events, outer, port)
 
     with [%{event: {_, :receive, {_, {:control, {^command, bytes}}}}} = requested] <- requests,
          true <- bytes === IO.iodata_to_binary(data),

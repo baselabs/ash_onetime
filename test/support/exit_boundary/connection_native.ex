@@ -716,6 +716,26 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionNative do
     )
   end
 
+  def observe_closed_transport(retirement) do
+    ExitBoundary.observe(
+      &connect/0,
+      fn %{sock: {:gen_tcp, port}} ->
+        :ok = :gen_tcp.close(port)
+
+        case retirement do
+          :tls ->
+            :tls_gen_connection.close({:close, 0}, port, :gen_tcp, :undefined)
+
+          :direct ->
+            {:error, :einval} = :prim_inet.setopts(port, active: false)
+            {:error, :closed} = :gen_tcp.recv(port, 0, 0)
+            :ok
+        end
+      end,
+      %{host: [], callbacks: []}
+    )
+  end
+
   def observe_tls(corruption \\ nil) do
     observer = self()
     tag = make_ref()

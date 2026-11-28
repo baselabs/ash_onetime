@@ -1046,6 +1046,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
       (transport.writes ++ transport.reads ++ transport.options)
       |> Enum.flat_map(& &1.indexes)
       |> MapSet.new()
+      |> MapSet.union(transport.retired_option_receipts)
       |> MapSet.union(call_receipts(events, pairs))
       |> MapSet.union(MapSet.new(Enum.flat_map(families, &Map.get(&1, :receipts, []))))
 

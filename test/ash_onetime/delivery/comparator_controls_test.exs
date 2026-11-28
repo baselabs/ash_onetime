@@ -10334,6 +10334,39 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
   end
 
   @tag connection_streams: :tls
+  test "Connection streams: a retired transport requires its TLS close program" do
+    run = ConnectionNative.observe_closed_transport(:tls)
+    assert run.result == :ok
+    events = Enum.with_index(run.events, &Map.put(&1, :index, &2))
+
+    assert Enum.any?(events, fn source ->
+             match?({_, :return_from, {:prim_inet, :setopts, 2}, {:error, :einval}}, source.event)
+           end)
+
+    assert Enum.any?(events, fn source ->
+             match?({_, :return_from, {:gen_tcp, :recv, 3}, {:error, :closed}}, source.event)
+           end)
+
+    proof = NativeTransport.build(%{events: events})
+    assert proof.errors == []
+    assert proof.options == []
+    assert proof.reads == []
+
+    direct = ConnectionNative.observe_closed_transport(:direct)
+    assert direct.result == :ok
+    direct_events = Enum.with_index(direct.events, &Map.put(&1, :index, &2))
+    rejected = NativeTransport.build(%{events: direct_events})
+
+    assert Enum.any?(rejected.errors, fn error ->
+             error.rule == :native_option and error.at.mfa == {:prim_inet, :setopts, 2}
+           end)
+
+    assert Enum.any?(rejected.errors, fn error ->
+             error.rule == :native_receive and error.at.mfa == {:gen_tcp, :recv, 3}
+           end)
+  end
+
+  @tag connection_streams: :tls
   test "Connection streams: TLS plaintext has a native physical port binding" do
     observations =
       Map.new([nil, :binding, :workers, :byte], fn corruption ->
