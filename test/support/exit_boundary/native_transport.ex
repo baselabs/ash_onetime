@@ -1052,7 +1052,8 @@ defmodule AshOnetime.Test.ExitBoundary.NativeTransport do
           do: state,
           else: failure(state, source, reason)
 
-      :error -> failure(state, source, :missing_native_return)
+      :error ->
+        failure(state, source, :missing_native_return)
     end
   end
 
@@ -1265,6 +1266,7 @@ defmodule AshOnetime.Test.ExitBoundary.NativeTransport do
   defp receive_result(_result), do: :other
 
   defp read_controls(events, outer, internal, [port, command, data], id) do
+    pid = outer.source.pid
     {requests, replies} = control_signals(events, outer, port)
 
     with [%{event: {_, :receive, {_, {:control, {^command, bytes}}}}} = requested] <- requests,
