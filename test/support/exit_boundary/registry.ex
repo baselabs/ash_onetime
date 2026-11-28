@@ -710,6 +710,7 @@ defmodule AshOnetime.Test.ExitBoundary.Registry do
         {:ssl_gen_statem, :connection, 3},
         {:ssl_gen_statem, :handle_common_event, 4},
         {:ssl_gen_statem, :handle_info, 3},
+        {:ssl_gen_statem, :handle_active_option, 5},
         {:ssl_gen_statem, :passive_receive, 3},
         {:ssl_gen_statem, :read_application_data, 2},
         {:ssl_gen_statem, :hibernate_after, 3},

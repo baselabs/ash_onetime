@@ -7614,11 +7614,6 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
     indexed = Origins.build(side)
     scheduled = Scheduling.build(indexed, history.native)
     indexed = %{indexed | events: scheduled.events}
-    permitted = PermittedTrace.match(side, indexed)
-    clocks = Registry.compute(:o3, [indexed, side])
-    readback = Readback.check(side, indexed, permitted.bound, clocks)
-
-    assert Diagnostics.safe(Enum.take(readback.errors, 4)) == []
 
     origins =
       for %{wire_frame: frame} = event <- indexed.events,
@@ -7629,6 +7624,11 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
 
     assert Enum.any?(origins, &match?(%{origin: {:wire_statement, :committed_read, _}}, &1))
     assert Enum.any?(origins, &match?(%{origin: {:wire_statement, :shared, _}}, &1))
+
+    permitted = PermittedTrace.match(side, indexed)
+    clocks = Registry.compute(:o3, [indexed, side])
+    readback = Readback.check(side, indexed, permitted.bound, clocks)
+    assert Diagnostics.safe(Enum.take(readback.errors, 4)) == []
 
     for side <- [sides.run, sides.twin] do
       indexed = Origins.build(side)
@@ -9364,7 +9364,15 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
     assert births.errors == []
     assert births.bindings != []
     proof = ConnectionTls.build(%{events: events}, births.bindings)
-    assert Enum.map(proof.errors, &Map.take(&1, [:index, :rule, :path])) == []
+
+    failures =
+      Enum.map(Enum.take(proof.errors, 4), fn error ->
+        error
+        |> Map.take([:index, :rule, :path])
+        |> Map.put(:mfa, get_in(error, [:at, :mfa]))
+      end)
+
+    assert failures == []
     assert Enum.any?(proof.terms, &match?({:tls_certificate_refusal, _}, &1.origin))
   end
 

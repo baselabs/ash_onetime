@@ -808,221 +808,63 @@
     }
   ],
   "scheduling_shards": [
-    {
-      "name": "1",
-      "groups": [
-        "0"
-      ]
-    },
-    {
-      "name": "2",
-      "groups": [
-        "1"
-      ]
-    },
-    {
-      "name": "3",
-      "groups": [
-        "2"
-      ]
-    },
-    {
-      "name": "4",
-      "groups": [
-        "3"
-      ]
-    },
-    {
-      "name": "5",
-      "groups": [
-        "4"
-      ]
-    },
-    {
-      "name": "6",
-      "groups": [
-        "5"
-      ]
-    },
-    {
-      "name": "7",
-      "groups": [
-        "6"
-      ]
-    },
-    {
-      "name": "8",
-      "groups": [
-        "7"
-      ]
-    },
-    {
-      "name": "9",
-      "groups": [
-        "8"
-      ]
-    },
-    {
-      "name": "10",
-      "groups": [
-        "9"
-      ]
-    },
-    {
-      "name": "11",
-      "groups": [
-        "10"
-      ]
-    },
-    {
-      "name": "12",
-      "groups": [
-        "11"
-      ]
-    },
-    {
-      "name": "13",
-      "groups": [
-        "12"
-      ]
-    },
-    {
-      "name": "14",
-      "groups": [
-        "13"
-      ]
-    },
-    {
-      "name": "15",
-      "groups": [
-        "14"
-      ]
-    },
-    {
-      "name": "16",
-      "groups": [
-        "15"
-      ]
-    },
-    {
-      "name": "17",
-      "groups": [
-        "16"
-      ]
-    },
-    {
-      "name": "18",
-      "groups": [
-        "17"
-      ]
-    },
-    {
-      "name": "19",
-      "groups": [
-        "18"
-      ]
-    },
-    {
-      "name": "20",
-      "groups": [
-        "19"
-      ]
-    },
-    {
-      "name": "21",
-      "groups": [
-        "20"
-      ]
-    },
-    {
-      "name": "22",
-      "groups": [
-        "21"
-      ]
-    },
-    {
-      "name": "23",
-      "groups": [
-        "22"
-      ]
-    },
-    {
-      "name": "24",
-      "groups": [
-        "23"
-      ]
-    },
-    {
-      "name": "25",
-      "groups": [
-        "24"
-      ]
-    },
-    {
-      "name": "26",
-      "groups": [
-        "25"
-      ]
-    },
-    {
-      "name": "27",
-      "groups": [
-        "26"
-      ]
-    },
-    {
-      "name": "28",
-      "groups": [
-        "27"
-      ]
-    },
-    {
-      "name": "29",
-      "groups": [
-        "28"
-      ]
-    },
-    {
-      "name": "30",
-      "groups": [
-        "29"
-      ]
-    },
-    {
-      "name": "31",
-      "groups": [
-        "30"
-      ]
-    },
-    {
-      "name": "32",
-      "groups": [
-        "31"
-      ]
-    },
-    {
-      "name": "33",
-      "groups": [
-        "32"
-      ]
-    },
-    {
-      "name": "34",
-      "groups": [
-        "33"
-      ]
-    },
-    {
-      "name": "35",
-      "groups": [
-        "34"
-      ]
-    },
-    {
-      "name": "36",
-      "groups": [
-        "35"
-      ]
-    }
+    {"name": "1", "path_indices": [0, 1, 2, 3, 4]},
+    {"name": "2", "path_indices": [5, 6, 7, 8, 9]},
+    {"name": "3", "path_indices": [10, 11, 12, 13, 14]},
+    {"name": "4", "path_indices": [15, 16]},
+    {"name": "5", "path_indices": [20, 21, 22, 23, 24]},
+    {"name": "6", "path_indices": [25, 26, 27, 28, 29]},
+    {"name": "7", "path_indices": [30, 31]},
+    {"name": "8", "path_indices": [35, 36, 37, 38, 39]},
+    {"name": "9", "path_indices": [40, 41, 42, 43, 44]},
+    {"name": "10", "path_indices": [45, 46, 47, 48, 49]},
+    {"name": "11", "path_indices": [53]},
+    {"name": "12", "path_indices": [55, 56]},
+    {"name": "13", "path_indices": [60, 61, 62, 63, 64]},
+    {"name": "14", "path_indices": [65, 66]},
+    {"name": "15", "path_indices": [70, 71, 72, 73, 74]},
+    {"name": "16", "path_indices": [75, 76, 77, 78, 79]},
+    {"name": "17", "path_indices": [80, 81, 82, 83, 84]},
+    {"name": "18", "path_indices": [85, 86]},
+    {"name": "19", "path_indices": [90, 91]},
+    {"name": "20", "path_indices": [95, 96, 97, 98, 99]},
+    {"name": "21", "path_indices": [100, 101]},
+    {"name": "22", "path_indices": [105, 106, 107, 108, 109]},
+    {"name": "23", "path_indices": [110, 111, 112, 113, 114]},
+    {"name": "24", "path_indices": [115, 116, 117, 118, 119]},
+    {"name": "25", "path_indices": [120, 121]},
+    {"name": "26", "path_indices": [125, 126]},
+    {"name": "27", "path_indices": [130, 131, 132, 133, 134]},
+    {"name": "28", "path_indices": [135, 136]},
+    {"name": "29", "path_indices": [140, 141, 142, 143, 144]},
+    {"name": "30", "path_indices": [145, 146, 147, 148, 149]},
+    {"name": "31", "path_indices": [150, 151, 152, 153, 154]},
+    {"name": "32", "path_indices": [155, 156]},
+    {"name": "33", "path_indices": [160, 161]},
+    {"name": "34", "path_indices": [165, 166, 167, 168, 169]},
+    {"name": "35", "path_indices": [170]},
+    {"name": "36", "path_indices": [173, 174]},
+    {"name": "37", "path_indices": [57, 58, 59]},
+    {"name": "38", "path_indices": [122]},
+    {"name": "39", "path_indices": [171, 172]},
+    {"name": "40", "path_indices": [17, 18, 19]},
+    {"name": "41", "path_indices": [87]},
+    {"name": "42", "path_indices": [127, 128, 129]},
+    {"name": "43", "path_indices": [92, 93, 94]},
+    {"name": "44", "path_indices": [50, 51]},
+    {"name": "45", "path_indices": [52, 54]},
+    {"name": "46", "path_indices": [102]},
+    {"name": "47", "path_indices": [103, 104]},
+    {"name": "48", "path_indices": [123, 124]},
+    {"name": "49", "path_indices": [88, 89]},
+    {"name": "50", "path_indices": [32]},
+    {"name": "51", "path_indices": [33, 34]},
+    {"name": "52", "path_indices": [67]},
+    {"name": "53", "path_indices": [137]},
+    {"name": "54", "path_indices": [68, 69]},
+    {"name": "55", "path_indices": [138, 139]},
+    {"name": "56", "path_indices": [157]},
+    {"name": "57", "path_indices": [158, 159]},
+    {"name": "58", "path_indices": [162, 163, 164]}
   ]
 }

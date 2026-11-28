@@ -259,6 +259,12 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionHistory do
       end)
 
     bytes = frontend_spans(proof, spans) ++ backend_spans(proof, spans)
+    byte_spans = span_messages(bytes, proof.reads.connections)
+
+    bytes =
+      Enum.filter(bytes, fn copy ->
+        Map.has_key?(byte_spans, {copy.index, copy.path})
+      end)
 
     copies = Enum.group_by(bytes ++ backend_rows(proof), & &1.index)
 
@@ -290,7 +296,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionHistory do
       events: events,
       consumed: consumed,
       errors: [],
-      byte_spans: span_messages(bytes, proof.reads.connections)
+      byte_spans: byte_spans
     }
   end
 
@@ -300,11 +306,31 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionHistory do
         {port, Enum.group_by(connection.protocol.messages, & &1.direction)}
       end)
 
-    Map.new(copies, fn %{index: index, path: path, value: value} ->
-      {:connection_byte_span, port, direction, first, last, _} = value
-      address = message_span(get_in(messages, [port, direction]) || [], first, last)
-      {{index, path}, {value, address}}
-    end)
+    for %{index: index, path: path, value: value} <- copies,
+        {:connection_byte_span, port, direction, first, last, _} = value,
+        stream = get_in(messages, [port, direction]) || [],
+        address = span_address(direction, stream, first, last),
+        first != last or address != nil,
+        into: %{},
+        do: {{index, path}, {value, address}}
+  end
+
+  defp span_address(:frontend, messages, first, last), do: message_span(messages, first, last)
+
+  # The receive program checks the entire buffer and the exact number of bytes
+  # its decoder demands. Across captures only its cursor is comparable. Bytes
+  # already queued after that cursor depend on how the transport was segmented.
+  defp span_address(:backend, messages, first, _last) do
+    case Enum.find(messages, &(&1.start <= first and first < &1.stop)) do
+      %{message_ordinal: ordinal, start: start} ->
+        {ordinal, first - start}
+
+      nil ->
+        case List.last(messages) do
+          %{message_ordinal: ordinal, stop: ^first} -> {ordinal + 1, 0}
+          _ -> nil
+        end
+    end
   end
 
   # A delivery can make Postgrex repeat a receive instruction. The raw
@@ -509,6 +535,9 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionHistory do
 
     stop == last
   end
+
+  defp complete_backend_span?(_deliveries, port, first, first, _provenance) when is_port(port),
+    do: true
 
   defp complete_backend_span?(_deliveries, _port, _first, _last, _provenance), do: false
 

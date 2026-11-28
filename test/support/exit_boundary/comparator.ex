@@ -566,15 +566,41 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
         do: {{port, direction, ordinal}, position}
   end
 
-  defp compared_span({_, port, direction, first, last, _}, span, positions) do
+  defp compared_span({_, port, :backend, _first, _last, _}, {ordinal, 0}, positions) do
+    position =
+      case Map.fetch(positions, {port, :backend, ordinal}) do
+        {:ok, position} ->
+          position
+
+        :error ->
+          Enum.count(positions, fn
+            {{^port, :backend, preceding}, _position} -> preceding < ordinal
+            _ -> false
+          end)
+      end
+
+    {:message_cursor, position, 0}
+  end
+
+  defp compared_span({_, port, :backend, first, last, _}, {ordinal, offset}, positions) do
+    case Map.fetch(positions, {port, :backend, ordinal}) do
+      {:ok, position} -> {:message_cursor, position, offset}
+      :error -> {:absolute_span, first, last}
+    end
+  end
+
+  defp compared_span({_, port, :frontend, first, last, _}, span, positions) do
     with {{first_message, first_offset}, {last_message, last_offset}} <- span,
-         {:ok, a} <- Map.fetch(positions, {port, direction, first_message}),
-         {:ok, b} <- Map.fetch(positions, {port, direction, last_message}) do
+         {:ok, a} <- Map.fetch(positions, {port, :frontend, first_message}),
+         {:ok, b} <- Map.fetch(positions, {port, :frontend, last_message}) do
       {:message_span, {a, first_offset}, {b, last_offset}}
     else
       _ -> {:absolute_span, first, last}
     end
   end
+
+  defp compared_span({_, _port, :backend, first, last, _}, nil, _positions),
+    do: {:absolute_span, first, last}
 
   defp readback_backend_copies(state, ri, readback, checkpoint, reference?) do
     if not reference? and Map.get(checkpoint, :lease) do

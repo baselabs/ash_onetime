@@ -29,12 +29,13 @@ def configuration():
                   for value in ["va", "vb", "vc", "vd", "ve", "vf"]]
         if sorted(pairs) != sorted(wanted):
             raise ValueError(f"matrix shards must cover each path and value tuple once for {action}")
-    groups = [group for shard in data["scheduling_shards"] for group in shard["groups"]]
-    if sorted(groups, key=int) != [str(n) for n in range(36)]:
-        raise ValueError("each of the 36 scheduling groups must occur once")
-    names = [shard["name"] for shard in data["scheduling_shards"]]
-    if len(names) != len(set(names)) or any(not shard["groups"] for shard in data["scheduling_shards"]):
-        raise ValueError("scheduling shards must have unique names and nonempty groups")
+    scheduling = data["scheduling_shards"]
+    names = [shard["name"] for shard in scheduling]
+    if len(names) != len(set(names)) or any(not shard["path_indices"] for shard in scheduling):
+        raise ValueError("scheduling shards must have unique names and nonempty path sets")
+    paths = [index for shard in scheduling for index in shard["path_indices"]]
+    if sorted(paths) != list(range(175)):
+        raise ValueError("scheduling shards must cover each of the 175 paths once")
     if data["mutation_shards"] != list(range(1, len(data["mutation_shards"]) + 1)):
         raise ValueError("mutation shards must cover 1 through the shard count")
     return data
@@ -44,13 +45,15 @@ def main(arguments):
     data = configuration()
     if arguments == ["--check"]:
         print("Shared test shards declare native programs and cover all routes, "
-              "scheduling groups and mutation shards once")
+              "scheduling paths and mutation shards once")
         return 0
     if arguments == ["--outputs"]:
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             for key, value in data.items():
                 if key == "matrix_routes":
                     value = [shard["name"] for shard in value]
+                elif key == "scheduling_shards":
+                    value = [{"name": shard["name"]} for shard in value]
                 output.write(f"{key}={json.dumps(value, separators=(',', ':'))}\n")
         return 0
 
@@ -59,11 +62,8 @@ def main(arguments):
     command = ["mix", "test"]
     if lane == "matrix" and selector in [shard["name"] for shard in data["matrix_routes"]]:
         command += [directory + "comparator_matrix_test.exs", "--only", f"matrix_route:{selector}"]
-    elif lane == "scheduling":
-        shard = next(shard for shard in data["scheduling_shards"] if shard["name"] == selector)
-        command += [directory + "comparator_scheduling_test.exs"]
-        for group in shard["groups"]:
-            command += ["--only", f"u9_group:{group}"]
+    elif lane == "scheduling" and selector in [shard["name"] for shard in data["scheduling_shards"]]:
+        command += [directory + "comparator_scheduling_test.exs", "--only", f"u9_group:{selector}"]
     elif lane == "native" and selector in data["native_shards"]:
         command += [directory + "comparator_controls_test.exs", "--only",
                     f"connection_streams:{selector}"]

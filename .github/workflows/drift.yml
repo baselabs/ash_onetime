@@ -180,8 +180,8 @@ jobs:
     name: "Comparator scheduling (${{ matrix.name }})"
     needs: toolchain
     runs-on: ubuntu-24.04
-    # The final five-path shard took 58m26s in Work 46144839301 before it was split.
-    timeout-minutes: 90 # no green run yet
+    # Work 46153761311 measured several scheduling shards above 45 minutes.
+    timeout-minutes: 90 # split shards have no green run yet
     strategy:
       fail-fast: false
       matrix:

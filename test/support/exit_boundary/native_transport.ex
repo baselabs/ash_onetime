@@ -597,14 +597,155 @@ defmodule AshOnetime.Test.ExitBoundary.NativeTransport do
   defp program_event(_event), do: []
 
   defp write(source, port, data, state) do
-    with {:ok, outer} <- Map.fetch(state.pairs, source.index),
-         {:ok, :ok} <- return_value(outer),
-         {:ok, transfer} <- write_chain(state, outer, port, data) do
-      write = Map.merge(transfer, %{source: source, returned: outer.returned, port: port})
-      %{state | writes: [write | state.writes]}
+    outer = Map.get(state.pairs, source.index)
+
+    case return_value(outer) do
+      {:ok, :ok} ->
+        case write_chain(state, outer, port, data) do
+          {:ok, transfer} ->
+            write = Map.merge(transfer, %{source: source, returned: outer.returned, port: port})
+            %{state | writes: [write | state.writes]}
+
+          {:error, reason} ->
+            failure(state, source, reason)
+        end
+
+      {:ok, {:error, reason} = result} when is_atom(reason) ->
+        if refused_tls_write?(state, outer, port, data, result),
+          do: state,
+          else: failure(state, source, :native_write_program)
+
+      {:error, reason} when is_map(outer) ->
+        failure(state, source, reason)
+
+      _ ->
+        failure(state, source, :native_write_program)
+    end
+  end
+
+  # Postgrex still holds its original TCP handle when ssl:connect/3 refuses
+  # the certificate. Its native cleanup tries Terminate while SSL retires the
+  # port. Prove the rejected instruction without inventing a wire message.
+  defp refused_tls_write?(state, outer, port, data, result) do
+    source = outer.source
+    bytes = IO.iodata_to_binary(data)
+
+    with true <- {Postgrex.Protocol, :terminate, 1} in source.stack,
+         <<?X, 0, 0, 0, 4>> <- bytes,
+         true <- tls_upgrade_refused?(state.pairs, source, port),
+         {:ok, socket} <- unique_call(state, outer, {:erlang, :port_get_data, 1}, [port]) do
+      case socket.returned.event do
+        {_, :exception_from, _, {:error, :badarg}} ->
+          result == {:error, :closed} and no_driver_write?(state, outer, port)
+
+        {_, :return_from, _, value} when not is_atom(value) ->
+          result == {:error, :closed} and no_driver_write?(state, outer, port)
+
+        {_, :return_from, _, module} when module in [:inet_tcp, :inet6_tcp, :local_tcp] ->
+          driver_refusal?(state, outer, port, data, result)
+
+        _ ->
+          false
+      end
     else
-      {:error, reason} -> failure(state, source, reason)
-      _ -> failure(state, source, :native_write_program)
+      _ -> false
+    end
+  end
+
+  defp tls_upgrade_refused?(pairs, source, port) do
+    pid = source.pid
+
+    receipt =
+      for {_, pair} <- pairs,
+          pair.returned.index < source.index,
+          {^pid, :call, {:ssl, :connect, [^port, _, _]}} <- [pair.source.event],
+          do: pair.returned
+
+    case Enum.max_by(receipt, & &1.index, fn -> nil end) do
+      %{event: {^pid, :return_from, {:ssl, :connect, 3}, {:error, {:tls_alert, _}}}} -> true
+      _ -> false
+    end
+  end
+
+  defp no_driver_write?(state, outer, port) do
+    pid = outer.source.pid
+
+    in_interval(state.event_index, outer, fn
+      %{event: {^pid, :call, {:prim_inet, :send, [^port | _]}}} ->
+        true
+
+      %{event: {^pid, :call, {module, :port_command, [^port | _]}}}
+      when module in [:erlang, :erts_internal] ->
+        true
+
+      _ ->
+        false
+    end) == []
+  end
+
+  defp driver_refusal?(state, outer, port, data, result) do
+    with {:ok, monitor} <- unique_call(state, outer, {:erlang, :monitor, 2}, [:port, port]),
+         {:ok, ref} when is_reference(ref) <- return_value(monitor),
+         {:ok, send3} <- unique_call(state, outer, {:prim_inet, :send, 3}, [port, data, []]),
+         {:ok, ^result} <- return_value(send3),
+         bytes = IO.iodata_to_binary(data),
+         {:ok, send4} <- write_send(state, outer, port, ref, bytes, result),
+         true <- send3.source.index < monitor.source.index,
+         true <- monitor.returned.index < send4.pair.source.index,
+         true <- send4.pair.returned.index < send3.returned.index do
+      refused_command?(state, outer, send4, port, ref, result)
+    else
+      _ -> false
+    end
+  end
+
+  defp refused_command?(state, outer, send4, port, ref, result) do
+    with {:ok, command} <-
+           unique_call(state, send4.pair, {:erlang, :port_command, 3}, [port, send4.data, []]) do
+      case command.returned.event do
+        {_, :exception_from, _, {:error, :badarg}} ->
+          result == {:error, :einval} and native_demonitor?(state, outer, ref)
+
+        {pid, :return_from, _, true} ->
+          driver_failure_receipt?(state, outer, command, pid, port, ref, result)
+
+        _ ->
+          false
+      end
+    else
+      _ -> false
+    end
+  end
+
+  defp driver_failure_receipt?(state, outer, command, pid, port, ref, result) do
+    events = state.event_index
+
+    arrivals =
+      in_interval(events, outer, fn
+        %{index: index, event: {^pid, :receive, {:DOWN, ^ref, :port, ^port, _}}} ->
+          result == {:error, :closed} and command.source.index < index
+
+        _ ->
+          false
+      end)
+
+    case arrivals do
+      [_closed] ->
+        true
+
+      [] ->
+        match?({:ok, _}, write_signals(events, outer, port, ref, result)) and
+          native_demonitor?(state, outer, ref)
+
+      _ ->
+        false
+    end
+  end
+
+  defp native_demonitor?(state, outer, ref) do
+    case unique_call(state, outer, {:erlang, :demonitor, 2}, [ref, [:flush]]) do
+      {:ok, call} -> return_value(call) == {:ok, true}
+      _ -> false
     end
   end
 
@@ -616,10 +757,10 @@ defmodule AshOnetime.Test.ExitBoundary.NativeTransport do
          true <- is_reference(ref),
          {:ok, send3} <- unique_call(state, outer, {:prim_inet, :send, 3}, [port, data, []]),
          {:ok, :ok} <- return_value(send3),
-         {:ok, send4} <- write_send(state, outer, port, ref, bytes),
+         {:ok, send4} <- write_send(state, outer, port, ref, bytes, :ok),
          {:ok, command} <- write_command(state.event_index, outer, port, send4.data),
          {:ok, driver} <- write_driver(state, outer, port, send4.data, command),
-         {:ok, signals} <- write_signals(state.event_index, outer, port, ref),
+         {:ok, signals} <- write_signals(state.event_index, outer, port, ref, :ok),
          {:ok, demonitor} <-
            unique_call(state, outer, {:erlang, :demonitor, 2}, [ref, [:flush]]),
          {:ok, true} <- return_value(demonitor),
@@ -674,7 +815,7 @@ defmodule AshOnetime.Test.ExitBoundary.NativeTransport do
       end)
   end
 
-  defp write_send(state, outer, port, ref, bytes) do
+  defp write_send(state, outer, port, ref, bytes, result) do
     pid = outer.source.pid
 
     sends =
@@ -687,7 +828,7 @@ defmodule AshOnetime.Test.ExitBoundary.NativeTransport do
          <<size::16, encoded::binary-size(size), ^bytes::binary>> <- IO.iodata_to_binary(data),
          {^ref, ^size} <- :erlang.binary_to_term(encoded, [:safe, :used]),
          {:ok, pair} <- Map.fetch(state.pairs, index),
-         {:ok, :ok} <- return_value(pair) do
+         {:ok, ^result} <- return_value(pair) do
       {:ok, %{data: data, pair: pair, header_size: size + 2}}
     else
       _ -> {:error, :native_write_header}
@@ -744,9 +885,9 @@ defmodule AshOnetime.Test.ExitBoundary.NativeTransport do
     end
   end
 
-  defp write_signals(events, outer, port, ref) do
+  defp write_signals(events, outer, port, ref, result) do
     pid = outer.source.pid
-    message = {:inet_reply, port, :ok, ref}
+    message = {:inet_reply, port, result, ref}
 
     with [sent] <- in_interval(events, outer, &(&1.event == {port, :send, message, pid})),
          [received] <- in_interval(events, outer, &(&1.event == {pid, :receive, message})),

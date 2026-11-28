@@ -6,15 +6,25 @@ defmodule AshOnetime.Delivery.ComparatorSchedulingTest do
   alias AshOnetime.Test.ExitBoundary.Values
   use AshOnetime.Test.ExitBoundary.ComparatorCase, async: false
 
+  @partition_file Path.expand("../../../.github/test-shards.json", __DIR__)
+  @external_resource @partition_file
+  @partitions @partition_file |> File.read!() |> Jason.decode!() |> Map.fetch!("scheduling_shards")
+  @shards_by_path for(
+                    shard <- @partitions,
+                    ordinal <- shard["path_indices"],
+                    into: %{},
+                    do: {ordinal, shard["name"]}
+                  )
+
   for {row, ordinal} <- Enum.with_index(Scenarios.rows()) do
     name = "#{row.action}/#{row.branch}/#{row.fault || :none}"
-    # Split the final five paths into three and two after the hosted shard
-    # exceeded the job duration limit.
-    group = if ordinal < 173, do: Integer.to_string(div(ordinal, 5)), else: "35"
+    group = Map.fetch!(@shards_by_path, ordinal)
     @tag :u9
     @tag :u11
     @tag u9_path: name
     @tag u9_group: group
+    # Keep all twenty observations on the same pool within a scheduling job.
+    @tag timeout: :timer.minutes(40)
     test "U9 and U11: twenty C-pos observations of #{name}", context do
       row = unquote(Macro.escape(row))
       context = with_references(context, [row])

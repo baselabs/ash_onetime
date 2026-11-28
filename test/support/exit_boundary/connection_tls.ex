@@ -924,6 +924,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
     {:ssl_gen_statem, :connection, 3} => 2,
     {:ssl_gen_statem, :handle_common_event, 4} => 3,
     {:ssl_gen_statem, :handle_info, 3} => 2,
+    {:ssl_gen_statem, :handle_active_option, 5} => 4,
     {:ssl_gen_statem, :passive_receive, 3} => 0,
     {:ssl_gen_statem, :read_application_data, 2} => 1,
     {:ssl_gen_statem, :hibernate_after, 3} => 1
@@ -1094,15 +1095,18 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
   defp worker_birth({pid, family, machine}, source, state) do
     {name, data} = elem(machine.state, 1)
     version = %{name: name, data: data, origin: machine.origin}
+    events = [{:internal, :init_state}]
+    queue = %{events: events, hibernate: false, origin: machine.birth_index, fresh?: false}
 
     state =
       state
       |> put_in([:owners, pid], %{version: version, family: family})
       |> put_in([:machine_states, pid], machine)
+      |> put_in([:machine_queues, pid], queue)
       |> put_in([:machine_debug, pid], %{value: [], origin: machine.debug_origin})
 
     context =
-      program_context(state, source, [{:internal, :init_state}], false, machine.birth_index)
+      program_context(state, source, events, false, machine.birth_index)
       |> Map.put(:call_enter, true)
       |> Map.put(:actions, [{:postpone, false}])
 
@@ -1239,7 +1243,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
   end
 
   defp machine_program(state, source, :terminate_sys_debug, _arguments) do
-    root = state.owners[source.pid].family.machines[source.pid]
+    root = state.machine_states[source.pid]
     context = Map.fetch!(state.machine_programs, source.pid)
     debug = Map.fetch!(state.machine_debug, source.pid)
     {_class, reason} = context.stop
@@ -3177,7 +3181,8 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
     ready =
       Enum.find_value(frames, &finished_receiver_actions/1) ||
         Enum.find_value(frames, &hello_receiver_actions/1) ||
-        Enum.find_value(frames, &legacy_receiver_actions/1)
+        Enum.find_value(frames, &legacy_receiver_actions/1) ||
+        Enum.find_value(frames, &active_receiver_actions(&1, version))
 
     cond do
       ready != nil -> ready
@@ -3209,6 +3214,30 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
        do: []
 
   defp legacy_receiver_actions(_frame), do: nil
+
+  defp active_receiver_actions(
+         %{
+           source: %{mfa: {:ssl_gen_statem, :handle_active_option, 5}},
+           callback_expected: expected
+         },
+         version
+       ) do
+    case transition_result(expected, version.name, version.data) do
+      {:ok, _name, _data, actions} -> actions
+      :error -> nil
+    end
+  end
+
+  defp active_receiver_actions(
+         %{
+           source: %{mfa: {:ssl_gen_statem, :handle_active_option, 5}},
+           event: %{value: {{:call, _from}, {:set_opts, [active: false]}}}
+         },
+         _version
+       ),
+       do: []
+
+  defp active_receiver_actions(_frame, _version), do: nil
 
   defp delivery_cleared_receive?(frame, version),
     do:
@@ -3272,6 +3301,9 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
 
       {:ssl_gen_statem, :passive_receive, 3} ->
         recv_input(state, source, parent)
+
+      {:ssl_gen_statem, :handle_active_option, 5} ->
+        socket_option_input(state, source, arguments, parent)
 
       {:tls_sender, :send_or_buffer, 5} ->
         {state, version} = sender_constructed(state, source, parent)
@@ -3855,13 +3887,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
 
     case sign do
       kind when kind in [:rsa_pss_rsae, :rsa_pss_pss] ->
-        options = [
-          rsa_padding: :rsa_pkcs1_pss_padding,
-          rsa_pss_saltlen: Map.fetch!(%{sha256: 32, sha384: 48, sha512: 64}, hash),
-          rsa_mgf1_md: hash
-        ]
-
-        :public_key.verify(content, hash, signature, key, options)
+        :public_key.verify(content, hash, signature, key, pss_options(hash))
 
       kind when kind in [:mldsa44, :mldsa65, :mldsa87, :slhdsa, :eddsa] ->
         :public_key.verify(content, :none, signature, certificate_verify_key(public_key))
@@ -3874,6 +3900,14 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
   end
 
   defp verify_server_transcript(_scheme, _signature, _digest, _key), do: false
+
+  defp pss_options(hash) do
+    [
+      rsa_padding: :rsa_pkcs1_pss_padding,
+      rsa_pss_saltlen: Map.fetch!(%{sha256: 32, sha384: 48, sha512: 64}, hash),
+      rsa_mgf1_md: hash
+    ]
+  end
 
   defp certificate_policy?(cert, depth, options) do
     extensions = cert.extensions
@@ -4685,6 +4719,40 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
         {tls_failure(state, source, :tls_recv_origin), parent.current}
     end
   end
+
+  defp socket_option_input(
+         state,
+         source,
+         arguments,
+         %{event: %{value: {{:call, from}, {:set_opts, [active: active]}}}} = parent
+       )
+       when active in [false, :once] do
+    version = parent.current
+    options = put_elem(elem(version.data, 5), 5, active)
+    origin = {:tls_socket_options, parent.event.origin}
+    data = put_elem(version.data, 5, options)
+    last = state.pairs[source.index].returned.index
+
+    state =
+      state
+      |> tls_exact(source, :tls_callback_input, Enum.take(arguments, 4), [
+        active,
+        version.name,
+        from,
+        :ok
+      ])
+      |> put_in([:direct_replies, source.pid], %{
+        from: from,
+        reply: :ok,
+        origin: origin,
+        last: last
+      })
+
+    {state, %{version | data: data, origin: origin}}
+  end
+
+  defp socket_option_input(state, source, _arguments, parent),
+    do: {tls_failure(state, source, :tls_socket_options_origin), parent.current}
 
   defp sender_constructed(state, source, parent) do
     case Map.get(state.encoded, source.pid) do
@@ -7921,6 +7989,22 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
 
   defp callback_result(
          state,
+         %{mfa: {:tls_client_connection_1_3, :connection, 3}} = source,
+         %{event: %{value: {:enter, _}}},
+         version,
+         actual
+       ) do
+    expected =
+      case Map.get(elem(version.data, 4), :keep_secrets) do
+        {:keylog_hs, _} -> {:next_state, :connection, version.data, [{:timeout, 1_000, :forget}]}
+        _ -> {:keep_state, version.data}
+      end
+
+    callback_result_exact(state, source, actual, expected)
+  end
+
+  defp callback_result(
+         state,
          %{mfa: {:tls_client_connection_1_3, :wait_sh, 3}} = source,
          %{server_hello_program: %{retry?: true, hello: hello}},
          version,
@@ -8642,7 +8726,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
        when hash in [:sha, :sha224, :sha256, :sha384, :sha512] do
     options =
       if sign in [:rsa_pss_rsae, :rsa_pss_pss],
-        do: [rsa_padding: :rsa_pkcs1_pss_padding, rsa_pss_saltlen: -1, rsa_mgf1_md: hash],
+        do: pss_options(hash),
         else: []
 
     :public_key.verify(
@@ -8653,19 +8737,20 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
       options
     )
   rescue
-    _invalid in [ArgumentError, FunctionClauseError] -> false
+    _invalid in [ArgumentError, FunctionClauseError, KeyError] -> false
   end
 
   defp legacy_verify_signature(_scheme, _signature, _body, _key), do: false
 
   defp legacy_shared_secret(state, scope, {:ecdh, oid, peer}) do
     curve = :pubkey_cert_records.namedCurves(oid)
+    algorithm = if curve in [:x25519, :x448], do: :eddh, else: :ecdh
 
     with {:ok, {public, private}} <-
-           handshake_crypto_origin(state, scope, {:crypto, :generate_key, 2}, [:ecdh, curve]),
+           handshake_crypto_origin(state, scope, {:crypto, :generate_key, 2}, [algorithm, curve]),
          {:ok, shared} <-
            handshake_primitive(state, scope, {:crypto, :compute_key, 4}, [
-             :ecdh,
+             algorithm,
              peer,
              private,
              curve
@@ -8918,7 +9003,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
 
       state =
         state
-        |> handshake_copy(pair.source, [2, 2], [{:change_cipher_spec, <<1>>}, data], origin)
+        |> handshake_copy(pair.source, [2, 2], [{:change_cipher_spec, 1}, data], origin)
         |> handshake_copy(pair.returned, [3], next, origin)
 
       {:ok, state, next}
