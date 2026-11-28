@@ -61,7 +61,7 @@ jobs:
       scheduling_shards: ${{ steps.test-shards.outputs.scheduling_shards }}
       native_shards: ${{ steps.test-shards.outputs.native_shards }}
       postgres_all_lanes: ${{ steps.versions.outputs.postgres_all_lanes }}
-      mutation_shards: ${{ steps.versions.outputs.mutation_shards }}
+      mutation_shards: ${{ steps.test-shards.outputs.mutation_shards }}
       default_branch: ${{ steps.ref.outputs.default_branch }}
     steps:
       # The default branch is read from the repository, which every event can reach, rather than
@@ -257,11 +257,11 @@ jobs:
           lane: controls
 
   mutations:
-    name: "Mutation battery ${{ matrix.shard }} of ${{ strategy.job-total }}"
+    name: "Mutation battery ${{ matrix.shard }}"
     needs: toolchain
     runs-on: ubuntu-24.04
-    # Combined delivery/item-2 battery in 24 shared shards; no merged green run yet.
-    timeout-minutes: 90
+    # Shard 8/24 took 51m31s in Work 46175547563 before it was split.
+    timeout-minutes: 90 # split shards have no green run yet
     strategy:
       fail-fast: false
       matrix:
@@ -284,7 +284,7 @@ jobs:
           otp: ${{ needs.toolchain.outputs.otp }}
           postgres-client: ${{ needs.toolchain.outputs.postgres_client }}
           pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
-          shard: ${{ matrix.shard }}/${{ strategy.job-total }}
+          shard: ${{ matrix.shard }}
 
   compatibility:
     name: Compatibility (${{ matrix.elixir && format('Elixir {0}, OTP {1}', matrix.elixir, matrix.otp) || 'no second toolchain declared' }})

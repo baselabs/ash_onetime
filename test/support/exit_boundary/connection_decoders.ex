@@ -681,8 +681,8 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionDecoders do
 
     state =
       case Map.fetch(replies, e.index) do
-        {:ok, %{bytes: bytes, port: port, copies: copies}} when is_binary(bytes) ->
-          receive_bytes(state, e, port, bytes, copies)
+        {:ok, %{bytes: bytes} = delivery} when is_binary(bytes) ->
+          receive_bytes(state, e, delivery)
 
         _ ->
           state
@@ -1086,7 +1086,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionDecoders do
     end
   end
 
-  defp receive_bytes(state, source, port, bytes, copies) do
+  defp receive_bytes(state, source, %{port: port, bytes: bytes, copies: copies} = delivery) do
     case Map.fetch(state.cursors, port) do
       {:ok, cursor} ->
         span = %{
@@ -1098,6 +1098,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionDecoders do
         }
 
         cursor = %{cursor | buffer: cursor.buffer <> bytes, spans: cursor.spans ++ [span]}
+        cursor = consume_ssl_response(cursor, delivery, state.streams[port])
         version = %{index: source.index, port: port, cursor: cursor, kind: :native_delivery}
 
         state
@@ -1108,6 +1109,44 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionDecoders do
         failure(state, source, :decoder_history, false)
     end
   end
+
+  # Postgrex consumes the one-byte TLS negotiation reply before entering its
+  # message decoder. Keep its physical offset and the framed reply as evidence.
+  defp consume_ssl_response(
+         %{buffer: <<reply>>, offset: offset} = cursor,
+         %{
+           source: %{mfa: {:gen_tcp, :recv, 3}, stack: stack},
+           delivered: %{index: index},
+           length: 1,
+           timeout: :infinity,
+           bytes: <<reply>>
+         },
+         %{protocol: %{messages: messages}} = stream
+       )
+       when reply in [?S, ?N] do
+    stop = offset + 1
+    messages = Map.get(stream, :historical_messages, []) ++ messages
+
+    negotiation? =
+      {Postgrex.Protocol, :connect, 1} in stack and
+        Enum.any?(messages, fn
+          %{
+            direction: :backend,
+            decoded: {:ssl_response, ^reply},
+            start: ^offset,
+            stop: ^stop,
+            provenance: [%{index: ^index, offset: ^offset, source_offset: 0, length: 1}]
+          } ->
+            true
+
+          _ ->
+            false
+        end)
+
+    if negotiation?, do: %{cursor | buffer: <<>>, offset: stop}, else: cursor
+  end
+
+  defp consume_ssl_response(cursor, _delivery, _stream), do: cursor
 
   defp decoder_event(
          %{event: {_, :return_from, {Postgrex.TypeServer, :fetch, 1}, {:lock, _ref, _types}}} =

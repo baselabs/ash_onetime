@@ -1,8 +1,12 @@
 """Read the shared hosted-test partition and run one declared comparator lane."""
 
+from fractions import Fraction
+from itertools import combinations
 import json
+from math import gcd
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -36,9 +40,29 @@ def configuration():
     paths = [index for shard in scheduling for index in shard["path_indices"]]
     if sorted(paths) != list(range(175)):
         raise ValueError("scheduling shards must cover each of the 175 paths once")
-    if data["mutation_shards"] != list(range(1, len(data["mutation_shards"]) + 1)):
-        raise ValueError("mutation shards must cover 1 through the shard count")
+    validate_mutation_shards(data["mutation_shards"])
     return data
+
+
+def validate_mutation_shards(shards):
+    partitions = []
+    for shard in shards:
+        spec = re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", shard)
+        if spec is None:
+            raise ValueError("mutation shards must use index/total")
+        index, total = map(int, spec.groups())
+        if index > total:
+            raise ValueError("a mutation shard index must be within its total")
+        partitions.append((index, total))
+
+    # Two residue classes overlap exactly when their indices agree modulo the GCD.
+    overlap = any(
+        (first - second) % gcd(first_total, second_total) == 0
+        for (first, first_total), (second, second_total) in combinations(partitions, 2)
+    )
+    coverage = sum(Fraction(1, total) for _, total in partitions)
+    if overlap or coverage != 1:
+        raise ValueError("mutation shards must cover each mutation position exactly once")
 
 
 def main(arguments):

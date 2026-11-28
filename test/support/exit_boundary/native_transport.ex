@@ -700,20 +700,15 @@ defmodule AshOnetime.Test.ExitBoundary.NativeTransport do
   end
 
   defp refused_command?(state, outer, send4, port, ref, result) do
-    with {:ok, command} <-
-           unique_call(state, send4.pair, {:erlang, :port_command, 3}, [port, send4.data, []]) do
-      case command.returned.event do
-        {_, :exception_from, _, {:error, :badarg}} ->
-          result == {:error, :einval} and native_demonitor?(state, outer, ref)
+    case unique_call(state, send4.pair, {:erlang, :port_command, 3}, [port, send4.data, []]) do
+      {:ok, %{returned: %{event: {_, :exception_from, _, {:error, :badarg}}}}} ->
+        result == {:error, :einval} and native_demonitor?(state, outer, ref)
 
-        {pid, :return_from, _, true} ->
-          driver_failure_receipt?(state, outer, command, pid, port, ref, result)
+      {:ok, %{returned: %{event: {pid, :return_from, _, true}}} = command} ->
+        driver_failure_receipt?(state, outer, command, pid, port, ref, result)
 
-        _ ->
-          false
-      end
-    else
-      _ -> false
+      _ ->
+        false
     end
   end
 
