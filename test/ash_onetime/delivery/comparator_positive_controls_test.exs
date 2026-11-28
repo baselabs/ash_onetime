@@ -142,10 +142,18 @@ defmodule AshOnetime.Delivery.ComparatorPositiveControlsTest do
             pair = observe(context, row, Values.set()[:va])
 
             comparison = Comparator.compare(pair)
-            baseline? = comparison.errors == []
 
-            assert baseline?,
-                   "U13 needs an accepted real capture before adding a dead registry slot"
+            differences =
+              for error <- Enum.take(comparison.errors, 4) do
+                at = Map.get(error, :at)
+
+                error
+                |> Map.take([:rule, :path])
+                |> Map.put(:at, if(is_map(at), do: Map.drop(at, [:stack]), else: at))
+                |> Diagnostics.safe()
+              end
+
+            assert differences == [], "U13 #{row.action}/#{row.branch}/#{row.fault}"
 
             pair
           end

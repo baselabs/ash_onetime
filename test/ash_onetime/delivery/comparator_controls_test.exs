@@ -4303,7 +4303,14 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
     assert negotiated?, "the native peer must actually negotiate TLS 1.2"
     side = observation_side(context, run, %{}, row!(:issue, :execute), historical)
     proof = ConnectionHistory.build(side)
-    failures = Enum.map(Enum.take(proof.errors, 4), &Map.take(&1, [:index, :rule, :path]))
+
+    failures =
+      for failure <- Enum.take(proof.errors, 4) do
+        failure
+        |> Map.take([:index, :rule, :path])
+        |> Map.put(:at, Map.take(Map.get(failure, :at) || %{}, [:mfa]))
+      end
+
     assert failures == []
   end
 
@@ -5826,7 +5833,7 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
       {References, :operation_slots, 2},
       {References, :locator_copies, 1},
       {FailureTrace, :check, 2},
-      {Readback, :check, 3},
+      {Readback, :check, 4},
       {Refusals, :check, 2},
       {Origins, :pair, 3},
       {Origins, :pair, 4},
@@ -5947,18 +5954,25 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
       Registry.compute(:connection_stream, [reference_proof, reference_proof.indexed])
 
     assert reference_rendered.errors == []
-    reference = %{reference | run: %{reference.run | events: reference_rendered.events}}
+
+    reference =
+      reference
+      |> Map.put(:run, %{reference.run | events: reference_rendered.events})
+      |> Map.put(:byte_spans, reference_rendered.byte_spans)
+      |> Map.put(:connection_history, reference_proof)
 
     side =
       pair.run
       |> Map.put(:connection_history, proof)
-      |> Map.put(:readback_reference, Map.put(reference, :connection_history, reference_proof))
+      |> Map.put(:readback_reference, reference)
       |> Map.put(:run, %{pair.run.run | events: rendered.events})
+      |> Map.put(:byte_spans, rendered.byte_spans)
 
     indexed = Origins.build(side)
     permitted = PermittedTrace.match(side, indexed)
     assert permitted.errors == []
-    readback = Readback.check(side, indexed, permitted.bound)
+    clocks = Registry.compute(:o3, [indexed, side])
+    readback = Readback.check(side, indexed, permitted.bound, clocks)
 
     assert [request] =
              for(
@@ -7527,8 +7541,12 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
       Registry.compute(:connection_stream, [reference_proof, reference_proof.indexed])
 
     assert reference_view.errors == []
-    reference = %{reference | run: %{reference.run | events: reference_view.events}}
-    reference = Map.put(reference, :connection_history, reference_proof)
+
+    reference =
+      reference
+      |> Map.put(:run, %{reference.run | events: reference_view.events})
+      |> Map.put(:byte_spans, reference_view.byte_spans)
+      |> Map.put(:connection_history, reference_proof)
 
     sides =
       Map.new([:run, :twin], fn name ->
@@ -7536,8 +7554,14 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
         proof = Map.fetch!(histories, name)
         view = Registry.compute(:connection_stream, [proof, proof.indexed])
         assert view.errors == []
-        side = %{side | run: %{side.run | events: view.events}}
-        {name, Map.put(side, :connection_history, proof)}
+
+        side =
+          side
+          |> Map.put(:run, %{side.run | events: view.events})
+          |> Map.put(:byte_spans, view.byte_spans)
+          |> Map.put(:connection_history, proof)
+
+        {name, side}
       end)
 
     sides = put_in(sides.run.readback_reference, reference)
@@ -7549,19 +7573,6 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
       |> Origins.build()
       |> Map.fetch!(:events)
       |> Enum.filter(&(&1.mfa == checkpoint or checkpoint in &1.stack))
-
-    IO.puts(
-      "U2_ALLOCATION_NATIVE_CHECKPOINT" <>
-        ": " <>
-        Diagnostics.render(
-          Enum.map(checkpoint_events, fn event ->
-            Map.take(event, [:index, :role, :mfa, :stack])
-            |> Map.put(:event, Diagnostics.safe(event.event))
-          end),
-          pretty: true,
-          limit: :infinity
-        )
-    )
 
     assert Enum.any?(checkpoint_events, &match?({_, :call, _}, &1.event)),
            "the declared caller allocation checkpoint must execute natively"
@@ -7604,31 +7615,20 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
     scheduled = Scheduling.build(indexed, history.native)
     indexed = %{indexed | events: scheduled.events}
     permitted = PermittedTrace.match(side, indexed)
-    readback = Readback.check(side, indexed, permitted.bound)
+    clocks = Registry.compute(:o3, [indexed, side])
+    readback = Readback.check(side, indexed, permitted.bound, clocks)
 
-    assert readback.errors == []
+    assert Diagnostics.safe(Enum.take(readback.errors, 4)) == []
 
     origins =
       for %{wire_frame: frame} = event <- indexed.events,
-          {:data_column, sql, {origin, _}, 0, _, _, _, _, _, _} <-
+          {:data_column, _sql, {origin, _}, 0, _, _, _, _, _, _} <-
             wire_terms(frame.decoded, :data_column) do
-        %{
-          address: Capture.address(event),
-          origin: origin,
-          sql_sha256: :crypto.hash(:sha256, sql),
-          frame_sha256: :crypto.hash(:sha256, frame.payload),
-          native_sources: Enum.map(frame.provenance, & &1.index),
-          columns: length(wire_terms(frame.decoded, :data_column))
-        }
+        %{address: Capture.address(event), origin: origin}
       end
 
     assert Enum.any?(origins, &match?(%{origin: {:wire_statement, :committed_read, _}}, &1))
     assert Enum.any?(origins, &match?(%{origin: {:wire_statement, :shared, _}}, &1))
-
-    IO.puts(
-      "U2_NATIVE_WIRE_ORIGINS" <>
-        ": " <> Diagnostics.render(origins, pretty: true, limit: :infinity)
-    )
 
     for side <- [sides.run, sides.twin] do
       indexed = Origins.build(side)

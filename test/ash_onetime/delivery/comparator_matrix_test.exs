@@ -204,7 +204,7 @@ defmodule AshOnetime.Delivery.ComparatorMatrixTest do
           }
         end
 
-      assert failures == []
+      assert Diagnostics.safe(failures) == []
     end
   end
 
@@ -212,7 +212,7 @@ defmodule AshOnetime.Delivery.ComparatorMatrixTest do
     do: Diagnostics.exit_summary({error, Enum.take(stack, 4)})
 
   defp failure_source(%{at: %{mfa: _} = at}),
-    do: Map.take(at, [:mfa, :role, :run_index, :twin_index])
+    do: Map.take(at, [:mfa, :role, :run_index, :twin_index, :reference_index])
 
   defp failure_source(%{at: at}), do: at
 

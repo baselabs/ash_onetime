@@ -103,18 +103,21 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
   end
 
   defp render_side(side, rendered) do
-    side = %{side | run: %{side.run | events: rendered.events}}
+    side =
+      side
+      |> Map.put(:run, %{side.run | events: rendered.events})
+      |> Map.put(:byte_spans, rendered.byte_spans)
 
     case Map.fetch(side, :readback_reference) do
       {:ok, reference} ->
         proof = reference.connection_history
         view = Registry.compute(:connection_stream, [proof, proof.indexed])
 
-        reference = %{
+        reference =
           reference
-          | run: %{reference.run | events: view.events},
-            connection_history: %{proof | errors: proof.errors ++ view.errors}
-        }
+          |> Map.put(:run, %{reference.run | events: view.events})
+          |> Map.put(:connection_history, %{proof | errors: proof.errors ++ view.errors})
+          |> Map.put(:byte_spans, view.byte_spans)
 
         Map.put(side, :readback_reference, reference)
 
@@ -240,10 +243,13 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
     run = Map.put(run, :failure, rf)
     twin = Map.put(twin, :failure, tf)
 
+    run_clocks = Registry.compute(:o3, [ri, run])
+    twin_clocks = Registry.compute(:o3, [ti, twin])
+
     readback =
       if reference?,
         do: %{claimed: MapSet.new(), errors: []},
-        else: Readback.check(run, ri, permitted.bound)
+        else: Readback.check(run, ri, permitted.bound, run_clocks)
 
     checkpoint =
       if reference?,
@@ -269,6 +275,7 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
       readback: readback,
       checkpoint: checkpoint,
       refusal: refusal,
+      clocks: {run_clocks, twin_clocks},
       connections: connections
     }
   end
@@ -288,6 +295,7 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
       readback: readback,
       checkpoint: checkpoint,
       refusal: refusal,
+      clocks: {rc, tc},
       connections: {rconnections, tconnections}
     } = matches
 
@@ -321,8 +329,6 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
     tq = QueryOrigins.build(ti, twin)
     rd = Registry.compute(:o2a_computations, [ri, run])
     td = Registry.compute(:o2a_computations, [ti, twin])
-    rc = Registry.compute(:o3, [ri, run])
-    tc = Registry.compute(:o3, [ti, twin])
 
     state = %{
       run: run,
@@ -510,6 +516,7 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
       |> Enum.group_by(& &1.role)
 
     state = compare_boundaries(state, ri.events, ti.events, reference?)
+    state = Map.put(state, :wire_positions, {wire_positions(left), wire_positions(right)})
     roles = (Map.keys(left) ++ Map.keys(right)) |> Enum.uniq() |> Enum.sort()
 
     state =
@@ -540,6 +547,33 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
       clocks: state.clocks,
       connections: {rconnections, tconnections}
     }
+  end
+
+  # OPEN and the checkpoint have different allocation programs. Count only
+  # the wire messages compared in this interval, including the third capture
+  # when comparing OPEN. The raw proof still checks every physical byte copy.
+  defp wire_positions(by_role) do
+    streams =
+      for {_role, events} <- by_role,
+          %{message_address: {:connection_message, port, direction, ordinal}} <- events,
+          reduce: %{} do
+        streams -> Map.update(streams, {port, direction}, [ordinal], &[ordinal | &1])
+      end
+
+    for {{port, direction}, ordinals} <- streams,
+        {ordinal, position} <- Enum.with_index(Enum.sort(ordinals)),
+        into: %{},
+        do: {{port, direction, ordinal}, position}
+  end
+
+  defp compared_span({_, port, direction, first, last, _}, span, positions) do
+    with {{first_message, first_offset}, {last_message, last_offset}} <- span,
+         {:ok, a} <- Map.fetch(positions, {port, direction, first_message}),
+         {:ok, b} <- Map.fetch(positions, {port, direction, last_message}) do
+      {:message_span, {a, first_offset}, {b, last_offset}}
+    else
+      _ -> {:absolute_span, first, last}
+    end
   end
 
   defp readback_backend_copies(state, ri, readback, checkpoint, reference?) do
@@ -1622,6 +1656,32 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
     end
   end
 
+  defp term(
+         {:connection_byte_span, port, direction, _, _, ref} = a,
+         {:connection_byte_span, twin_port, direction, _, _, twin_ref} = b,
+         state,
+         [:event | field] = path
+       ) do
+    run = Map.get(state.run, :byte_spans, %{})
+    twin = Map.get(state.twin, :byte_spans, %{})
+    run_slot = {at_index(state.at, :run_index), field}
+    twin_slot = {at_index(state.at, :twin_index), field}
+
+    case {Map.get(run, run_slot), Map.get(twin, twin_slot)} do
+      {{^a, run_span}, {^b, twin_span}} ->
+        {run_positions, twin_positions} = state.wire_positions
+        run_span = compared_span(a, run_span, run_positions)
+        twin_span = compared_span(b, twin_span, twin_positions)
+
+        state = identity(port, twin_port, state, path ++ [1])
+        state = term(ref, twin_ref, state, path ++ [5])
+        term(run_span, twin_span, state, path ++ [:wire_span])
+
+      _ ->
+        list(Tuple.to_list(a), Tuple.to_list(b), state, path, 0)
+    end
+  end
+
   defp term({:uuid, a}, {:uuid, b}, state, path), do: uuid_identity(a, b, state, path)
   defp term({:table_oid, a}, {:table_oid, b}, state, path), do: identity(a, b, state, path)
 
@@ -1924,7 +1984,7 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
   defp cache_fingerprint_side?(state, side) do
     source = state.current[side]
     events = state[side].connection_history.indexed.events
-    validation = {AshOnetime.Cache, :valid_entry?, 2}
+    validation = {AshOnetime.Cache, :valid_entry?, 3}
     equality = {AshOnetime.Cache, :fixed_equal?, 2}
 
     if source do

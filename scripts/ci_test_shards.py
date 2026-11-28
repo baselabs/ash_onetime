@@ -30,8 +30,8 @@ def configuration():
         if sorted(pairs) != sorted(wanted):
             raise ValueError(f"matrix shards must cover each path and value tuple once for {action}")
     groups = [group for shard in data["scheduling_shards"] for group in shard["groups"]]
-    if sorted(groups, key=int) != [str(n) for n in range(35)]:
-        raise ValueError("each of the 35 scheduling groups must occur once")
+    if sorted(groups, key=int) != [str(n) for n in range(36)]:
+        raise ValueError("each of the 36 scheduling groups must occur once")
     names = [shard["name"] for shard in data["scheduling_shards"]]
     if len(names) != len(set(names)) or any(not shard["groups"] for shard in data["scheduling_shards"]):
         raise ValueError("scheduling shards must have unique names and nonempty groups")

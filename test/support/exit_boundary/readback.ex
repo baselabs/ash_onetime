@@ -91,21 +91,23 @@ defmodule AshOnetime.Test.ExitBoundary.Readback do
     %{run: run, historical: historical, claim: claim}
   end
 
-  def check(%{allocation_checkpoint?: true} = side, indexed, bound) do
+  def check(%{allocation_checkpoint?: true} = side, indexed, bound, clocks) do
     side = Map.put(side, :bound, bound)
 
     case interval(indexed.events, side.connection_history) do
       [] ->
         %{claimed: MapSet.new(), errors: []}
 
-      observed ->
+      [start | _] = observed ->
+        pool_clocks = Map.fetch!(clocks.checkpoints, start.index)
+        side = put_in(side.historical.pool_clocks, pool_clocks)
         compare_interval(side, bound, observed)
     end
   end
 
   # An undeclared OPEN stays in the ordinary comparison. It cannot create its
   # own reference computation or acquire any claimed events.
-  def check(_side, _indexed, _bound), do: %{claimed: MapSet.new(), errors: []}
+  def check(_side, _indexed, _bound, _clocks), do: %{claimed: MapSet.new(), errors: []}
 
   defp compare_interval(side, bound, observed) do
     prepared = Map.fetch!(side, :readback_reference)
@@ -116,6 +118,7 @@ defmodule AshOnetime.Test.ExitBoundary.Readback do
     reference_side =
       %{side | run: reference, delta: %{}, historical: historical}
       |> Map.put(:connection_history, proof)
+      |> Map.put(:byte_spans, Map.get(prepared, :byte_spans, %{}))
       |> Map.put(:origin_phase_override, :open)
       |> Map.put(:claim_origins, [prepared.claim])
 
@@ -152,8 +155,30 @@ defmodule AshOnetime.Test.ExitBoundary.Readback do
         {origin.index, %{key: key, value: origin.value}}
       end
 
-    %{claimed: MapSet.new(observed, &Capture.address/1), errors: result.errors, sources: sources}
+    start = hd(observed).index
+
+    %{
+      claimed: MapSet.new(observed, &Capture.address/1),
+      errors: Enum.map(result.errors, &qualify_reference_error(&1, start)),
+      sources: sources
+    }
   end
+
+  # The reference has its own capture indexes. A missing reference event
+  # belongs to OPEN in the outer run, where its bound arguments are checked.
+  defp qualify_reference_error(%{at: %{run_index: _}} = error, _start), do: error
+
+  defp qualify_reference_error(%{at: %{twin_index: index} = at} = error, start) do
+    at =
+      at
+      |> Map.delete(:twin_index)
+      |> Map.put(:reference_index, index)
+      |> Map.put(:run_index, start)
+
+    %{error | at: at}
+  end
+
+  defp qualify_reference_error(error, _start), do: error
 
   defp completion_claim(%{completion: {_target, %Claim{} = claim}}), do: claim
   defp completion_claim(%{c_admit: claim}), do: claim

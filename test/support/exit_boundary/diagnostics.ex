@@ -1,6 +1,19 @@
 defmodule AshOnetime.Test.ExitBoundary.Diagnostics do
   @moduledoc false
 
+  @numeric_coordinates [
+    :index,
+    :run_index,
+    :twin_index,
+    :reference_index,
+    :run_count,
+    :twin_count,
+    :line,
+    :arity,
+    :offset,
+    :length
+  ]
+
   # Captures and assertions keep their complete terms. Only this output boundary
   # projects them. In particular a credential copied out of its containing struct
   # is still private: scalar values never become printable by losing a field name.
@@ -139,10 +152,7 @@ defmodule AshOnetime.Test.ExitBoundary.Diagnostics do
 
   # These are diagnostic coordinates, selected by their named fields. Actual,
   # expected, event, state, result and reason always take the private value route.
-  defp field(key, value)
-       when key in [:index, :run_index, :twin_index, :line, :arity, :offset, :length] and
-              is_integer(value),
-       do: value
+  defp field(key, value) when key in @numeric_coordinates and is_integer(value), do: value
 
   defp field(:path, path) when is_list(path),
     do: Enum.map(path, fn value -> if is_integer(value), do: value, else: safe(value) end)

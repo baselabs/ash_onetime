@@ -188,7 +188,12 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionHistory do
 
     cond do
       errors != [] ->
-        %{events: indexed.events, consumed: MapSet.new(), errors: Enum.uniq(errors)}
+        %{
+          events: indexed.events,
+          consumed: MapSet.new(),
+          errors: Enum.uniq(errors),
+          byte_spans: %{}
+        }
 
       indexed.events !== proof.indexed.events ->
         source = List.first(indexed.events)
@@ -201,10 +206,34 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionHistory do
           expected: :whole_raw_observation
         }
 
-        %{events: indexed.events, consumed: MapSet.new(), errors: [error]}
+        %{events: indexed.events, consumed: MapSet.new(), errors: [error], byte_spans: %{}}
 
       true ->
         render_native(proof, indexed)
+    end
+  end
+
+  # Keep the physical token for each checked native copy. Its endpoints can
+  # also identify the messages whose bytes it covers when those messages are
+  # part of the comparison.
+  defp message_span(messages, first, last) do
+    start =
+      Enum.find(messages, fn message ->
+        message.start <= first and first < message.stop
+      end)
+
+    stop =
+      Enum.find(messages, fn message ->
+        message.start < last and last <= message.stop
+      end)
+
+    case {start, stop} do
+      {%{} = start, %{} = stop} ->
+        ending = if last == stop.stop, do: :end, else: last - stop.start
+        {{start.message_ordinal, first - start.start}, {stop.message_ordinal, ending}}
+
+      _ ->
+        nil
     end
   end
 
@@ -229,9 +258,9 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionHistory do
         Enum.reduce(Map.get(write, :indexes, []), indexes, &MapSet.delete(&2, &1))
       end)
 
-    copies =
-      (frontend_spans(proof, spans) ++ backend_spans(proof, spans) ++ backend_rows(proof))
-      |> Enum.group_by(& &1.index)
+    bytes = frontend_spans(proof, spans) ++ backend_spans(proof, spans)
+
+    copies = Enum.group_by(bytes ++ backend_rows(proof), & &1.index)
 
     messages =
       ConnectionReads.messages(proof.reads, %{
@@ -257,7 +286,25 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionHistory do
          get_in(source, [:wire_frame, :start]) || 0}
       end)
 
-    %{events: events, consumed: consumed, errors: []}
+    %{
+      events: events,
+      consumed: consumed,
+      errors: [],
+      byte_spans: span_messages(bytes, proof.reads.connections)
+    }
+  end
+
+  defp span_messages(copies, connections) do
+    messages =
+      Map.new(connections, fn {port, connection} ->
+        {port, Enum.group_by(connection.protocol.messages, & &1.direction)}
+      end)
+
+    Map.new(copies, fn %{index: index, path: path, value: value} ->
+      {:connection_byte_span, port, direction, first, last, _} = value
+      address = message_span(get_in(messages, [port, direction]) || [], first, last)
+      {{index, path}, {value, address}}
+    end)
   end
 
   # A delivery can make Postgrex repeat a receive instruction. The raw

@@ -8,10 +8,13 @@ defmodule AshOnetime.Delivery.ComparatorSchedulingTest do
 
   for {row, ordinal} <- Enum.with_index(Scenarios.rows()) do
     name = "#{row.action}/#{row.branch}/#{row.fault || :none}"
+    # Split the final five paths into three and two after the hosted shard
+    # exceeded the job duration limit.
+    group = if ordinal < 173, do: Integer.to_string(div(ordinal, 5)), else: "35"
     @tag :u9
     @tag :u11
     @tag u9_path: name
-    @tag u9_group: Integer.to_string(div(ordinal, 5))
+    @tag u9_group: group
     test "U9 and U11: twenty C-pos observations of #{name}", context do
       row = unquote(Macro.escape(row))
       context = with_references(context, [row])
@@ -45,7 +48,7 @@ defmodule AshOnetime.Delivery.ComparatorSchedulingTest do
           ": " <>
           Diagnostics.render(
             %{
-              group: unquote(Integer.to_string(div(ordinal, 5))),
+              group: unquote(group),
               path: unquote(name),
               seconds: (System.monotonic_time(:millisecond) - started) / 1000
             },

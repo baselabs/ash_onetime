@@ -665,6 +665,7 @@ defmodule AshOnetime.Test.ExitBoundary.Registry do
         {:tls_record, :hello_version, 1},
         {:tls_gen_connection, :queue_handshake, 2},
         {:tls_gen_connection, :queue_change_cipher, 2},
+        {:tls_gen_connection_1_3, :maybe_queue_change_cipher_spec, 2},
         {:tls_gen_connection, :encode_handshake, 4},
         {:tls_gen_connection, :send_handshake_flight, 1},
         {:tls_gen_connection, :send_alert, 2},

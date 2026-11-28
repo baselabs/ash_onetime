@@ -32,11 +32,22 @@ defmodule AshOnetime.Test.ExitBoundary.Allocation do
       Enum.reduce(roles, {[], []}, fn role, {errors, pairs} ->
         a = Enum.filter(left, &(&1.role == role))
         b = Enum.filter(right, &(&1.role == role))
+        counts = %{run_count: length(a), twin_count: length(b)}
 
         errors =
-          if length(a) == length(b),
-            do: errors,
-            else: [difference(nil, :allocation_multiplicity, length(a), length(b)) | errors]
+          if counts.run_count == counts.twin_count do
+            errors
+          else
+            error = %{
+              at: Map.put(counts, :role, role),
+              rule: :allocation_multiplicity,
+              path: [:allocation, role, :lease_count],
+              run: counts.run_count,
+              twin: counts.twin_count
+            }
+
+            [error | errors]
+          end
 
         {errors, pairs ++ Enum.zip(a, b)}
       end)
@@ -264,14 +275,11 @@ defmodule AshOnetime.Test.ExitBoundary.Allocation do
         do: difference(lease, :allocation_terminal, :missing, :same_reference_native_handoff)
   end
 
-  defp difference(nil, rule, actual, expected),
-    do: %{at: nil, rule: rule, path: [], run: actual, twin: expected}
-
   defp difference(lease, rule, actual, expected),
     do: %{
       at: Map.take(lease.source, [:role, :mfa, :stack]) |> Map.put(:run_index, lease.acquired),
       rule: rule,
-      path: [],
+      path: [:allocation, lease.role, lease.ordinal],
       run: actual,
       twin: expected
     }

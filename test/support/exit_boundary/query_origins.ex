@@ -2,13 +2,21 @@ defmodule AshOnetime.Test.ExitBoundary.QueryOrigins do
   @moduledoc false
   alias AshOnetime.Test.ExitBoundary.References
 
-  def build(_indexed, side) do
+  def observed_keys(events, table) do
+    for %{event: {_, :call, {:ets, :lookup, [^table, key]}}} <- events,
+        into: MapSet.new(),
+        do: key
+  end
+
+  def build(indexed, side) do
     history = side.connection_history
     historical = history.indexed.query_cache
+    keys = indexed.query_cache.keys
 
     ids =
-      for {_, status, _, {id, query}} <- historical.rows,
+      for {key, status, _, {id, query}} <- historical.rows,
           status in [:cache, :cached],
+          MapSet.member?(keys, key),
           into: %{},
           do: {statement(query), id}
 
@@ -40,7 +48,7 @@ defmodule AshOnetime.Test.ExitBoundary.QueryOrigins do
 
     result =
       Enum.reduce(history.states.table_commits, %{ids: ids, errors: []}, fn commit, state ->
-        promote_commit(commit, state, historical.table, history.native.pairs, generated)
+        promote_commit(commit, state, historical.table, history.native.pairs, {keys, generated})
       end)
 
     names =
@@ -51,13 +59,15 @@ defmodule AshOnetime.Test.ExitBoundary.QueryOrigins do
     result |> Map.put(:names, names) |> Map.put(:cache_events, cache_events)
   end
 
-  defp promote_commit(%{table: table, origin: origin}, state, table, pairs, generated)
+  defp promote_commit(%{table: table, origin: origin}, state, table, pairs, {keys, generated})
        when is_integer(origin) do
     source = Map.fetch!(pairs, origin).source
 
     case source.event do
-      {_, :call, {:ets, :insert_new, [_, {_, :cache, _, {id, query}}]}} ->
-        promote(state, source, id, query, generated)
+      {_, :call, {:ets, :insert_new, [_, {key, :cache, _, {id, query}}]}} ->
+        if MapSet.member?(keys, key),
+          do: promote(state, source, id, query, generated),
+          else: state
 
       _ ->
         state

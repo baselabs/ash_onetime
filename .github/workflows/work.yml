@@ -222,8 +222,8 @@ jobs:
     name: "Comparator scheduling (PostgreSQL ${{ matrix.postgres.major }}, ${{ matrix.shard.name }})"
     needs: toolchain
     runs-on: ubuntu-24.04
-    # One five-path group per shard, split from measured 29m13s double groups; no merged green run yet.
-    timeout-minutes: 90
+    # The final five-path shard took 58m26s in Work 46144839301 before it was split.
+    timeout-minutes: 90 # no green run yet
     strategy:
       fail-fast: false
       matrix:

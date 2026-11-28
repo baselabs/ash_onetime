@@ -3,10 +3,13 @@ defmodule AshOnetime.Test.ExitBoundary.Origins do
   alias AshOnetime.Test.ExitBoundary.FailureTwins
   alias AshOnetime.Test.ExitBoundary.HostCall
   alias AshOnetime.Test.ExitBoundary.PermittedTrace
+  alias AshOnetime.Test.ExitBoundary.QueryOrigins
   alias AshOnetime.Test.ExitBoundary.Registry
   @moduledoc false
 
   def build(side) do
+    cache = observed_query_cache(side)
+
     initial = %{
       roles:
         (side.run.snapshot.services || %{})
@@ -31,8 +34,8 @@ defmodule AshOnetime.Test.ExitBoundary.Origins do
       pending: %{},
       identities: %{},
       relations: side.historical.relations,
-      query_cache: side.historical.query_cache,
-      prepared_queries: prepared_queries(side)
+      query_cache: cache,
+      prepared_queries: prepared_queries(side, cache)
     }
 
     Enum.reduce(side.run.events, initial, &event(&1, &2, side))
@@ -188,17 +191,30 @@ defmodule AshOnetime.Test.ExitBoundary.Origins do
      }}
   end
 
-  defp prepared_queries(side) do
+  # A shared Repo retains entries from both resources. A row contributes an
+  # O2 link only if this observation looked up its key in that native cache.
+  # Keep the full row inventory for the native cache checks.
+  defp observed_query_cache(side) do
     cache = side.historical.query_cache
+    keys = QueryOrigins.observed_keys(side.run.events, cache.table)
+    Map.put(cache, :keys, keys)
+  end
+
+  defp used_query_rows(cache) do
+    Enum.filter(cache.rows, &MapSet.member?(cache.keys, elem(&1, 0)))
+  end
+
+  defp prepared_queries(side, cache) do
     commits = get_in(side, [:connection_history, :states, :table_commits]) || []
 
     cache_rows =
       for %{table: table, rows: rows, present?: true} <- commits,
           table == cache.table,
           row <- rows,
+          MapSet.member?(cache.keys, elem(row, 0)),
           do: row
 
-    (cache.rows ++ cache_rows)
+    (used_query_rows(cache) ++ cache_rows)
     |> Enum.filter(fn
       {_, :cached, _, {id, %Postgrex.Query{ref: reference}}} ->
         is_integer(id) and is_reference(reference)
@@ -252,12 +268,14 @@ defmodule AshOnetime.Test.ExitBoundary.Origins do
     initial =
       Enum.reduce(run.relations, initial, &pair_relation(&1, &2, twin.relations))
 
+    twin_cache_rows = used_query_rows(twin.query_cache)
+
     initial =
-      Enum.reduce(run.query_cache.rows, initial, fn
+      Enum.reduce(used_query_rows(run.query_cache), initial, fn
         {key, status, _select, {id, query}}, acc when status in [:cache, :cached] ->
           twin_key = rename_term(key)
 
-          case Enum.find(twin.query_cache.rows, &(elem(&1, 0) === twin_key)) do
+          case Enum.find(twin_cache_rows, &(elem(&1, 0) === twin_key)) do
             {_, ^status, _, {twin_id, twin_query}} ->
               acc = bind(acc, id, twin_id, {:query_cache, key})
 
@@ -403,6 +421,18 @@ defmodule AshOnetime.Test.ExitBoundary.Origins do
       run: source.event,
       twin: other.event
     }
+  end
+
+  def difference({:o2, :not_bijective, key} = reason, _run, _twin) do
+    origin =
+      case key do
+        {:prepared_query, _key, ordinal} -> [:prepared_query, ordinal]
+        key when is_tuple(key) and tuple_size(key) > 0 -> [elem(key, 0)]
+        key when is_atom(key) -> [key]
+        _ -> []
+      end
+
+    %{at: nil, path: [:o2, :not_bijective | origin], run: reason, twin: :paired_origins}
   end
 
   def difference(reason, _run, _twin),

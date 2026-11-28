@@ -3,6 +3,8 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
   alias AshOnetime.Test.ExitBoundary.Compiled
   alias AshOnetime.Test.ExitBoundary.NativeTransport
 
+  @handshake_decode_site {:tls_handshake, :get_tls_handshakes_aux, 4}
+
   @hello_retry_random <<207, 33, 173, 116, 229, 154, 97, 17, 190, 29, 140, 2, 30, 101, 184, 145,
                         194, 162, 17, 22, 122, 187, 140, 94, 7, 158, 9, 226, 200, 168, 51, 156>>
 
@@ -429,7 +431,8 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
       for {_index, pair} <- pairs,
           {_, :call, {:ssl, :connect, [port, _options, _timeout]}} <- [pair.source.event],
           is_port(port),
-          {_, :return_from, _, {:ok, _socket}} <- [pair.returned.event],
+          {_, :return_from, _, receipt} <- [pair.returned.event],
+          match?({:ok, _}, receipt) or match?({:error, {:tls_alert, _}}, receipt),
           do: pair
 
     Enum.reduce(connects, %{bindings: [], errors: []}, fn connect, result ->
@@ -453,16 +456,20 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
 
   defp birth_binding(events, pairs, connect) do
     {caller, :call, {:ssl, :connect, [port, _options, _timeout]}} = connect.source.event
-    {_, :return_from, _, {:ok, socket}} = connect.returned.event
+    {_, :return_from, _, receipt} = connect.returned.event
     interval = birth_calls(pairs, connect.source.index, connect.returned.index)
 
     with [tcp] <- Enum.filter(Map.values(pairs), &birth_tcp?(&1, caller, port)),
          true <- tcp.returned.index < connect.source.index,
-         [constructed] <- Enum.filter(interval, &birth_socket?(&1, port, socket)),
+         [constructed] <- Enum.filter(interval, &birth_socket?(&1, port)),
          {receiver, :call,
           {:tls_socket, :socket,
-           [[receiver, sender], :gen_tcp, ^port, :tls_gen_connection, table, _trackers]}} <-
+           [[receiver, sender], :gen_tcp, ^port, :tls_gen_connection, table, trackers]}} <-
            constructed.source.event,
+         socket =
+           {:sslsocket, port, receiver, sender, :gen_tcp, :tls_gen_connection, table, trackers},
+         {^receiver, :return_from, _, ^socket} <- constructed.returned.event,
+         true <- birth_connect_receipt?(receipt, socket),
          [created] <-
            Enum.filter(interval, &birth_constructor?(&1, receiver, sender, table, port)),
          {^receiver, :call,
@@ -548,12 +555,16 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
     {:data, environment, %{}, :undefined, :undefined}
   end
 
-  defp birth_socket?(pair, port, socket) do
+  defp birth_socket?(pair, port) do
     match?(
       {_, :call, {:tls_socket, :socket, [[_, _], :gen_tcp, ^port, :tls_gen_connection, _, _]}},
       pair.source.event
-    ) and match?({_, :return_from, _, ^socket}, pair.returned.event)
+    )
   end
+
+  defp birth_connect_receipt?({:ok, socket}, socket), do: true
+  defp birth_connect_receipt?({:error, {:tls_alert, _alert}}, _socket), do: true
+  defp birth_connect_receipt?(_receipt, _socket), do: false
 
   defp birth_tcp?(pair, caller, port) do
     case {pair.source.event, pair.returned.event} do
@@ -3165,7 +3176,8 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
   defp receiver_actions(frames, version) do
     ready =
       Enum.find_value(frames, &finished_receiver_actions/1) ||
-        Enum.find_value(frames, &hello_receiver_actions/1)
+        Enum.find_value(frames, &hello_receiver_actions/1) ||
+        Enum.find_value(frames, &legacy_receiver_actions/1)
 
     cond do
       ready != nil -> ready
@@ -3185,6 +3197,18 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
        do: [{{:timeout, :handshake}, timeout, :close}]
 
   defp hello_receiver_actions(_frame), do: nil
+
+  # The legacy certificate and final client flight call next_event/4 directly
+  # with the empty action list checked by worker_next_event_input/3. On a
+  # record boundary next_event forwards that list to hibernate_after/3.
+  defp legacy_receiver_actions(%{
+         source: %{mfa: {:tls_client_connection, :certify, 3}},
+         event: %{value: {:internal, packet}}
+       })
+       when is_tuple(packet) and elem(packet, 0) in [:certificate, :server_hello_done],
+       do: []
+
+  defp legacy_receiver_actions(_frame), do: nil
 
   defp delivery_cleared_receive?(frame, version),
     do:
@@ -4921,16 +4945,16 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
             ] do
     frame = hd(state.frames[source.pid])
 
-    case handshake_connection_result(state, source, function, frame) do
-      {:ok, arguments, kind, result} ->
-        origin = {:tls_connection_secrets, source.index}
+    with {:ok, state, frame} <- handshake_connection_input(state, source, function, frame),
+         {:ok, arguments, kind, result} <-
+           handshake_connection_result(state, source, function, frame) do
+      origin = {:tls_connection_secrets, source.index}
 
-        state
-        |> handshake_copy(source, [2, 2], arguments, frame.current.origin)
-        |> put_in([:records, source.index], %{kind: kind, result: result, origin: origin})
-
-      :error ->
-        tls_failure(state, source, :tls_connection_secrets_origin)
+      state
+      |> handshake_copy(source, [2, 2], arguments, frame.current.origin)
+      |> put_in([:records, source.index], %{kind: kind, result: result, origin: origin})
+    else
+      :error -> tls_failure(state, source, :tls_connection_secrets_origin)
     end
   end
 
@@ -5200,9 +5224,6 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
 
           {:alert, expected} ->
             put_in(state.records[source.index], %{result: expected, kind: :record_alert})
-
-          {:error, _reason} ->
-            tls_failure(state, source, :tls_record_parser_origin)
         end
 
       _ ->
@@ -6434,7 +6455,9 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
            suite_size::16, suites::binary-size(suite_size), methods_size,
            _methods::binary-size(methods_size), extensions::binary>>
        ) do
-    unless rem(suite_size, 2) == 0, do: handshake_decode_error()
+    if rem(suite_size, 2) != 0,
+      do: handshake_alert(@handshake_decode_site, 0, 50, :handshake_decode_error)
+
     extensions = handshake_vector(extensions)
     selected = handshake_extension_version(extensions, version, {major, minor})
 
@@ -6590,15 +6613,6 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
   defp handshake_alert(mfa, ordinal, description, reason),
     do: throw({:handshake_alert, record_alert(mfa, ordinal, description, reason)})
 
-  defp handshake_decode_error,
-    do:
-      handshake_alert(
-        {:tls_handshake, :get_tls_handshakes_aux, 4},
-        0,
-        50,
-        :handshake_decode_error
-      )
-
   defp handshake_vector(<<>>), do: <<>>
   defp handshake_vector(<<size::16, bytes::binary-size(size)>>), do: bytes
 
@@ -6656,7 +6670,8 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
         :truncated_certificate_entry
       )
 
-  defp handshake_certificates(_bytes, :legacy, _certificates), do: handshake_decode_error()
+  defp handshake_certificates(_bytes, :legacy, _certificates),
+    do: handshake_alert(@handshake_decode_site, 0, 50, :handshake_decode_error)
 
   defp decode_handshake_extensions(bytes, version, kind, hello?) do
     defaults =
@@ -7327,6 +7342,16 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
   defp record_return(state, source, %{kind: :record_alert}),
     do: Map.update!(state, :parsed, &Map.delete(&1, source.pid))
 
+  defp record_return(
+         state,
+         %{mfa: {:tls_handshake_1_3, :finished, 1}} = source,
+         %{kind: :handshake_value, result: {:finished, _} = message}
+       ) do
+    [frame | rest] = state.frames[source.pid]
+    frame = Map.put(frame, :client_finished, {message, source})
+    put_in(state.frames[source.pid], [frame | rest])
+  end
+
   defp record_return(state, source, %{kind: :handshake_state} = record) do
     [frame | rest] = state.frames[source.pid]
     version = %{frame.current | data: record.result, origin: record.origin}
@@ -7891,7 +7916,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
          version,
          actual
        )
-       when name in [:hello_middlebox_assert, :hello_retry_middlebox_assert],
+       when name in [:initial_hello, :hello_middlebox_assert, :hello_retry_middlebox_assert],
        do: callback_result_exact(state, source, actual, {:keep_state, version.data})
 
   defp callback_result(
@@ -8709,7 +8734,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
   defp legacy_cipher_state(bulk, iv, key, nonce) do
     tag = Map.get(%{8 => 16, 9 => 16, 10 => 16, 11 => 8}, bulk, :undefined)
     cache = if tag == :undefined, do: <<>>, else: :undefined
-    {:cipher_state, iv, key, :undefined, nonce, cache, tag}
+    {:cipher_state, iv, key, :undefined, cache, nonce, tag}
   end
 
   defp legacy_install_key(direction, master, cipher, mac) do
@@ -8808,7 +8833,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
          [change] <- tls_scoped_calls(state, exchange.returned, finished.source, ccs_mfa),
          [send] <- tls_scoped_calls(state, finished.returned, last, send_mfa),
          {:ok, state, exchanged} <-
-           legacy_queue_handshake(
+           queue_handshake(
              state,
              exchange,
              key,
@@ -8824,14 +8849,14 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
          updated = [:current_write, :pending_read],
          states = legacy_verify_data(states, updated, :client_verify_data, verify),
          {:ok, state, sent} <-
-           legacy_queue_handshake(
+           queue_handshake(
              state,
              finished,
              {:finished, verify},
              handshake_fragment(20, verify),
              put_elem(queued, 10, states)
            ),
-         {:ok, state, next} <- legacy_send_flight(state, send, sent) do
+         {:ok, state, next} <- send_handshake_flight(state, send, sent) do
       {:ok, state, next}
     else
       _ -> :error
@@ -8852,13 +8877,13 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
 
   defp handshake_fragment(type, body), do: [type, <<byte_size(body)::24>>, body]
 
-  defp legacy_queue_handshake(state, pair, message, fragment, data) do
+  defp queue_handshake(state, pair, message, fragment, data) do
     mfa = {:tls_gen_connection, :encode_handshake, 4}
     handshake = elem(data, 6)
     states = elem(data, 10)
     {messages, _} = history = elem(handshake, 3)
     next_history = {[fragment | messages], messages}
-    version = {3, 3}
+    version = elem(elem(data, 3), 5)
 
     with [encoder] <- tls_scoped_calls(state, pair.source, pair.returned, mfa),
          {:ok, encoded, next_states} <-
@@ -8867,7 +8892,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
         handshake |> put_elem(3, next_history) |> put_elem(31, [elem(handshake, 31), encoded])
 
       next = data |> put_elem(6, handshake) |> put_elem(10, next_states)
-      origin = {:tls_legacy_handshake, pair.source.index}
+      origin = {:tls_queue_handshake, pair.source.index}
 
       state =
         state
@@ -8900,12 +8925,12 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
     end
   end
 
-  defp legacy_send_flight(state, pair, data) do
+  defp send_handshake_flight(state, pair, data) do
     pid = pair.source.pid
     port = state.owners[pid].family.port
     handshake = elem(data, 6)
     bytes = IO.iodata_to_binary(elem(handshake, 31))
-    origin = {:tls_legacy_send_flight, pair.source.index}
+    origin = {:tls_send_flight, pair.source.index}
 
     writes =
       Enum.filter(state.transport.writes, fn write ->
@@ -8921,7 +8946,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
           state
           |> handshake_copy(pair.source, [2, 2], [data], origin)
           |> handshake_copy(pair.returned, [3], {next, []}, origin)
-          |> tls_exact(write.source, :tls_legacy_handshake_write, write.bytes, bytes)
+          |> tls_exact(write.source, :tls_handshake_write, write.bytes, bytes)
 
         {:ok, state, next}
 
@@ -9603,6 +9628,79 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
 
       _ ->
         {data, nil}
+    end
+  end
+
+  defp handshake_connection_input(
+         state,
+         source,
+         :finished,
+         %{source: %{mfa: {:tls_client_connection_1_3, :wait_finished, 3}}} = frame
+       ) do
+    mfa = {:tls_gen_connection_1_3, :maybe_queue_change_cipher_spec, 2}
+    data = frame.current.data
+
+    case tls_scoped_calls(state, frame.source, source, mfa) do
+      [queued] ->
+        next = prepend_change_cipher_spec(data)
+        origin = {:tls_queue_handshake, queued.source.index}
+
+        state =
+          state
+          |> handshake_copy(queued.source, [2, 2], [data, :first], frame.current.origin)
+          |> handshake_copy(queued.returned, [3], next, origin)
+
+        advance_handshake_input(state, source, next, origin)
+
+      _ ->
+        :error
+    end
+  end
+
+  # The application secrets receive the state after the encrypted client
+  # Finished is queued and sent. Keep its transcript, record sequence and
+  # transport receipt rooted in the native flight before advancing the state.
+  defp handshake_connection_input(
+         state,
+         source,
+         :calculate_write_traffic_secrets,
+         %{source: %{mfa: {:tls_client_connection_1_3, :wait_finished, 3}}} = frame
+       ) do
+    queue_mfa = {:tls_gen_connection, :queue_handshake, 2}
+    send_mfa = {:tls_gen_connection, :send_handshake_flight, 1}
+
+    with %{client_finished: {{:finished, verify} = message, finished}} <- frame,
+         [queue] <- tls_scoped_calls(state, finished, source, queue_mfa),
+         [sent] <- tls_scoped_calls(state, queue.returned, source, send_mfa),
+         fragment = handshake_fragment(20, verify),
+         {:ok, state, queued} <-
+           queue_handshake(state, queue, message, fragment, frame.current.data),
+         {:ok, state, data} <- send_handshake_flight(state, sent, queued) do
+      advance_handshake_input(state, source, data, {:tls_send_flight, sent.source.index})
+    else
+      _ -> :error
+    end
+  end
+
+  defp handshake_connection_input(state, _source, _function, frame), do: {:ok, state, frame}
+
+  defp advance_handshake_input(state, source, data, origin) do
+    [frame | rest] = state.frames[source.pid]
+    current = %{frame.current | data: data, origin: origin}
+    frame = %{frame | current: current}
+    {:ok, put_in(state.frames[source.pid], [frame | rest]), frame}
+  end
+
+  defp prepend_change_cipher_spec(data) do
+    handshake = elem(data, 6)
+    session_id = elem(elem(data, 8), 1)
+
+    if session_id != <<>> and elem(handshake, 8) == false do
+      change = record_packet(20, {3, 3}, <<1>>)
+      flight = [[change] | elem(handshake, 31)]
+      put_elem(data, 6, handshake |> put_elem(8, true) |> put_elem(31, flight))
+    else
+      data
     end
   end
 
