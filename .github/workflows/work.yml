@@ -540,7 +540,9 @@ jobs:
           otp: ${{ needs.toolchain.outputs.otp }}
 
   # Require every work-head job, including every declared PostgreSQL major and shard.
-  qualified:
+  # Not named `qualified`: that check is ci.yml's candidate verdict on kci/ refs.
+  work-verdict:
+    name: Work verdict
     if: always()
     needs: [toolchain, lock, quality, tests, postgres-compatibility, compat, release-checks, mutations, compatibility, security, comparator-native, comparator-matrix, comparator-scheduling, comparator-controls, format]
     runs-on: ubuntu-24.04
