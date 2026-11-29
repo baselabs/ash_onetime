@@ -177,6 +177,7 @@ def main(arguments):
             print(f"Comparator batch {selector}: {kind} {name}", flush=True)
             command = comparator_command(data, kind, name)
             if subprocess.run(command, check=False).returncode != 0:
+                print(f"::error::Comparator batch {selector}: {kind} {name} failed", flush=True)
                 failed = True
         return int(failed)
 
