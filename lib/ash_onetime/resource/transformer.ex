@@ -778,9 +778,9 @@ defmodule AshOnetime.Resource.Transformer do
   # The resource whose record the action returns: this resource for a create, update or
   # destroy; for a generic action, the persisted resource its `:struct` return names with
   # `instance_of`. Ash takes a bare resource module as a return type only for an embedded
-  # resource (Ash.Resource defines the type only when embedded), and an embedded record
-  # is a value, not a persisted record: it is stored as a typed value and has no record
-  # source. The DSL state stands in for this resource, which is still compiling.
+  # resource (Ash.Resource defines the type only when embedded). Embedded returns use the
+  # typed response contract. The DSL state stands in for this resource, which is still
+  # compiling.
   defp record_source(%{
          action: %{type: :action, returns: Ash.Type.Struct} = action,
          dsl_state: dsl_state
@@ -811,43 +811,50 @@ defmodule AshOnetime.Resource.Transformer do
   defp record_source(%{action: %{type: :action}}), do: :error
   defp record_source(%{dsl_state: dsl_state}), do: {:ok, dsl_state}
 
-  # The resource whose fields name the value the action returns (V2): the record source,
-  # or the embedded resource a generic action returns as a value, bare, as a `:struct`
-  # `instance_of`, or in an array. An embedded value is stored whole, so an executing-only
-  # name must not name its fields either.
-  defp returned_value_source(context) do
-    case record_source(context) do
-      {:ok, source} ->
-        {:ok, source}
+  # V2 checks the declared resource even on the typed response path, where there is
+  # no record field projection. Ash initializes `instance_of` without resolving the module.
+  defp returned_value_source(%{
+         action: %{type: :action, returns: type, constraints: constraints},
+         dsl_state: dsl_state
+       }),
+       do: returned_value_type(type, constraints || [], dsl_state)
 
+  defp returned_value_source(%{dsl_state: dsl_state}), do: {:ok, dsl_state}
+
+  # rule:executing-only-record-array-return
+  defp returned_value_type({:array, type}, constraints, dsl_state),
+    do: returned_value_type(type, Keyword.get(constraints, :items, []), dsl_state)
+  # -- end-rule:executing-only-record-array-return
+
+  defp returned_value_type(Ash.Type.Struct, constraints, dsl_state),
+    do: returned_value_resource(Keyword.get(constraints, :instance_of), dsl_state)
+
+  defp returned_value_type(type, _constraints, dsl_state),
+    do: returned_value_resource(type, dsl_state)
+
+  defp returned_value_resource(candidate, dsl_state)
+       when is_atom(candidate) and not is_nil(candidate) do
+    if candidate == Transformer.get_persisted(dsl_state, :module) do
+      {:ok, dsl_state}
+    else
       # rule:executing-only-embedded-return
-      :error ->
-        embedded_return(context.action)
+      with :ok <- compiled(candidate),
+           true <- ResourceInfo.resource?(candidate) do
         # -- end-rule:executing-only-embedded-return
+        {:ok, candidate}
+      else
+        false ->
+          :error
+
+        # rule:executing-only-compiled-return
+        {:error, reason} ->
+          {:error, reason}
+          # -- end-rule:executing-only-compiled-return
+      end
     end
   end
 
-  defp embedded_return(%{type: :action, returns: returns, constraints: constraints}),
-    do: embedded_type(returns, constraints || [])
-
-  defp embedded_return(_action), do: :error
-
-  defp embedded_type({:array, type}, constraints),
-    do: embedded_type(type, Keyword.get(constraints, :items, []))
-
-  defp embedded_type(Ash.Type.Struct, constraints),
-    do: embedded_resource(Keyword.get(constraints, :instance_of))
-
-  defp embedded_type(type, _constraints), do: embedded_resource(type)
-
-  defp embedded_resource(module) when is_atom(module) and not is_nil(module) do
-    if compiled(module) == :ok and ResourceInfo.resource?(module) and
-         ResourceInfo.embedded?(module),
-       do: {:ok, module},
-       else: :error
-  end
-
-  defp embedded_resource(_module), do: :error
+  defp returned_value_resource(_candidate, _dsl_state), do: :error
 
   # Executing-only values (§2.7.6): V1 to V5 and V7. V6 is withdrawn (§2.7.4).
   defp verify_executing_only(%{executing_only: []} = protection, context) do
@@ -902,13 +909,8 @@ defmodule AshOnetime.Resource.Transformer do
         )
 
       # V2
-      field = Enum.find(names, &record_field?(&1, context)) ->
-        error(
-          context.dsl_state,
-          protection,
-          :executing_only,
-          "executing_only name #{inspect(field)} names a field of the returned resource"
-        )
+      field_error = executing_only_field_error(protection, context) ->
+        field_error
 
       # V7
       # rule:executing-only-require-atomic
@@ -958,22 +960,40 @@ defmodule AshOnetime.Resource.Transformer do
   defp response_fields(%{response: %Response{fields: fields}}) when is_list(fields), do: fields
   defp response_fields(_protection), do: []
 
-  defp record_field?(name, context) do
-    case returned_value_source(context) do
-      {:ok, source} ->
-        Enum.any?(
-          [
-            &ResourceInfo.attribute/2,
-            &ResourceInfo.relationship/2,
-            &ResourceInfo.calculation/2,
-            &ResourceInfo.aggregate/2
-          ],
-          &(not is_nil(&1.(source, name)))
+  defp executing_only_field_error(protection, context) do
+    with {:ok, source} <- returned_value_source(context),
+         field when not is_nil(field) <-
+           Enum.find(protection.executing_only, &record_field?(&1, source)) do
+      error(
+        context.dsl_state,
+        protection,
+        :executing_only,
+        "executing_only name #{inspect(field)} names a field of the returned resource"
+      )
+    else
+      {:error, reason} ->
+        error(
+          context.dsl_state,
+          protection,
+          :executing_only,
+          "executing_only cannot verify return fields because #{reason}"
         )
 
-      :error ->
-        false
+      _no_conflict ->
+        nil
     end
+  end
+
+  defp record_field?(name, source) do
+    Enum.any?(
+      [
+        &ResourceInfo.attribute/2,
+        &ResourceInfo.relationship/2,
+        &ResourceInfo.calculation/2,
+        &ResourceInfo.aggregate/2
+      ],
+      &(not is_nil(&1.(source, name)))
+    )
   end
 
   defp verify_hold(%{hold: nil}, _context), do: :ok

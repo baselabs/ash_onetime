@@ -4841,8 +4841,9 @@ defmodule AshOnetime.MutationCheck do
     },
     "executing-only-embedded-return" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
-      original: "      :error ->\n        embedded_return(context.action)",
-      mutated: "      :error ->\n        :error",
+      original: "true <- ResourceInfo.resource?(candidate) do",
+      mutated:
+        "true <- ResourceInfo.resource?(candidate) and not ResourceInfo.embedded?(candidate) do",
       test: "test/compile_fixtures_test.exs",
       tag: "returned_record_embedded_mutation",
       test_name: "rejects matrix case executing_only_embedded_attribute at its semantic option",
@@ -4852,8 +4853,34 @@ defmodule AshOnetime.MutationCheck do
         {"rejects matrix case executing_only_embedded_attribute at its semantic option",
          "assert status != 0, output"},
         {"rejects matrix case executing_only_embedded_struct_attribute at its semantic option",
+         "assert status != 0, output"},
+        {"rejects matrix case executing_only_embedded_array_attribute at its semantic option",
          "assert status != 0, output"}
       ]
+    },
+    "executing-only-record-array-return" => %{
+      path: "lib/ash_onetime/resource/transformer.ex",
+      original:
+        "  defp returned_value_type({:array, type}, constraints, dsl_state),\n" <>
+          "    do: returned_value_type(type, Keyword.get(constraints, :items, []), dsl_state)",
+      mutated:
+        "  defp returned_value_type({:array, _type}, _constraints, _dsl_state), do: :error",
+      test: "test/compile_fixtures_test.exs",
+      tag: "matrix_case:executing_only_record_array_attribute",
+      test_name:
+        "rejects matrix case executing_only_record_array_attribute at its semantic option",
+      assertion: "assert status != 0, output",
+      assertion_line: 573
+    },
+    "executing-only-compiled-return" => %{
+      path: "lib/ash_onetime/resource/transformer.ex",
+      original: "        {:error, reason} ->\n          {:error, reason}",
+      mutated: "        {:error, _reason} ->\n          :error",
+      test: "test/compile_fixtures_test.exs",
+      tag: "matrix_case:executing_only_uncompiled_return",
+      test_name: "rejects matrix case executing_only_uncompiled_return at its semantic option",
+      assertion: "assert status != 0, output",
+      assertion_line: 573
     },
     "delivery-entry-cell" => %{
       path: "lib/ash_onetime/delivery.ex",
@@ -10746,6 +10773,8 @@ defmodule AshOnetime.MutationCheck do
       "returned-record-contract-embedded",
       "returned-record-verifier-embedded",
       "executing-only-embedded-return",
+      "executing-only-record-array-return",
+      "executing-only-compiled-return",
       "delivery-entry-cell",
       "delivery-entry-pid",
       "delivery-entry-hashed-key",
