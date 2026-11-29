@@ -1406,11 +1406,19 @@ defmodule AshOnetime.Test.ExitBoundary.Collector do
        when tag in [:return_from, :exception_from],
        do: %{state | returned?: true}
 
+  # A send can reach the observer before the caller returns from send/2.
+  # Requesting stop at that point races the caller's own result publication.
   defp boundary(
          %{root: root, test: observer} = state,
-         {root, :send, {:result, root, _result, _residue}, observer}
-       ),
-       do: %{state | published?: true}
+         {root, :return_from, {:erlang, :send, 2}, {:result, root, _, :post_drain} = message}
+       ) do
+    published? =
+      Enum.any?(state.events, fn {_stamp, event} ->
+        event === {root, :send, message, observer}
+      end)
+
+    %{state | published?: published?}
+  end
 
   defp boundary(state, _event), do: state
 end

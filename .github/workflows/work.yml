@@ -281,8 +281,8 @@ jobs:
     name: "Comparator controls ${{ matrix.shard }} (PostgreSQL ${{ matrix.postgres.major }})"
     needs: [toolchain, comparator-native]
     runs-on: ubuntu-24.04
-    # Split after both combined jobs hit the 60-minute limit on Work 46184381556.
-    # No green run of these partitions yet.
+    # Split observations after both majors exceeded 45 minutes on Work 46213097280.
+    # No green run of the new partitions yet.
     timeout-minutes: 60
     strategy:
       fail-fast: false

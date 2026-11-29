@@ -12,8 +12,9 @@ import sys
 
 
 CONTROL_TESTS = {
-    "observations": [
-        "comparator_controls_test.exs",
+    "observations": ["comparator_controls_test.exs"],
+    "trace": ["comparator_controls_test.exs"],
+    "positive": [
         "comparator_positive_controls_test.exs",
         "exit_boundary_controls_test.exs",
     ],
@@ -109,8 +110,12 @@ def main(arguments):
     elif lane == "controls" and selector in CONTROL_TESTS:
         command += [directory + name for name in CONTROL_TESTS[selector]]
         if selector == "observations":
-            command += ["--exclude", "full_matrix", "--exclude", "connection_streams"]
-        else:
+            command += [
+                "--exclude", "full_matrix",
+                "--exclude", "connection_streams",
+                "--exclude", "comparator_control_shard:trace",
+            ]
+        elif selector != "positive":
             command += ["--only", f"comparator_control_shard:{selector}"]
     else:
         raise ValueError("unknown comparator lane or selector")

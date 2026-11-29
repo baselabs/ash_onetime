@@ -8326,6 +8326,7 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
   end
 
   @tag :u10
+  @tag comparator_control_shard: "trace"
   test "U10: removing pure operations preserves every rule 3 exit", context do
     row = row!(:external_issue, :execute)
     values = Values.set()[:va]
@@ -8355,6 +8356,7 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
 
   @tag :u13
   @tag :u14
+  @tag comparator_control_shard: "trace"
   test "U13 and U14: compiled fields, hooks, context copies, and anchored frames have witnesses",
        context do
     declarations = Declarations.pair(Withheld, Returned)

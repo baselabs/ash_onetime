@@ -223,10 +223,33 @@ defmodule AshOnetime.Delivery.ComparatorMatrixTest do
   defp failure_source(%{rule: :unhandled_capture, run: {_kind, error, stack}}),
     do: Diagnostics.exit_summary({error, Enum.take(stack, 4)})
 
+  defp failure_source(%{rule: rule, at: at, run: run, twin: twin})
+       when rule in [:extra_event, :missing_event, :event_order] and is_map(at) do
+    at
+    |> Map.take([:mfa, :role, :run_index, :twin_index])
+    |> Map.put(:run_event, event_site(run))
+    |> Map.put(:twin_event, event_site(twin))
+  end
+
   defp failure_source(%{at: %{mfa: _} = at}),
     do: Map.take(at, [:mfa, :role, :run_index, :twin_index, :reference_index])
 
   defp failure_source(%{at: at}), do: at
+
+  defp event_site({_, :call, {module, function, args}}) when is_list(args),
+    do: {:call, {module, function, length(args)}}
+
+  defp event_site({_, tag, mfa, _}) when tag in [:return_from, :exception_from], do: {tag, mfa}
+  defp event_site({_, :receive, message}), do: {:receive, signal_kind(message)}
+  defp event_site({_, :send, message, _}), do: {:send, signal_kind(message)}
+  defp event_site(event) when is_tuple(event) and tuple_size(event) > 1, do: elem(event, 1)
+  defp event_site(_event), do: :absent
+
+  defp signal_kind({:stop, _}), do: :observer_stop
+  defp signal_kind({:result, _, _, :post_drain}), do: :observer_result
+  defp signal_kind({:control_timer, _}), do: :control_timer
+  defp signal_kind({:DOWN, _, :process, _, _}), do: :monitor_down
+  defp signal_kind(_message), do: :other
 
   defp rule3_errors(side) do
     prior = if side.prior, do: rule3_errors(side.prior), else: []
