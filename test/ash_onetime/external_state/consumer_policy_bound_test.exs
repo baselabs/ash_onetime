@@ -16,7 +16,7 @@ for partitions <- [nil, 2], force <- [false, true] do
 
       SQL.query!(
         Repo,
-        "GRANT INSERT ON #{rel(c, "external_local_effects")} TO #{q(c.runtime)}",
+        "GRANT INSERT, SELECT ON #{rel(c, "external_local_effects")} TO #{q(c.runtime)}",
         []
       )
 
@@ -205,7 +205,7 @@ for partitions <- [nil, 2], force <- [false, true] do
 
             result =
               runtime_transaction(c, fn ->
-                AshOnetime.ExternalRecovery.reserve(input, protection, %{})
+                AshOnetime.ExternalRecovery.reserve(input, protection, %{}, nil)
               end)
 
             send(parent, {:policy_action_result, self(), result})

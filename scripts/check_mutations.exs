@@ -1,9 +1,33 @@
+Code.require_file("delivery_comparator_mutations.exs", __DIR__)
+Code.require_file("delivery_comparator_controls.exs", __DIR__)
 Code.require_file("mutation_failures.exs", __DIR__)
 
 defmodule AshOnetime.MutationCheck do
   @moduledoc false
 
   @mutations %{
+    "delivery-completion-attempt" => %{
+      path: "lib/ash_onetime/store/postgres.ex",
+      original: "AND effect_attempt = $6::bigint",
+      mutated: "AND $6::bigint IS NOT DISTINCT FROM $6::bigint",
+      test: "test/ash_onetime/delivery/external_state_integration_test.exs",
+      tag: "delivery_completion_attempt",
+      test_name:
+        "plain: external_mint: a later attempt cannot authorize an earlier rolled-back envelope",
+      assertion: "assert error_code(first) == :executing_only_lost",
+      required_failures:
+        for partition <- ["plain", "2"],
+            action <- [
+              :external_issue,
+              :external_rotate,
+              :external_revoke,
+              :external_retire,
+              :external_mint
+            ] do
+          {"#{partition}: #{action}: a later attempt cannot authorize an earlier rolled-back envelope",
+           "assert error_code(first) == :executing_only_lost"}
+        end
+    },
     "inventory-unmarked-enforcer" => %{
       path: "scripts/mutation_inventory.exs",
       original: "sites = Regex.scan(@enforcer, sql, return: :index)",
@@ -12,16 +36,17 @@ defmodule AshOnetime.MutationCheck do
       tag: "external_state_inventory_unmarked_enforcer",
       test_name: "the inventory refuses an unmarked refusal inside the rendered claim trigger",
       assertion: "assert_raise",
-      assertion_line: 112
+      assertion_line: 114
     },
     "inventory-missing-row" => %{
       path: "scripts/mutation_inventory.exs",
       original: "[\"rule:\#{site.id} has no manifest row at \#{site.path}:\#{site.line}\"]",
       mutated: "[]",
       test: "test/ash_onetime/external_state/proof_inventory_test.exs",
+      assertion_line: 89,
       tag: "external_state_inventory_missing_row",
       test_name: "the inventory refuses a missing row inside the multi-rule claim trigger",
-      assertion: "Expected exception RuntimeError but nothing was raised"
+      assertion: "assert_raise RuntimeError"
     },
     "inventory-catalog-equality" => %{
       path: "scripts/mutation_inventory.exs",
@@ -30,7 +55,7 @@ defmodule AshOnetime.MutationCheck do
       test: "test/ash_onetime/external_state/proof_inventory_test.exs",
       tag: "external_state_inventory_catalog",
       test_name: "plain: every native object equals the rendered-template inventory",
-      assertion: "Expected exception RuntimeError but nothing was raised"
+      assertion: "assert_raise RuntimeError"
     },
     "outcomes-primary-key" => %{
       path: "priv/templates/migrations/external_state/outcomes.sql",
@@ -174,7 +199,7 @@ defmodule AshOnetime.MutationCheck do
       original:
         "WITH moved AS (DELETE FROM %s WHERE partition_date >= $1 AND partition_date < $2 RETURNING *) INSERT INTO %I.%I SELECT * FROM moved",
       test: "test/ash_onetime/store/maintenance_test.exs",
-      assertion_line: 2915,
+      assertion_line: 2918,
       test_name: "roll recovers past and forward DEFAULT months atomically and restores FORCE",
       assertion: "assert",
       mutated:
@@ -1904,6 +1929,16 @@ defmodule AshOnetime.MutationCheck do
       assertion: "refute AshOnetime.MutationFailures.matches?",
       assertion_line: 17
     },
+    "mutation-checker-error-attribution" => %{
+      path: "scripts/mutation_failures.exs",
+      original:
+        "  defp error_matches?(record, %{postgres_code: code}), do: record[\"postgres_code\"] == code",
+      mutated: "  defp error_matches?(_record, %{postgres_code: _code}), do: true",
+      test: "test/mutation_check_test.exs",
+      tag: "mutation_checker_error_attribution_mutation",
+      test_name: "failure attribution binds PostgreSQL codes to the same failure",
+      assertion: "refute AshOnetime.MutationFailures.matches?"
+    },
     "M-doctor-fact-schema" => %{
       tag: "fact_schema_mutation",
       path: "lib/mix/tasks/ash_onetime.doctor.ex",
@@ -1914,7 +1949,7 @@ defmodule AshOnetime.MutationCheck do
       assertion: "assert doctor_refusal(c)",
       mutated:
         "    WHERE n.nspname=$1 AND (c.relname=ANY($2) OR EXISTS (\n      SELECT 1 FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_proc p ON p.oid=t.tgfoid\n      WHERE t.tgrelid=c.oid AND p.proname='ash_onetime_fact_append_only' AND p.pronamespace=n.oid))",
-      assertion_line: 1309
+      assertion_line: 1311
     },
     "M-complete-restore" => %{
       path: "lib/ash_onetime/store/postgres.ex",
@@ -2012,7 +2047,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "external completion restarts exact elapsed retention across the next backward DST change",
       assertion: "assert SQL.query!",
-      assertion_line: 679,
+      assertion_line: 715,
       required_failures:
         for direction <- ["forward", "backward"] do
           %{
@@ -2020,7 +2055,7 @@ defmodule AshOnetime.MutationCheck do
               "external completion restarts exact elapsed retention across the next #{direction} DST change",
             assertion:
               if(direction == "forward", do: "assert {:ok, result}", else: "assert SQL.query!"),
-            assertion_line: if(direction == "forward", do: 678, else: 679)
+            assertion_line: if(direction == "forward", do: 679, else: 715)
           }
         end
     },
@@ -2209,11 +2244,11 @@ defmodule AshOnetime.MutationCheck do
       test: "test/ash_onetime/store/maintenance_test.exs",
       tag: "evt_doctor_mutation",
       test_name: "trust and doctor audit ddl_command_start event code and its execution identity",
-      assertion: "Expected exception Mix.Error",
+      assertion: "assert_raise Mix.Error",
       required_failures:
         for event <- ["ddl_command_start", "login"] do
           {"trust and doctor audit #{event} event code and its execution identity",
-           "Expected exception Mix.Error"}
+           "assert_raise Mix.Error"}
         end
     },
     "M-doctor-runtime" => %{
@@ -2223,7 +2258,7 @@ defmodule AshOnetime.MutationCheck do
       test: "test/ash_onetime/store/maintenance_test.exs",
       tag: "doctor_runtime_mutation",
       test_name: "live doctor refuses its cold runtime role's owner equivalence",
-      assertion: "Expected exception Mix.Error"
+      assertion: "assert_raise Mix.Error"
     },
     "maintenance-effective-admin-predefined" => %{
       path: "priv/templates/migrations/maintenance/trust.sql",
@@ -2241,10 +2276,10 @@ defmodule AshOnetime.MutationCheck do
         "left(holder.rolname,3)<>'pg_' OR EXISTS (\n    -- end-rule:maintenance-effective-proxy-holder\n    -- end-rule:maintenance-effective-unreachable-holder\n      SELECT 1 FROM pg_roles r WHERE pg_has_role(r.oid,holder.oid,'MEMBER')\n        AND (r.rolcanlogin OR r.oid IN (SELECT oid FROM scheduled)\n          OR r.rolname=current_setting('role') OR r.rolname=current_user OR r.rolname=session_user)\n        AND NOT r.rolsuper AND r.oid<>@owner@\n        AND NOT pg_has_role(r.oid,@owner@,'USAGE') AND NOT pg_has_role(r.oid,@owner@,'SET')\n",
       test: "test/ash_onetime/store/maintenance_test.exs",
       test_name: "effective authority refuses ADMIN-only group membership",
-      assertion: "refute scalar(",
+      assertion: "assert message == reason",
       mutated:
         "false OR EXISTS (\n      SELECT 1 FROM pg_roles r WHERE pg_has_role(r.oid,holder.oid,'SET')\n        AND (r.rolcanlogin OR r.oid IN (SELECT oid FROM scheduled)\n          OR r.rolname=current_setting('role') OR r.rolname=current_user OR r.rolname=session_user)\n        AND NOT r.rolsuper AND r.oid<>@owner@\n        AND NOT pg_has_role(r.oid,@owner@,'USAGE') AND NOT pg_has_role(r.oid,@owner@,'SET')\n",
-      assertion_line: 1679
+      assertion_line: 4704
     },
     "maintenance-effective-unreachable-holder" => %{
       tag: "effective_unreachable_authority_mutation",
@@ -2252,9 +2287,9 @@ defmodule AshOnetime.MutationCheck do
       original: "left(holder.rolname,3)<>'pg_'",
       test: "test/ash_onetime/store/maintenance_test.exs",
       test_name: "effective authority refuses an unreachable group holder",
-      assertion: "refute scalar(",
+      assertion: "assert message == reason",
       mutated: "false",
-      assertion_line: 5560
+      assertion_line: 4704
     },
     "maintenance-effective-proxy-holder" => %{
       tag: "effective_proxy_authority_mutation",
@@ -2263,9 +2298,9 @@ defmodule AshOnetime.MutationCheck do
       test: "test/ash_onetime/store/maintenance_test.exs",
       test_name:
         "effective authority refuses an unreachable holder exposed through a PUBLIC view",
-      assertion: "refute scalar(",
+      assertion: "assert message == reason",
       mutated: "false",
-      assertion_line: 1754
+      assertion_line: 4704
     },
     "maintenance-effective-subscription-role" => %{
       path: "priv/templates/migrations/maintenance/trust.sql",
@@ -2316,16 +2351,17 @@ defmodule AshOnetime.MutationCheck do
         "CASE WHEN t.append_only OR t.owner_only THEN 'DELETE,TRIGGER,TRUNCATE' ELSE 'TRIGGER,TRUNCATE' END",
       test: "test/ash_onetime/store/maintenance_test.exs",
       test_name: "effective root authority refuses TRIGGER on ash_onetime_idempotency_claims",
-      assertion: "refute scalar(",
+      assertion: "assert message == reason",
       mutated:
         "CASE WHEN t.append_only OR t.owner_only THEN 'DELETE,TRIGGER,TRUNCATE' ELSE 'TRIGGER WITH GRANT OPTION,TRUNCATE WITH GRANT OPTION' END",
-      assertion_line: 5560
+      assertion_line: 4704
     },
     "maintenance-effective-cluster-isolation" => %{
       path: "test/support/cluster_isolation.ex",
       original: "unless is_binary(expected) and String.trim(hostname) == expected do",
       mutated: "unless true do",
       test: "test/ash_onetime/store/maintenance_test.exs",
+      assertion_line: 1605,
       tag: "effective_cluster_isolation_mutation",
       test_name: "cluster grant isolation refuses an unproven server",
       assertion: "Expected exception RuntimeError"
@@ -2337,7 +2373,8 @@ defmodule AshOnetime.MutationCheck do
       test: "test/ash_onetime/store/maintenance_test.exs",
       tag: "effective_cluster_isolation_mutation",
       test_name: "cluster grant isolation refuses an unproven server",
-      assertion: "Expected exception RuntimeError"
+      assertion: "assert_raise RuntimeError",
+      assertion_line: 1620
     },
     "claim-load-payload-timeout-restore" => %{
       path: "lib/ash_onetime/store/postgres.ex",
@@ -2360,7 +2397,7 @@ defmodule AshOnetime.MutationCheck do
         "SELECT stays refused because existing children do not share root RLS and policies",
       assertion: "refute scalar(",
       mutated: "OR false AND has_any_column_privilege(holder.oid,t.oid,",
-      assertion_line: 1981
+      assertion_line: 1984
     },
     "maintenance-effective-relation-authority" => %{
       tag: "enforcement_table_authority_predicate_mutation",
@@ -2494,7 +2531,7 @@ defmodule AshOnetime.MutationCheck do
       test_name: "SET only MAINTAIN through pg_maintain refuses maintenance",
       assertion: "assert_refusal",
       mutated: "WHEN false",
-      assertion_line: 4682
+      assertion_line: 4699
     },
     "maintenance-upgrade-validation" => %{
       tag: "enforcement_maintenance_upgrade_validation_mutation",
@@ -2525,7 +2562,7 @@ defmodule AshOnetime.MutationCheck do
       original:
         "          OR jsonb_array_length(actual_shape->'constraints')<>jsonb_array_length(expected_shape->'constraints')\n",
       test: "test/ash_onetime/store/maintenance_test.exs",
-      assertion_line: 3753,
+      assertion_line: 3756,
       test_name: "historical upgrade refuses changed extra_duplicate_check without adopting it",
       assertion: "Expected exception Postgrex.Error but nothing was raised",
       mutated: ""
@@ -2536,7 +2573,7 @@ defmodule AshOnetime.MutationCheck do
       original:
         "          OR EXISTS (SELECT 1 FROM jsonb_array_elements(expected_shape->'constraints') e\n            WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(actual_shape->'constraints') x\n              WHERE x=e OR ((historical_shape->'constraints') @> jsonb_build_array(x)\n                AND (x-'expression'=e-'expression' OR (x->>'type'='p' AND e->>'type'='p')))))",
       test: "test/ash_onetime/store/maintenance_test.exs",
-      assertion_line: 3753,
+      assertion_line: 3756,
       test_name: "historical upgrade refuses changed duplicate_check without adopting it",
       assertion: "Expected exception Postgrex.Error but nothing was raised",
       mutated: ""
@@ -2546,10 +2583,10 @@ defmodule AshOnetime.MutationCheck do
       original: "IF historical_key THEN",
       mutated: "IF false THEN",
       test: "test/ash_onetime/store/maintenance_test.exs",
+      postgres_code: "42830",
       tag: "shipped_primary_mutation",
       test_name: "shipped schema upgrades and restores: v0.1.0, claims 2",
-      assertion:
-        "ERROR 42830 (invalid_foreign_key) there is no unique constraint matching given keys"
+      assertion: "assert :ok = Ecto.Migrator.up("
     },
     "maintenance-upgrade-check-names" => %{
       path: "priv/templates/migrations/external_state.exs",
@@ -2558,9 +2595,10 @@ defmodule AshOnetime.MutationCheck do
       mutated:
         "FOR check_ddl IN SELECT key AS name FROM jsonb_each_text(manifest->(target.relname || '_check_ddl')) LOOP",
       test: "test/ash_onetime/store/maintenance_test.exs",
+      postgres_code: "42704",
       tag: "shipped_check_names",
       test_name: "historical upgrade replaces validated CHECKs by their actual catalog names",
-      assertion: "does not exist"
+      assertion: "assert :ok = Ecto.Migrator.up("
     },
     "maintenance-upgrade-reference" => %{
       tag: "review_install_mode",
@@ -2571,7 +2609,7 @@ defmodule AshOnetime.MutationCheck do
       assertion: "assert_raise Postgrex.Error",
       mutated:
         "-- rule:maintenance-upgrade-reference\n    IF jsonb_array_length(old_functions)=0 THEN",
-      assertion_line: 2078
+      assertion_line: 2081
     },
     "maintenance-shape-type" => %{
       path: "priv/templates/migrations/maintenance/shape.sql",
@@ -2713,9 +2751,10 @@ defmodule AshOnetime.MutationCheck do
         "    result := regexp_replace(result, ':(varattno|varattnosyn) ' || column_row.attnum || '( |})',\n      ':\\1 ' || quote_ident(column_row.attname) || '\\2', 'g');",
       mutated: "    result := result;",
       test: "test/ash_onetime/store/maintenance_test.exs",
+      postgres_code: "P0001",
       tag: "normalize_attnum_mutation",
       test_name: "ADD COLUMN upgrade uses a same-server reference and maps attribute numbers",
-      assertion: "untrusted_dependency: upgrade relation shape"
+      assertion: "assert :ok = Ecto.Migrator.up("
     },
     "maintenance-restore-fixpoint" => %{
       path: "priv/templates/migrations/maintenance/shape.sql",
@@ -2741,7 +2780,7 @@ defmodule AshOnetime.MutationCheck do
       test_name: "effective routine schema CREATE refuses an untrusted runtime grant",
       assertion: "assert_refusal",
       mutated: "AND false",
-      assertion_line: 4682
+      assertion_line: 4699
     },
     "maintenance-publication-filter" => %{
       tag: "publication_filter_mutation",
@@ -2751,7 +2790,7 @@ defmodule AshOnetime.MutationCheck do
       test_name: "publication membership permits no filter and refuses a row filter",
       assertion: "assert_refusal",
       mutated: "false",
-      assertion_line: 4682
+      assertion_line: 4699
     },
     "maintenance-owner-membership" => %{
       tag: "routine_owner_membership_mutation",
@@ -2761,7 +2800,7 @@ defmodule AshOnetime.MutationCheck do
       test_name: "maintenance refuses owner membership for runtime, INHERIT=true",
       assertion: "assert_refusal",
       mutated: "AND false",
-      assertion_line: 4682
+      assertion_line: 4699
     },
     "maintenance-name-collision" => %{
       tag: "collision",
@@ -2772,7 +2811,7 @@ defmodule AshOnetime.MutationCheck do
         "Table 1 row 33: roll refuses a colliding standalone table without adopting or executing it",
       assertion: "assert_refusal",
       mutated: "RAISE duplicate_table;",
-      assertion_line: 4682
+      assertion_line: 4699
     },
     "maintenance-shape" => %{
       tag: "maintenance_shape_mutation",
@@ -2782,7 +2821,7 @@ defmodule AshOnetime.MutationCheck do
       test_name: "a builtin array input cannot dispatch a runtime domain check",
       assertion: "assert_refusal",
       mutated: "WHERE false -- R1 relation set",
-      assertion_line: 4682
+      assertion_line: 4699
     },
     "maintenance-check-before-lock" => %{
       path: ~S|priv/templates/migrations/maintenance/cleanup_nonce.sql|,
@@ -2823,7 +2862,7 @@ defmodule AshOnetime.MutationCheck do
       test_name: "effective MAINTAIN audit covers pg_maintain and install revokes direct ANALYZE",
       assertion: "assert {:error",
       mutated: "NULL;",
-      assertion_line: 4682
+      assertion_line: 4699
     },
     "maintenance-policy" => %{
       tag: "maintenance_policy_mutation",
@@ -2833,7 +2872,7 @@ defmodule AshOnetime.MutationCheck do
       test_name: "Table 1 row 5: an owner-applicable policy cannot execute runtime-owned code",
       assertion: "assert_refusal",
       mutated: "IF false THEN RETURN offending; END IF;",
-      assertion_line: 4682
+      assertion_line: 4699
     },
     "maintenance-digest" => %{
       tag: "maintenance_digest_mutation",
@@ -2844,7 +2883,7 @@ defmodule AshOnetime.MutationCheck do
       test_name: "package routine identity also requires its exact source digest",
       assertion: "assert_refusal",
       mutated: "OR false",
-      assertion_line: 4682
+      assertion_line: 4699
     },
     "maintenance-null-bound" => %{
       path: ~S|priv/templates/migrations/maintenance/roll.sql|,
@@ -2920,6 +2959,8 @@ defmodule AshOnetime.MutationCheck do
       mutated:
         "mode = if target.repo_module.in_transaction?(), do: :transaction, else: :transaction",
       test: "test/ash_onetime/nonce_retention_test.exs",
+      assertion_line: 240,
+      postgres_code: "25P02",
       tag: "retention_read_savepoint_mutation",
       test_name: "a deadline query failure preserves caller writes and transaction usability",
       assertion: "ERROR 25P02 (in_failed_sql_transaction)"
@@ -3093,6 +3134,7 @@ defmodule AshOnetime.MutationCheck do
       original: "    audit_registered_" <> "sites!()",
       mutated: "    :ok",
       test: "test/mutation_check_test.exs",
+      assertion_line: 112,
       tag: "mutation_checker_source_site_mutation",
       test_name:
         "mutation checker self-test proves restoration requires an executed ExUnit result",
@@ -3108,7 +3150,8 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "mutation checker self-test proves restoration requires an executed ExUnit result",
       assertion: "assert status == 0, output",
-      assertion_line: 109
+      assertion_line: 110,
+      red_summary: "mutation checker self-test failed: restoration receipt guard opened"
     },
     "canonical" => %{
       path: "lib/ash_onetime/canonical.ex",
@@ -3383,7 +3426,8 @@ defmodule AshOnetime.MutationCheck do
       test: "test/compile_fixtures_test.exs",
       tag: "dsl_idempotency_mutation",
       test_name: "idempotency requires replay contracts",
-      assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
+      assertion: "assert status != 0, output",
+      assertion_line: 743,
       probe: {"excessive_bounds.exs", "AshOnetime.CompileFixtures.ExcessiveBounds"}
     },
     "dsl-nonce" => %{
@@ -3392,6 +3436,7 @@ defmodule AshOnetime.MutationCheck do
         "  defp verify_nonce(protection, context), do: verify_nonce_details(protection, context)",
       mutated: "  defp verify_nonce(protection, _context), do: {:ok, protection}",
       test: "test/compile_fixtures_test.exs",
+      assertion_line: 743,
       tag: "dsl_nonce_mutation",
       test_name: "nonce rejects replay response configuration",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3403,6 +3448,7 @@ defmodule AshOnetime.MutationCheck do
         "  defp verify_nonce_key(protection, context), do: verify_nonce_key_details(protection, context)",
       mutated: "  defp verify_nonce_key(_protection, _context), do: :ok",
       test: "test/compile_fixtures_test.exs",
+      assertion_line: 743,
       tag: "dsl_nonce_key_mutation",
       test_name: "nonce requires trusted key sources",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3414,6 +3460,7 @@ defmodule AshOnetime.MutationCheck do
         "  defp verify_lifecycle(protection, context), do: verify_lifecycle_details(protection, context)",
       mutated: "  defp verify_lifecycle(_protection, _context), do: :ok",
       test: "test/compile_fixtures_test.exs",
+      assertion_line: 743,
       tag: "dsl_lifecycle_mutation",
       test_name: "idempotency rejects replay-unsafe lifecycle callbacks",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3425,6 +3472,7 @@ defmodule AshOnetime.MutationCheck do
         "  defp reject_duplicates(protections, dsl_state),\n    do: reject_duplicate_details(protections, dsl_state)",
       mutated: "  defp reject_duplicates(_protections, _dsl_state), do: :ok",
       test: "test/compile_fixtures_test.exs",
+      assertion_line: 743,
       tag: "dsl_duplicate_mutation",
       test_name: "duplicate protection is transformer-owned",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3438,7 +3486,8 @@ defmodule AshOnetime.MutationCheck do
       test: "test/compile_fixtures_test.exs",
       tag: "dsl_references_mutation",
       test_name: "key sources must reference declared action inputs",
-      assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
+      assertion: "assert status != 0, output",
+      assertion_line: 743,
       probe: {"missing_key_reference.exs", "AshOnetime.CompileFixtures.MissingKeyReference"}
     },
     "dsl-builtin-options" => %{
@@ -3447,6 +3496,7 @@ defmodule AshOnetime.MutationCheck do
         "  defp verify_replay_ref(ref, allowlist), do: verify_replay_ref_details(ref, allowlist)",
       mutated: "  defp verify_replay_ref(_ref, _allowlist), do: :ok",
       test: "test/compile_fixtures_test.exs",
+      assertion_line: 743,
       tag: "dsl_builtin_options_mutation",
       test_name: "replay-safe built-ins require literal options",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3458,6 +3508,7 @@ defmodule AshOnetime.MutationCheck do
         "  defp verify_replay_validation(validation), do: verify_replay_validation_details(validation)",
       mutated: "  defp verify_replay_validation(_validation), do: :ok",
       test: "test/compile_fixtures_test.exs",
+      assertion_line: 743,
       tag: "dsl_validations_mutation",
       test_name: "idempotency rejects replay-unsafe validations",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3469,6 +3520,7 @@ defmodule AshOnetime.MutationCheck do
         "  defp verify_tenant_scope(scope, protection, context),\n    do: verify_tenant_scope_details(scope, protection, context)",
       mutated: "  defp verify_tenant_scope(_scope, _protection, _context), do: :ok",
       test: "test/compile_fixtures_test.exs",
+      assertion_line: 743,
       tag: "dsl_attribute_tenant_scope_mutation",
       test_name: "attribute multitenancy requires the tenant discriminator in scope",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3481,6 +3533,7 @@ defmodule AshOnetime.MutationCheck do
       original: "not is_nil(tenant_attribute) and attribute == tenant_attribute",
       mutated: "not is_nil(tenant_attribute) and is_atom(attribute)",
       test: "test/compile_fixtures_test.exs",
+      assertion_line: 743,
       tag: "dsl_attribute_tenant_scope_equality_mutation",
       test_name: "attribute multitenancy rejects a non-tenant attribute in scope",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3491,10 +3544,11 @@ defmodule AshOnetime.MutationCheck do
     "dsl-response-unknown-opt" => %{
       path: "lib/ash_onetime/resource.ex",
       original:
-        "      fields: [\n        type: {:list, :atom},\n        default: [],\n        doc:\n          \"The resource attributes projected into the stored/replayed response payload. \" <>\n            \"Acts as the field allowlist; attributes not named here never enter the response.\"\n      ],",
+        "      fields: [\n        type: {:list, :atom},\n        default: [],\n        doc:\n          \"The stored response's field allowlist. The first tracked caller receives this \" <>\n            \"projection too: an attribute not named here is unavailable to it (returned as \" <>\n            \"`Ash.NotLoaded`), not only to replays. Untracked execution returns the action's \" <>\n            \"own result. A value only the executing caller may receive is declared with \" <>\n            \"`executing_only`, delivered only through `AshOnetime.deliver/2`, and never stored.\"\n      ],",
       mutated:
-        "      field: [\n        type: {:list, :atom},\n        default: [],\n        doc: \"mutant alias that accepts the typo the guard rejects.\"\n      ],\n      fields: [\n        type: {:list, :atom},\n        default: [],\n        doc:\n          \"The resource attributes projected into the stored/replayed response payload. \" <>\n            \"Acts as the field allowlist; attributes not named here never enter the response.\"\n      ],",
+        "      field: [\n        type: {:list, :atom},\n        default: [],\n        doc: \"mutant alias that accepts the typo the guard rejects.\"\n      ],\n      fields: [\n        type: {:list, :atom},\n        default: [],\n        doc:\n          \"The stored response's field allowlist. The first tracked caller receives this \" <>\n            \"projection too: an attribute not named here is unavailable to it (returned as \" <>\n            \"`Ash.NotLoaded`), not only to replays. Untracked execution returns the action's \" <>\n            \"own result. A value only the executing caller may receive is declared with \" <>\n            \"`executing_only`, delivered only through `AshOnetime.deliver/2`, and never stored.\"\n      ],",
       test: "test/compile_fixtures_test.exs",
+      assertion_line: 702,
       tag: "response_unknown_opt_mutation",
       test_name: "response rejects unknown options (no silent drop)",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3668,7 +3722,7 @@ defmodule AshOnetime.MutationCheck do
         "owner-driven prune an event trigger blocking ALTER TABLE keeps partitions and fails nothing",
       assertion: "(raise_exception) DDL blocked",
       mutated: "WHEN OTHERS THEN RAISE;",
-      assertion_line: 1142
+      assertion_line: 1143
     },
     "payload-partition-count" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
@@ -3689,7 +3743,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "owner-driven prune a DDL hook reapplying FORCE is refused explicitly and preserves hidden payloads",
       assertion: "assert {:ok, %{payload_partitions_refused: %{force_reapplied: 2}}} = result",
-      assertion_line: 622
+      assertion_line: 623
     },
     "rls-prune-row-security" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
@@ -3700,7 +3754,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "owner-driven prune row_security is off before NO FORCE and both caller GUCs are restored",
       assertion: "assert {:ok, %{payload_partitions: 2}} =",
-      assertion_line: 654
+      assertion_line: 655
     },
     "rls-prune-parent-lock" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
@@ -3713,7 +3767,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "owner-driven prune a parent reader bounds prune and insert waits without a child lock deadlock",
       assertion: "assert child_locks == 0",
-      assertion_line: 743
+      assertion_line: 744
     },
     "rls-prune-lock-timeout" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
@@ -3724,7 +3778,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "owner-driven prune a parent reader bounds prune and insert waits without a child lock deadlock",
       assertion: "Task.await(prune_task, 4_000)",
-      assertion_line: 762
+      assertion_line: 763
     },
     "rls-prune-pass-budget" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
@@ -3736,7 +3790,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "owner-driven prune the budget spans acquisitions: a second holder gets only what remains",
       assertion: "assert finished_at - waiting_started < 3700",
-      assertion_line: 862
+      assertion_line: 863
     },
     "rls-prune-single-pruner" => %{
       tag: "rls_prune_single_pruner_mutation",
@@ -3747,7 +3801,7 @@ defmodule AshOnetime.MutationCheck do
         "owner-driven prune overlapping cleanups on one payload parent neither deadlock nor double-prune",
       assertion: "assert Enum.all?(results",
       mutated: "IF false THEN",
-      assertion_line: 910
+      assertion_line: 911
     },
     "prune-child-nowait" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
@@ -3768,7 +3822,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "owner-driven prune a DEFAULT-only holder is refused without waiting while the parent is held",
       assertion: "payload_partitions_refused: %{lock_unavailable: 2}",
-      assertion_line: 820
+      assertion_line: 821
     },
     "rls-prune-catalog-count" => %{
       path: "priv/templates/migrations/maintenance/settings.sql",
@@ -3807,7 +3861,7 @@ defmodule AshOnetime.MutationCheck do
         "owner-driven prune occupied partitions emit no refusal event and a non-owner reports refusals",
       assertion: "refute_receive {:cleanup_event, _, %{result_class: :partitions_kept}}",
       mutated: "if counts.payload_partitions_kept > 0 do",
-      assertion_line: 990
+      assertion_line: 991
     },
     "rls-prune-foreign-child" => %{
       path: "priv/templates/migrations/maintenance/trust.sql",
@@ -3818,7 +3872,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "owner-driven prune a real foreign child is refused before its remote RLS-filtered count",
       assertion: "untrusted_dependency",
-      assertion_line: 524
+      assertion_line: 525
     },
     "doctor-ash-floor" => %{
       path: "lib/mix/tasks/ash_onetime.doctor.ex",
@@ -4047,8 +4101,8 @@ defmodule AshOnetime.MutationCheck do
     },
     "state-claim-sanitization" => %{
       path: "lib/ash_onetime/admission.ex",
-      original: "class: class, claim: sanitize_claim(result.claim)",
-      mutated: "class: class, claim: result.claim",
+      original: "        | class: class,\n          claim: sanitize_claim(result.claim),",
+      mutated: "        | class: class,\n          claim: result.claim,",
       test: "test/ash_onetime/action_transaction_test.exs",
       tag: "state_confidentiality_mutation",
       test_name: "verified nonce admits one generic execution then rejects reuse",
@@ -4204,7 +4258,7 @@ defmodule AshOnetime.MutationCheck do
     "generic-preparation" => %{
       path: "lib/ash_onetime/generic_action.ex",
       original:
-        "Ash.ActionInput.before_action(\n      fn pending -> reserve(pending, protection, context) end,",
+        "Ash.ActionInput.before_action(\n      fn pending -> reserve(pending, protection, context, nil) end,",
       mutated: "Ash.ActionInput.before_action(\n      fn pending -> pending end,",
       test: "test/ash_onetime/action_transaction_test.exs",
       tag: "marker_propagation_mutation",
@@ -4219,7 +4273,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "notifier_guard_mutation",
       test_name: "protected CRUD actions reject notifier delivery at compile time",
       assertion: "assert status != 0, output",
-      assertion_line: 531
+      assertion_line: 590
     },
     "around-capability" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
@@ -4237,7 +4291,7 @@ defmodule AshOnetime.MutationCheck do
         {"rejects matrix case global_around_action at its semantic option",
          "assert status != 0, output"}
       ],
-      assertion_line: 504
+      assertion_line: 563
     },
     "nonce-around-capability" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
@@ -4255,7 +4309,7 @@ defmodule AshOnetime.MutationCheck do
         {"rejects matrix case nonce_global_around_action at its semantic option",
          "assert status != 0, output"}
       ],
-      assertion_line: 504
+      assertion_line: 563
     },
     "pure-producer-capability" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
@@ -4273,7 +4327,7 @@ defmodule AshOnetime.MutationCheck do
         {"rejects matrix case global_pure_notification_producer at its semantic option",
          "assert status != 0, output"}
       ],
-      assertion_line: 504
+      assertion_line: 563
     },
     "marker-consumption-capability" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
@@ -4288,7 +4342,7 @@ defmodule AshOnetime.MutationCheck do
         {"rejects matrix case marker_blind_notification_producer at its semantic option",
          "assert status != 0, output"}
       ],
-      assertion_line: 504
+      assertion_line: 563
     },
     "wrapper-protection" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
@@ -4323,9 +4377,9 @@ defmodule AshOnetime.MutationCheck do
     "authorization-order" => %{
       path: "lib/ash_onetime/change.ex",
       original:
-        "protection = Keyword.fetch!(opts, :protection)\n\n    Ash.Changeset.around_action(",
+        "  defp install(changeset, protection, context) do\n    Ash.Changeset.around_action(",
       mutated:
-        "protection = Keyword.fetch!(opts, :protection)\n\n    changeset = reserve(changeset, protection, context)\n\n    Ash.Changeset.around_action(",
+        "  defp install(changeset, protection, context) do\n    changeset = reserve(changeset, protection, context, nil)\n\n    Ash.Changeset.around_action(",
       test: "test/ash_onetime/authorization_order_test.exs",
       tag: "authorization_order_mutation",
       test_name: "change registration performs no admission callback before Ash authorization",
@@ -4364,9 +4418,9 @@ defmodule AshOnetime.MutationCheck do
     "external-operation-key" => %{
       path: "lib/ash_onetime/external_recovery.ex",
       original:
-        "defp continue({:recover, state}, subject, protection, context, started) do\n    operation_key = state.claim.id",
+        "defp continue({:recover, state}, subject, protection, context, started, delivery) do\n    operation_key = state.claim.id",
       mutated:
-        "defp continue({:recover, state}, subject, protection, context, started) do\n    operation_key = state.request.id",
+        "defp continue({:recover, state}, subject, protection, context, started, delivery) do\n    operation_key = state.request.id",
       test: "test/ash_onetime/external_recovery_test.exs",
       tag: "external_operation_key_mutation",
       test_name: "caller death before peer preserves one key and retry proves absence",
@@ -4375,9 +4429,9 @@ defmodule AshOnetime.MutationCheck do
     "pre-peer-lock-removed" => %{
       path: "lib/ash_onetime/external_recovery.ex",
       original:
-        "      case lock_for_peer(state, protection, started) do\n        {:ok, locked} ->\n          execute_then_settle(locked, subject, protection, context, operation_key, started)",
+        "      case lock_for_peer(state, protection, started) do\n        {:ok, locked} ->\n          execute_then_settle(\n",
       mutated:
-        "      case {:ok, state} do\n        {:ok, locked} ->\n          execute_then_settle(locked, subject, protection, context, operation_key, started)",
+        "      case {:ok, state} do\n        {:ok, locked} ->\n          execute_then_settle(\n",
       test: "test/ash_onetime/external_contention_test.exs",
       tag: "pre_peer_lock_mutation",
       test_name: "an in-flight retry is refused while the original holds the pre-peer claim lock",
@@ -4397,7 +4451,7 @@ defmodule AshOnetime.MutationCheck do
       original:
         ":unknown ->\n        ambiguous_recovery(state, protection, started)\n    end\n  end\n\n  defp execute_then_settle",
       mutated:
-        ":unknown ->\n        execute_then_settle(state, subject, protection, context, operation_key, started)\n    end\n  end\n\n  defp execute_then_settle",
+        ":unknown ->\n        execute_then_settle(state, subject, protection, context, operation_key, started, delivery)\n    end\n  end\n\n  defp execute_then_settle",
       test: "test/ash_onetime/external_recovery_test.exs",
       tag: "ambiguous_retry_mutation",
       test_name: "ambiguous recovery never executes or finalizes",
@@ -4414,7 +4468,7 @@ defmodule AshOnetime.MutationCheck do
         "ambiguous outcome from an unknown execute and recover never executes or finalizes",
       assertion: "assert_receive {:external_action_result, ^worker, result}",
       mutated:
-        ":unknown ->\n        execute_then_settle(state, subject, protection, callback_context, operation_key, started)\n    end\n  end\n\n  # mutation sentinel: ambiguous-retry",
+        ":unknown ->\n        execute_then_settle(state, subject, protection, callback_context, operation_key, started, nil)\n    end\n  end\n\n  # mutation sentinel: ambiguous-retry",
       assertion_line: 163
     },
     "replay-fence-dispatch" => %{
@@ -4543,7 +4597,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "nonce_minted_composite_mutation",
       test_name: "a fresh minted nonce source cannot join a verified key",
       assertion: "assert status != 0, output",
-      assertion_line: 523
+      assertion_line: 582
     },
     "canonical-domain-tag" => %{
       path: "lib/ash_onetime/canonical.ex",
@@ -4686,6 +4740,372 @@ defmodule AshOnetime.MutationCheck do
       test_name: "rejects input that is not a keyword list",
       assertion: "Verified.new(%{key: \"nonce-1\"})"
     },
+    "executing-only-strategy" => %{
+      path: "lib/ash_onetime/resource/transformer.ex",
+      original: "      protection.strategy != :idempotency ->\n        error(",
+      mutated: "      false ->\n        error(",
+      test: "test/compile_fixtures_test.exs",
+      tag: "executing_only_verifier_mutation",
+      test_name: "rejects matrix case executing_only_nonce at its semantic option",
+      assertion: "assert status != 0, output",
+      assertion_line: 563
+    },
+    "executing-only-require-atomic" => %{
+      path: "lib/ash_onetime/resource/transformer.ex",
+      original: "Map.get(context.action, :require_atomic?) == true ->",
+      mutated: "false ->",
+      test: "test/compile_fixtures_test.exs",
+      tag: "executing_only_verifier_mutation",
+      test_name: "rejects matrix case executing_only_atomic_update at its semantic option",
+      assertion: "assert status != 0, output",
+      assertion_line: 563,
+      required_failures: [
+        {"rejects matrix case executing_only_atomic_update at its semantic option",
+         "assert status != 0, output"},
+        {"rejects matrix case executing_only_atomic_destroy at its semantic option",
+         "assert status != 0, output"}
+      ]
+    },
+    "returned-record-state" => %{
+      path: "lib/ash_onetime/codec/resource.ex",
+      original: "defp resource_state({:resource, :returned}), do: :loaded",
+      mutated: "defp resource_state({:resource, :returned}), do: :built",
+      test: [
+        "test/ash_onetime/codec/returned_test.exs",
+        "test/ash_onetime/codec/returned_replay_test.exs"
+      ],
+      tag: "returned_record_state_mutation",
+      test_name: "a returned record replays with its stored fields, loaded, and no metadata",
+      assertion: "assert restored.__meta__.state == :loaded",
+      required_failures: [
+        {"a returned record replays with its stored fields, loaded, and no metadata",
+         "assert restored.__meta__.state == :loaded"},
+        {"a replayed returned record equals the original on its stored fields",
+         "assert replayed.__meta__.state == :loaded"}
+      ]
+    },
+    "returned-record-contract-resource" => %{
+      path: "lib/ash_onetime/response.ex",
+      original:
+        "  defp shape(_resource, %{type: :action} = action, fields, _trusted) do\n    with {:ok, record_resource} <- returned_resource(action),\n         :ok <- validate_fields(record_resource, fields),",
+      mutated:
+        "  defp shape(resource, %{type: :action} = action, fields, _trusted) do\n    with {:ok, record_resource} <- returned_resource(action),\n         :ok <- validate_fields(resource, fields),",
+      test: "test/ash_onetime/codec/returned_test.exs",
+      tag: "returned_record_validation_mutation",
+      test_name:
+        "a generic action's fields are valid on the returned resource and not on the action's",
+      assertion: "assert {:ok, contract} = contract(action, [:id, :token])"
+    },
+    "returned-record-verifier-resource" => %{
+      path: "lib/ash_onetime/resource/transformer.ex",
+      original: "          not ResourceInfo.embedded?(candidate) ->\n        {:ok, candidate}",
+      mutated: "          not ResourceInfo.embedded?(candidate) ->\n        {:ok, dsl_state}",
+      test: "test/compile_fixtures_test.exs",
+      tag: "returned_record_validation_mutation",
+      test_name: "accepts matrix case returned_fields",
+      assertion: "assert status == 0, output",
+      assertion_line: 613,
+      required_failures: [
+        %{
+          test_name: "accepts matrix case returned_fields",
+          assertion: "assert status == 0, output",
+          assertion_line: 613
+        },
+        %{
+          test_name: "rejects matrix case returned_action_field at its semantic option",
+          assertion: "assert status != 0, output",
+          assertion_line: 563
+        }
+      ]
+    },
+    "returned-record-contract-embedded" => %{
+      path: "lib/ash_onetime/response.ex",
+      original:
+        "ResourceInfo.resource?(candidate) and\n         not ResourceInfo.embedded?(candidate),",
+      mutated: "ResourceInfo.resource?(candidate),",
+      test: "test/ash_onetime/codec/returned_test.exs",
+      tag: "returned_record_embedded_mutation",
+      test_name: "an embedded return is a value: its fields are refused and it is stored whole",
+      assertion: "assert {action, {:error, %Error{code: :response_contract_invalid}}} ="
+    },
+    "returned-record-verifier-embedded" => %{
+      path: "lib/ash_onetime/resource/transformer.ex",
+      original:
+        "      compiled(candidate) == :ok and ResourceInfo.resource?(candidate) and\n          not ResourceInfo.embedded?(candidate) ->",
+      mutated: "      compiled(candidate) == :ok and ResourceInfo.resource?(candidate) ->",
+      test: "test/compile_fixtures_test.exs",
+      tag: "returned_record_embedded_mutation",
+      test_name: "rejects matrix case returned_embedded_struct_field at its semantic option",
+      assertion: "assert status != 0, output",
+      assertion_line: 563
+    },
+    "executing-only-embedded-return" => %{
+      path: "lib/ash_onetime/resource/transformer.ex",
+      original: "      :error ->\n        embedded_return(context.action)",
+      mutated: "      :error ->\n        :error",
+      test: "test/compile_fixtures_test.exs",
+      tag: "returned_record_embedded_mutation",
+      test_name: "rejects matrix case executing_only_embedded_attribute at its semantic option",
+      assertion: "assert status != 0, output",
+      assertion_line: 563,
+      required_failures: [
+        {"rejects matrix case executing_only_embedded_attribute at its semantic option",
+         "assert status != 0, output"},
+        {"rejects matrix case executing_only_embedded_struct_attribute at its semantic option",
+         "assert status != 0, output"}
+      ]
+    },
+    "delivery-entry-cell" => %{
+      path: "lib/ash_onetime/delivery.ex",
+      original: "         entry_cell == cell do",
+      mutated: "         true do",
+      test: "test/ash_onetime/delivery/nested_claim_test.exs",
+      tag: "nested_cell",
+      test_name: "the entry create: a cell replaced in the subject before the call fails closed",
+      assertion: "assert error_code(result) == :executing_only_refused",
+      required_failures:
+        for route <- [:create, :update, :destroy, :soft_destroy, :generic] do
+          {"the entry #{route}: a cell replaced in the subject before the call fails closed",
+           "assert error_code(result) == :executing_only_refused"}
+        end
+    },
+    "delivery-entry-pid" => %{
+      path: "lib/ash_onetime/delivery.ex",
+      original: "    if pid == self() and resource == subject.resource",
+      mutated: "    if true and resource == subject.resource",
+      test: "test/ash_onetime/delivery/nested_claim_test.exs",
+      tag: "nested_wrong_pid",
+      test_name:
+        "the entry create: an armed entry under the right H(ref) for another pid is refused",
+      assertion: "assert error_code(result) == :executing_only_refused",
+      required_failures:
+        for route <- [:create, :update, :destroy, :soft_destroy, :generic] do
+          {"the entry #{route}: an armed entry under the right H(ref) for another pid is refused",
+           "assert error_code(result) == :executing_only_refused"}
+        end
+    },
+    "delivery-entry-hashed-key" => %{
+      path: "lib/ash_onetime/delivery.ex",
+      original: "  def key(ref), do: {__MODULE__, :crypto.hash(:sha256, ref)}",
+      mutated: "  def key(ref), do: {__MODULE__, ref}",
+      test: "test/ash_onetime/delivery/nested_claim_test.exs",
+      tag: "nested_hash_key",
+      test_name:
+        "the entry create: the entry lives under H(ref), and no dictionary key holds the reference",
+      assertion: "assert_received {:entry, true, false}",
+      required_failures:
+        for route <- [:create, :update, :destroy, :soft_destroy, :generic] do
+          {"the entry #{route}: the entry lives under H(ref), and no dictionary key holds the reference",
+           "assert_received {:entry, true, false}"}
+        end
+    },
+    "delivery-entry-rule-one" => %{
+      path: "lib/ash_onetime/delivery.ex",
+      original: "      Process.put(key, {:claimed, inv, public})",
+      mutated:
+        "      Process.put(key, {:claimed, inv, Map.get(subject.context.private.ash_onetime_delivery, :public, public)})",
+      test: "test/ash_onetime/delivery/nested_claim_test.exs",
+      tag: "nested_rule_one",
+      test_name: "the entry create: entry facts placed in the subject's context are never read",
+      assertion:
+        "assert %Delivery{outcome: :executed, values: %{secret: secret}} = delivery(result)",
+      required_failures:
+        for route <- [:create, :update, :destroy, :soft_destroy, :generic] do
+          {"the entry #{route}: entry facts placed in the subject's context are never read",
+           "assert %Delivery{outcome: :executed, values: %{secret: secret}} = delivery(result)"}
+        end
+    },
+    "delivery-entry-spent-as-armed" => %{
+      path: "lib/ash_onetime/delivery.ex",
+      original:
+        "  defp claim_entry(_spent, _key, _ref, _subject, _cell, _names), do: {:error, lost()}",
+      mutated:
+        "  defp claim_entry(_spent, key, ref, subject, cell, names), do: claim_entry({:armed, self(), subject.resource, subject.action.name, cell, elem(:crypto.generate_key(:ecdh, :x25519), 0)}, key, ref, subject, cell, names)",
+      test: "test/ash_onetime/delivery/nested_claim_test.exs",
+      tag: "nested_shape:a",
+      test_name: "create, policy, shape a",
+      assertion: "assert outcome(row.outer) == expected.outer",
+      required_failures:
+        for route <- [:create, :update, :soft_destroy],
+            callback <- [:policy, :before_transaction] do
+          {"#{route}, #{callback}, shape a", "assert outcome(row.outer) == expected.outer"}
+        end
+    },
+    "delivery-replay-admission" => %{
+      path: "lib/ash_onetime/admission.ex",
+      original: "      {:replay, replayed, replay_state}",
+      mutated:
+        "      {:execute, %{replay_state | class: :execute, replayed: nil, delivery_source: :executed}}",
+      test: "test/ash_onetime/delivery/nested_claim_test.exs",
+      tag: "nested_shape:deliver_rebuild",
+      test_name: "create, before_transaction, shape deliver_rebuild",
+      assertion: "assert outcome(row.outer) == expected.outer",
+      required_failures:
+        for route <- [:create, :update, :soft_destroy, :generic] do
+          {"#{route}, before_transaction, shape deliver_rebuild",
+           "assert outcome(row.outer) == expected.outer"}
+        end
+    },
+    "delivery-replay-produce-crud" => %{
+      path: "lib/ash_onetime/change.ex",
+      original:
+        "    case AshOnetime.Admission.state(changeset) do\n      {:ok, %{class: :execute}} ->",
+      mutated:
+        "    case AshOnetime.Admission.state(changeset) do\n      {:ok, %{class: class}} when class in [:execute, :replay] ->",
+      test: "test/ash_onetime/delivery/nested_claim_test.exs",
+      tag: "nested_shape:deliver_rebuild",
+      test_name: "create, before_transaction, shape deliver_rebuild",
+      assertion: "assert row.produced == 1",
+      required_failures:
+        for route <- [:create, :update, :soft_destroy] do
+          {"#{route}, before_transaction, shape deliver_rebuild", "assert row.produced == 1"}
+        end
+    },
+    "delivery-replay-produce-generic" => %{
+      path: "lib/ash_onetime/generic_action.ex",
+      original:
+        "    case AshOnetime.Admission.state(input) do\n      {:ok, %{class: :execute}} ->",
+      mutated:
+        "    case AshOnetime.Admission.state(input) do\n      {:ok, %{class: class}} when class in [:execute, :replay] ->",
+      test: "test/ash_onetime/delivery/nested_claim_test.exs",
+      tag: "nested_shape:deliver_rebuild",
+      test_name: "generic, before_transaction, shape deliver_rebuild",
+      assertion: "assert row.produced == 1"
+    },
+    "delivery-finalize-replay-drop" => %{
+      path: "lib/ash_onetime/delivery.ex",
+      original:
+        "      {{:sealed, ^inv, _envelope}, :replayed, _state} ->\n        Process.put(key, {:done, inv, :replayed, nil, nil})",
+      mutated:
+        "      {{:sealed, ^inv, envelope}, :replayed, %{target: target, claim: claim}} ->\n        Process.put(key, {:done, inv, :executed, envelope, {target, claim}})",
+      test: "test/ash_onetime/delivery/provenance_test.exs",
+      tag: "executing_only_provenance",
+      test_name:
+        "finalize resolves to a replay: the sealed values are dropped and the outcome is :replayed",
+      assertion: "assert {:done, inv, :replayed, nil, nil} = Process.get(key)"
+    },
+    "delivery-task-transaction" => %{
+      path: "lib/ash_onetime/delivery.ex",
+      original:
+        "not (changeset.action.transaction? and Ash.DataLayer.data_layer_can?(resource, :transact)) and",
+      mutated: "true and",
+      test: "test/ash_onetime/delivery/task_route_test.exs",
+      tag: "executing_only_route:task",
+      test_name: "deliver/2 refuses exactly the cells where Ash runs create in a Task",
+      assertion: "assert {^cell, %Delivery{outcome: :executed}}"
+    },
+    "delivery-task-timeout" => %{
+      path: "lib/ash_onetime/delivery.ex",
+      original: "not is_nil(timeout) and timeout != :infinity and",
+      mutated: "(is_nil(timeout) or timeout == :infinity or is_integer(timeout)) and",
+      test: "test/ash_onetime/delivery/task_route_test.exs",
+      tag: "executing_only_route:task",
+      test_name: "deliver/2 refuses exactly the cells where Ash runs create in a Task",
+      assertion: "assert {cell, error_code(result)} == {cell, :not_in_transaction}"
+    },
+    "delivery-task-async" => %{
+      path: "lib/ash_onetime/delivery.ex",
+      original: "!Application.get_env(:ash, :disable_async?) and",
+      mutated: "true and",
+      test: "test/ash_onetime/delivery/task_route_test.exs",
+      tag: "executing_only_route:task",
+      test_name: "deliver/2 refuses exactly the cells where Ash runs create in a Task",
+      assertion: "assert {cell, error_code(result)} == {cell, :not_in_transaction}"
+    },
+    "delivery-task-engine" => %{
+      path: "lib/ash_onetime/delivery.ex",
+      original: "Ash.DataLayer.data_layer_can?(resource, :async_engine)",
+      mutated: "not Ash.DataLayer.data_layer_can?(resource, :async_engine)",
+      test: "test/ash_onetime/delivery/task_route_test.exs",
+      tag: "executing_only_route:task",
+      test_name: "deliver/2 refuses exactly the cells where Ash runs create in a Task",
+      assertion: "assert {cell, error_code(result)} == {cell, :executing_only_refused}"
+    },
+    "delivery-task-generic" => %{
+      path: "lib/ash_onetime/delivery.ex",
+      original: "  defp task_route?(_subject, _opts), do: false",
+      mutated: "  defp task_route?(_subject, _opts), do: true",
+      test: "test/ash_onetime/delivery/task_route_test.exs",
+      tag: "executing_only_route:task",
+      test_name: "a generic action runs in the caller's process on every cell",
+      assertion: "assert {^cell, %Delivery{outcome: :executed}}"
+    },
+    "delivery-route-in-transaction" => %{
+      path: "lib/ash_onetime/delivery.ex",
+      original:
+        "      Ash.DataLayer.in_transaction?(subject.resource) -> {:error, in_transaction()}",
+      mutated: "      false -> {:error, in_transaction()}",
+      test: "test/ash_onetime/delivery/route_refusal_test.exs",
+      tag: "executing_only_route:in_transaction",
+      test_name: "an open transaction on create is refused before anything runs",
+      assertion: "assert error_code(result) == :executing_only_in_transaction",
+      required_failures:
+        for route <- [:create, :update, :destroy, :soft_destroy, :generic] do
+          {"an open transaction on #{route} is refused before anything runs",
+           "assert error_code(result) == :executing_only_in_transaction"}
+        end
+    },
+    "delivery-committed-generation" => %{
+      path: "lib/ash_onetime/store/postgres.ex",
+      original:
+        "SELECT state\n    FROM \#{relation(target, \"ash_onetime_idempotency_claims\")}\n    WHERE \#{@logical_key_predicate} AND id = $5::uuid",
+      mutated:
+        "SELECT state\n    FROM \#{relation(target, \"ash_onetime_idempotency_claims\")}\n    WHERE \#{@logical_key_predicate} AND (id = $5::uuid OR true)",
+      test: "test/ash_onetime/store/committed_completion_test.exs",
+      tag: "committed_generation_mutation",
+      test_name: "only the exact claim's committed completion reads complete",
+      assertion: "assert Store.committed_completion(target, stranger) == :absent"
+    },
+    "delivery-committed-readback" => %{
+      path: "lib/ash_onetime/delivery.ex",
+      original: "        with :complete <- Store.committed_completion(target, claim),",
+      mutated: "        with :complete <- :complete,",
+      test: "test/ash_onetime/delivery/recovered_rollback_test.exs",
+      tag: "executing_only_recovered",
+      test_name: "case A on create: a failure after the entry completed is recovered",
+      assertion: "assert error_code(first) == :executing_only_lost",
+      required_failures:
+        for route <- [:create, :update, :destroy, :soft_destroy, :generic] do
+          {"case A on #{route}: a failure after the entry completed is recovered",
+           "assert error_code(first) == :executing_only_lost"}
+        end
+    },
+    "envelope-small-order" => %{
+      path: "lib/ash_onetime/delivery/envelope.ex",
+      original: "    if <<head::binary, Bitwise.band(last, 0x7F)>> in @small_order,",
+      mutated: "    if false and is_binary(head) and is_integer(last),",
+      test: "test/ash_onetime/delivery/envelope_test.exs",
+      tag: "executing_only_envelope:low_order",
+      test_name: "a low-order recipient key every small-order point is refused before sealing",
+      assertion: "assert Envelope.seal(key, c.values, c.context) == {:error, :low_order}",
+      required_failures: [
+        {"a low-order recipient key every small-order point is refused before sealing",
+         "assert Envelope.seal(key, c.values, c.context) == {:error, :low_order}"},
+        {"a low-order recipient key every small-order ephemeral key is refused before the agreement",
+         "{:error, :low_order}"}
+      ]
+    },
+    "envelope-bound" => %{
+      path: "lib/ash_onetime/delivery/envelope.ex",
+      original: "  defp split(envelope, bound) when byte_size(envelope) - @header_bytes > bound,",
+      mutated:
+        "  defp split(envelope, bound) when false and is_integer(bound) and is_binary(envelope),",
+      test: "test/ash_onetime/delivery/envelope_test.exs",
+      tag: "executing_only_envelope:length",
+      test_name: "the length a total over the declared bound is refused before decrypting",
+      assertion:
+        "assert Envelope.open(envelope, c.secret, c.public, 1, c.context) == {:error, :bound}"
+    },
+    "envelope-trailing" => %{
+      path: "lib/ash_onetime/delivery/envelope.ex",
+      original: "  defp decode(_rest, 0, _values), do: {:error, :trailing}",
+      mutated: "  defp decode(_rest, 0, values), do: {:ok, Enum.reverse(values)}",
+      test: "test/ash_onetime/delivery/envelope_test.exs",
+      tag: "executing_only_envelope:length",
+      test_name: "the length a trailing byte inside the authenticated plaintext",
+      assertion:
+        "assert Envelope.open(envelope, c.secret, c.public, 2, c.context) == {:error, :trailing}"
+    },
     "verified-expires-at-validation" => %{
       path: "lib/ash_onetime/verified.ex",
       original: "      true -> {:error, \"expires_at must be a DateTime or nil\"}",
@@ -4763,6 +5183,202 @@ defmodule AshOnetime.MutationCheck do
                })
              end)
 
+  # §2.7.8, one mutation per exit class: at the seal, the plaintext values leave through
+  # the class (each leak ends the process, port or timer it starts), and the boundary test
+  # must name a canary crossing in that class. A direct NIF load (E18) takes no call
+  # trace, so its owner is the classifier's static check that no non-OTP module, this
+  # package's included, calls `erlang:load_nif/2`.
+  @exit_leak_site "      Process.put(key, {:sealed, inv, envelope})"
+
+  @exit_leaks %{
+    1 => """
+    send(self(), {:ash_onetime_leak, leak})
+    receive do: ({:ash_onetime_leak, ^leak} -> :ok)
+    """,
+    2 => """
+    :erlang.cancel_timer(:erlang.send_after(60_000, self(), {:ash_onetime_leak, leak}))
+    """,
+    3 => """
+    Process.put(:ash_onetime_leak, leak)
+    Process.delete(:ash_onetime_leak)
+    """,
+    4 => """
+    {leak_pid, leak_monitor} = spawn_monitor(fn -> byte_size(leak) end)
+    receive do: ({:DOWN, ^leak_monitor, :process, ^leak_pid, _reason} -> :ok)
+    """,
+    5 => """
+    leak_table = :ets.new(:ash_onetime_leak, [:private])
+    :ets.insert(leak_table, {:leak, leak})
+    :ets.delete(leak_table)
+    """,
+    6 => """
+    :persistent_term.put({:ash_onetime_leak, inv}, leak)
+    :persistent_term.erase({:ash_onetime_leak, inv})
+    """,
+    7 => """
+    :atomics.put(:atomics.new(1, signed: false), 1, :binary.decode_unsigned(hd(ordered)))
+    """,
+    8 => """
+    leak_port = Port.open({:spawn, "cat"}, [:binary])
+    :erlang.port_set_data(leak_port, leak)
+    Port.close(leak_port)
+    """,
+    9 => """
+    :crypto.hash(:sha256, leak)
+    """,
+    10 => """
+    leak_path = Path.join(System.tmp_dir!(), "ash_onetime_leak_" <> Base.encode16(inv))
+    File.write!(leak_path, leak)
+    File.rm!(leak_path)
+    """,
+    11 => """
+    {:ok, leak_socket} = :gen_udp.open(0, [:binary, active: false])
+    {:ok, leak_port} = :inet.port(leak_socket)
+    :gen_udp.send(leak_socket, {127, 0, 0, 1}, leak_port, leak)
+    :gen_udp.close(leak_socket)
+    """,
+    12 => """
+    try do
+      String.to_existing_atom(Base.encode16(leak))
+    rescue
+      ArgumentError -> :ok
+    end
+    """,
+    13 => """
+    Application.put_env(:ash_onetime, :ash_onetime_leak, leak)
+    Application.delete_env(:ash_onetime, :ash_onetime_leak)
+    """,
+    14 => """
+    Logger.metadata(ash_onetime_leak: leak)
+    Logger.metadata(ash_onetime_leak: nil)
+    """,
+    15 => """
+    :io_lib.format(~c"~p", [leak])
+    """,
+    16 => """
+    :erts_debug.size(leak)
+    """,
+    17 => """
+    :code.where_is_file(String.to_charlist(Base.encode16(leak)))
+    """,
+    18 => """
+    try do
+      :erlang.load_nif(String.to_charlist(Base.encode16(leak)), 0)
+    rescue
+      ErlangError -> :ok
+    end
+    """,
+    19 => """
+    try do
+      :erlang.process_flag(:priority, leak)
+    rescue
+      ArgumentError -> :ok
+    end
+    """,
+    20 => """
+    leak_waiter = spawn(fn -> receive do: (:stop -> :ok) end)
+    leak_monitor = :erlang.monitor(:process, leak_waiter, tag: leak)
+    send(leak_waiter, :stop)
+    receive do: ({^leak, ^leak_monitor, :process, ^leak_waiter, _reason} -> :ok)
+    """,
+    21 => """
+    try do
+      throw({:ash_onetime_leak, leak})
+    catch
+      {:ash_onetime_leak, _leak} -> :ok
+    end
+    """,
+    22 => """
+    try do
+      :erlang.system_info(leak)
+    rescue
+      ArgumentError -> :ok
+    end
+    """,
+    23 => """
+    try do
+      :erlang.trace_info(self(), leak)
+    rescue
+      ArgumentError -> :ok
+    end
+    """,
+    24 => """
+    :telemetry.execute([:ash_onetime, :leak], %{}, %{value: leak})
+    """
+  }
+
+  @mutations Enum.reduce(@exit_leaks, @mutations, fn {n, leak}, mutations ->
+               lines =
+                 ["leak = Enum.join(ordered)" | String.split(leak, "\n", trim: true)]
+                 |> Enum.map_join(&("      " <> &1 <> "\n"))
+
+               owner =
+                 if n == 18 do
+                   test_name = "no dependency module calls load_nif directly"
+                   assertion = "assert loading == []"
+
+                   %{
+                     test: "test/ash_onetime/delivery/exit_boundary_classifier_test.exs",
+                     tag: "exit_boundary_static",
+                     test_name: test_name,
+                     assertion: assertion,
+                     required_failures: [{test_name, assertion}]
+                   }
+                 else
+                   %{
+                     test: "test/ash_onetime/delivery/comparator_mutations_test.exs",
+                     tag: "exit_boundary_search",
+                     test_name: "rule 3: no plaintext crosses an undeclared exit",
+                     assertion: "run: a canary crossed the boundary",
+                     red_summary: "EXIT_CLASS_HIT=e#{n}\n",
+                     required_failures: [
+                       {"rule 3: no plaintext crosses an undeclared exit", "assert hits == []"}
+                     ]
+                   }
+                 end
+
+               Map.put(
+                 mutations,
+                 "exit-boundary-e#{n}",
+                 Map.merge(
+                   %{
+                     path: "lib/ash_onetime/delivery.ex",
+                     original: @exit_leak_site,
+                     mutated: lines <> @exit_leak_site
+                   },
+                   owner
+                 )
+               )
+             end)
+
+  @committed_readback "        with :complete <- Store.committed_completion(target, claim),\n"
+
+  @mutations Map.put(@mutations, "external-rollback-readback", %{
+               path: "lib/ash_onetime/delivery.ex",
+               original: @committed_readback,
+               mutated: "        with :complete <- :complete,\n",
+               test: "test/ash_onetime/delivery/external_rollback_test.exs",
+               tag: "executing_only_external_rollback",
+               test_name:
+                 "create: external commit survives rollback and a success hook never delivers it",
+               assertion: "assert error_code(first) == :executing_only_lost",
+               required_failures:
+                 for route <- [:create, :update, :destroy, :soft_destroy, :generic] do
+                   {"#{route}: external commit survives rollback and a success hook never delivers it",
+                    "assert error_code(first) == :executing_only_lost"}
+                 end
+             })
+
+  @mutations Map.merge(@mutations, AshOnetime.DeliveryComparatorMutations.checks())
+  @mutations Map.merge(@mutations, AshOnetime.DeliveryComparatorMutations.set_checks())
+  @mutations Map.merge(@mutations, AshOnetime.DeliveryComparatorControls.checks())
+
+  # `all` is computed from @mutations rather than hand-listed, which is what STRUCTURALLY prevents
+  # the orphan class (a newly added mutation is in `all` by construction — CONTRIBUTING and the CI
+  # release-checks job both run `-- all`). The self-test below is a REGRESSION GUARD, not present
+  # coverage: while `all` is `Map.keys(@mutations)` it can never fire, but it trips the moment a
+  # future change reverts `all` to a hand-list that drops a registered mutation — the exact drift
+  # that once orphaned the ARCH mutations. The named subsets below stay for fast, focused local runs.
   # Complete enforcement inventory.
   @mutations Map.merge(@mutations, %{
                "nonce-select-lock" => %{
@@ -5502,21 +6118,21 @@ defmodule AshOnetime.MutationCheck do
                  tag: "routine_executable_mutation",
                  path: "priv/templates/migrations/maintenance/trust.sql",
                  test: "test/ash_onetime/store/maintenance_test.exs",
-                 assertion: "assert_refusal",
+                 assertion: "assert message == reason",
                  original: "RAISE EXCEPTION 'untrusted_dependency: routine support';",
                  mutated: "NULL;",
                  test_name: "executable pg_proc metadata rejects support",
-                 assertion_line: 4386
+                 assertion_line: 4704
                },
                "maintenance-routine-executable-trees" => %{
                  tag: "routine_executable_mutation",
                  path: "priv/templates/migrations/maintenance/trust.sql",
                  test: "test/ash_onetime/store/maintenance_test.exs",
-                 assertion: "assert_refusal",
+                 assertion: "assert {:error, %Postgrex.Error",
                  original: "RAISE EXCEPTION 'untrusted_dependency: routine executable trees';",
                  mutated: "NULL;",
                  test_name: "executable pg_proc metadata rejects argument_default",
-                 assertion_line: 4682
+                 assertion_line: 4699
                },
                "claim-trigger-inline-active" => %{
                  tag: "external_state_claim_trigger_mutation",
@@ -5743,7 +6359,7 @@ defmodule AshOnetime.MutationCheck do
                  test_name:
                    "DEFAULT recovery failure at move changes no rows, partitions, flags, ACLs, or records",
                  assertion: "assert",
-                 assertion_line: 4531
+                 assertion_line: 4548
                },
                "inventory-unmarked-reraise" => %{
                  path: "scripts/mutation_inventory.exs",
@@ -5754,7 +6370,7 @@ defmodule AshOnetime.MutationCheck do
                  test_name:
                    "the inventory refuses an unmarked re-raise in the rendered roll routine",
                  assertion: "assert_raise",
-                 assertion_line: 134
+                 assertion_line: 136
                },
                "routine-step-definer" => %{
                  path: "priv/templates/migrations/maintenance/settings.sql",
@@ -6016,40 +6632,40 @@ defmodule AshOnetime.MutationCheck do
                  tag: "effective_root_authority_mutation",
                  test_name:
                    "effective root authority refuses REFERENCES (id) on ash_onetime_idempotency_claims",
-                 assertion: "refute scalar(",
+                 assertion: "assert message == reason",
                  required_failures: [
                    %{
                      test_name:
                        "effective root authority refuses REFERENCES on ash_onetime_idempotency_claims",
-                     assertion: "refute scalar("
+                     assertion: "assert message == reason"
                    },
                    %{
                      test_name:
                        "effective root authority refuses REFERENCES (id) on ash_onetime_idempotency_claims",
-                     assertion: "refute scalar("
+                     assertion: "assert message == reason"
                    },
                    %{
                      test_name:
                        "effective root authority refuses REFERENCES on ash_onetime_nonce_claims",
-                     assertion: "refute scalar("
+                     assertion: "assert message == reason"
                    },
                    %{
                      test_name:
                        "effective root authority refuses REFERENCES (id) on ash_onetime_nonce_claims",
-                     assertion: "refute scalar("
+                     assertion: "assert message == reason"
                    },
                    %{
                      test_name:
                        "effective root authority refuses REFERENCES on ash_onetime_response_payloads",
-                     assertion: "refute scalar("
+                     assertion: "assert message == reason"
                    },
                    %{
                      test_name:
                        "effective root authority refuses REFERENCES (claim_id) on ash_onetime_response_payloads",
-                     assertion: "refute scalar("
+                     assertion: "assert message == reason"
                    }
                  ],
-                 assertion_line: 5560
+                 assertion_line: 4704
                },
                "current-delete-unarmed" => %{
                  path: "priv/templates/migrations/maintenance/guard_idempotency.sql",
@@ -10073,6 +10689,10 @@ defmodule AshOnetime.MutationCheck do
 
   @groups %{
     "all" => Map.keys(@mutations),
+    "r-table" => Enum.map(AshOnetime.DeliveryComparatorMutations.rows(), &Atom.to_string(&1.id)),
+    "c-set" => Map.keys(AshOnetime.DeliveryComparatorMutations.set_checks()),
+    "comparator-positive-controls" => Map.keys(AshOnetime.DeliveryComparatorControls.checks()),
+    "external-rollback" => ["external-rollback-readback"],
     "defects-batch" => [
       "M-doctor-fact-schema",
       "M-complete-restore",
@@ -10117,6 +10737,34 @@ defmodule AshOnetime.MutationCheck do
       "replay-relationship-rollback",
       "generic-replay-relationship-backstop"
     ],
+    "executing-only-delivery" => [
+      "executing-only-strategy",
+      "executing-only-require-atomic",
+      "returned-record-state",
+      "returned-record-contract-resource",
+      "returned-record-verifier-resource",
+      "returned-record-contract-embedded",
+      "returned-record-verifier-embedded",
+      "executing-only-embedded-return",
+      "delivery-entry-cell",
+      "delivery-entry-pid",
+      "delivery-entry-hashed-key",
+      "delivery-entry-rule-one",
+      "delivery-entry-spent-as-armed",
+      "delivery-replay-admission",
+      "delivery-replay-produce-crud",
+      "delivery-replay-produce-generic",
+      "delivery-finalize-replay-drop",
+      "delivery-route-in-transaction",
+      "delivery-committed-readback",
+      "delivery-committed-generation",
+      "envelope-small-order",
+      "envelope-bound",
+      "envelope-trailing"
+    ],
+    "delivery-task-route" =>
+      Enum.map(~w[transaction timeout async engine generic], &("delivery-task-" <> &1)),
+    "exit-boundary" => Enum.map(1..24, &"exit-boundary-e#{&1}"),
     "response-allowlist" => ["response-field-guard"],
     "return-type" => ["return-contract"],
     "dsl-verifiers" => [
@@ -10188,7 +10836,8 @@ defmodule AshOnetime.MutationCheck do
   }
 
   @groups Map.put(@groups, "mutation-checker-attribution", [
-            "mutation-checker-failure-attribution"
+            "mutation-checker-failure-attribution",
+            "mutation-checker-error-attribution"
           ])
 
   @groups Map.put(@groups, "external-state-claims", [
@@ -10564,10 +11213,6 @@ defmodule AshOnetime.MutationCheck do
         System.halt(1)
     end
 
-    # rule:source-site-audit-proof
-    audit_registered_sites!()
-    audit_shards!()
-
     execution_guard_closed? =
       try do
         assert_exunit_execution!("self-test", "SIGTERM received - shutting down")
@@ -10582,6 +11227,39 @@ defmodule AshOnetime.MutationCheck do
       IO.puts(:stderr, "mutation checker self-test failed: restoration receipt guard opened")
       System.halt(1)
     end
+
+    # rule:source-site-audit-proof
+    audit_registered_sites!()
+    audit_shards!()
+
+    invalid_red_outputs = [
+      "invalid test lane declaration\nFailed: 1 test",
+      "Running ExUnit\nFailed: 1 test",
+      "Running ExUnit\nFinished in 0.1 seconds\nResult: 0 passed\nFailed: 1 test",
+      "Running ExUnit\nFinished in 0.1 seconds\nResult: 0/1 passed\nFailed: 1 test\nSIGTERM received"
+    ]
+
+    Enum.each(invalid_red_outputs, fn output ->
+      rejected? =
+        try do
+          assert_exunit_failure!("self-test", output)
+          false
+        rescue
+          RuntimeError -> true
+        end
+
+      unless rejected?,
+        do: raise("mutation checker self-test: incomplete red receipt was accepted")
+    end)
+
+    for summary <- ["1 test", "2 tests", "1 property", "2 properties", "1 property, 2 tests"] do
+      assert_exunit_failure!(
+        "self-test",
+        "Running ExUnit\nFinished in 0.1 seconds\nResult: 0/1 passed\nFailed: #{summary}"
+      )
+    end
+
+    IO.puts("mutation checker self-test: a red requires an executed failing ExUnit result")
   end
 
   def main(["--" | names]), do: main(names)
@@ -10623,7 +11301,7 @@ defmodule AshOnetime.MutationCheck do
   defp audit_shards! do
     all = @groups |> Map.fetch!("all") |> Enum.sort()
 
-    for total <- 1..8 do
+    for total <- 1..16 do
       shards = Enum.map(1..total, &shard(all, &1, total))
 
       unless shards |> List.flatten() |> Enum.sort() == all do
@@ -10651,6 +11329,19 @@ defmodule AshOnetime.MutationCheck do
   defp run(names) do
     case validate(names) do
       :ok ->
+        names =
+          Enum.sort_by(names, fn name ->
+            priority =
+              cond do
+                name in @groups["r-table"] -> 0
+                name in @groups["c-set"] -> 1
+                name in @groups["comparator-positive-controls"] -> 2
+                true -> 3
+              end
+
+            {priority, name}
+          end)
+
         case Enum.flat_map(names, &run_collecting_failure/1) do
           [] ->
             IO.puts("mutation checks passed: #{Enum.join(names, ", ")}")
@@ -10730,6 +11421,23 @@ defmodule AshOnetime.MutationCheck do
     IO.puts("mutation #{name}: mutant command output follows")
     IO.puts(red_output)
 
+    unless File.read!(mutation.path) == original_source do
+      raise "mutation #{name} did not restore exact source bytes"
+    end
+
+    # Always prove restoration, including when the probe itself was invalid or
+    # failed at an earlier location. Such a probe still cannot count as a kill.
+    {restored_output, restored_status} = run_test(mutation)
+    IO.puts("mutation #{name}: restored command output follows")
+    IO.puts(restored_output)
+
+    if restored_status != 0 do
+      raise "mutation #{name} did not return green after restoration"
+    end
+
+    assert_exunit_execution!(name, restored_output)
+    assert_summary!(name, :restored, restored_output, Map.get(mutation, :green_summary))
+
     if red_status == 0 do
       unless Regex.match?(~r/Result: [1-9][0-9]* passed/, red_output) do
         raise "mutation #{name} ran no owned test: it was skipped or excluded on this substrate"
@@ -10737,6 +11445,8 @@ defmodule AshOnetime.MutationCheck do
 
       raise "mutation #{name} survived its owned test"
     end
+
+    assert_exunit_failure!(name, red_output)
 
     failure_records = AshOnetime.MutationFailures.records(red_output)
 
@@ -10752,22 +11462,6 @@ defmodule AshOnetime.MutationCheck do
     end
 
     assert_summary!(name, :mutant, red_output, Map.get(mutation, :red_summary))
-
-    unless File.read!(mutation.path) == original_source do
-      raise "mutation #{name} did not restore exact source bytes"
-    end
-
-    {restored_output, restored_status} = run_test(mutation)
-    IO.puts("mutation #{name}: restored command output follows")
-    IO.puts(restored_output)
-
-    if restored_status != 0 do
-      raise "mutation #{name} did not return green after restoration"
-    end
-
-    assert_exunit_execution!(name, restored_output)
-
-    assert_summary!(name, :restored, restored_output, Map.get(mutation, :green_summary))
 
     IO.puts("mutation #{name}: RED confirmed; exact source bytes restored; tagged test GREEN")
   end
@@ -10810,11 +11504,27 @@ defmodule AshOnetime.MutationCheck do
     end
   end
 
+  defp assert_exunit_failure!(name, output) do
+    unless completed_exunit_result?(output) and
+             Regex.match?(~r/^Result: [0-9]+\/[1-9][0-9]* passed(?:,|$)/m, output) and
+             Regex.match?(
+               ~r/^Failed: [1-9][0-9]* (?:tests?|property|properties)(?:, [1-9][0-9]* (?:tests?|property|properties))*$/m,
+               output
+             ) do
+      raise "mutation #{name} did not execute a complete failing ExUnit result"
+    end
+  end
+
   defp executed_exunit_result?(output) do
+    completed_exunit_result?(output) and
+      Regex.match?(~r/Result: [1-9][0-9]* passed/, output) and
+      not String.contains?(output, "Failed:")
+  end
+
+  defp completed_exunit_result?(output) do
     String.contains?(output, "Running ExUnit") and
       String.contains?(output, "Finished in") and
-      Regex.match?(~r/Result: [1-9][0-9]* passed/, output) and
-      not String.contains?(output, "Failed:") and
+      Regex.match?(~r/^Result: [0-9]+(?:\/[0-9]+)? passed(?:,|$)/m, output) and
       not String.contains?(output, "SIGTERM received")
   end
 
@@ -10851,7 +11561,7 @@ defmodule AshOnetime.MutationCheck do
   defp probe_fixture!(_name, _mutation), do: :ok
 
   defp run_test(mutation) do
-    env = mutation_environment()
+    env = Map.get(mutation, :environment, []) ++ mutation_environment()
 
     System.cmd(
       "mix",
@@ -10865,7 +11575,7 @@ defmodule AshOnetime.MutationCheck do
           "--formatter",
           "AshOnetime.Test.MutationFormatter",
           "--formatter",
-          "ExUnit.CLIFormatter"
+          "AshOnetime.Test.TestFormatter"
         ],
       env: env,
       stderr_to_stdout: true

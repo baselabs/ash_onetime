@@ -4,6 +4,7 @@ defmodule AshOnetime.BoundaryContentionTest do
   alias AshOnetime.Boundary
   alias AshOnetime.Test.{RealConnection, Repo}
   alias AshOnetime.Test.Support.BoundaryResource
+  alias Ecto.Adapters.SQL
 
   @writers 12
   @max_retries 40
@@ -124,78 +125,88 @@ defmodule AshOnetime.BoundaryContentionTest do
     assert changed_to == fact.seq
   end
 
-  test "writers of one context commit in seq order: completion order equals seq order" do
+  test "writers of one context commit in seq order" do
     tenant = unique_tenant("boundary-order")
     tag = "cart:order"
 
-    parent = self()
-
     tasks =
       for index <- 1..@writers do
-        Task.async(fn ->
-          retry_append(parent, index, tenant, tag)
-        end)
+        Task.async(fn -> retry_append(index, tenant, tag) end)
       end
 
-    admissions = collect_admissions(@writers, [])
-    Enum.each(tasks, &Task.await(&1, 20_000))
+    admissions =
+      tasks
+      |> Enum.map(&Task.await(&1, 20_000))
+      |> Enum.sort_by(& &1.seq)
 
     seqs = Enum.map(admissions, & &1.seq)
-    assert length(seqs) == @writers
-    assert Enum.uniq(seqs) == seqs
-    assert Enum.sort(seqs) == seqs, "admitted facts did not complete in seq order"
+    assert length(Enum.uniq(seqs)) == @writers
 
-    assert {:ok, %{facts: facts}} =
-             RealConnection.with_connection(fn ->
+    RealConnection.with_connection(fn ->
+      # Each later writer must see its predecessor committed in the snapshot it
+      # took before committing. Task wakeups can arrive in any order.
+      admissions
+      |> Enum.chunk_every(2, 1, :discard)
+      |> Enum.each(fn [prior, current] ->
+        %{rows: [[visible?]]} =
+          SQL.query!(
+            Repo,
+            "SELECT pg_visible_in_snapshot($1::text::xid8, $2::text::pg_snapshot)",
+            [prior.xid, current.snapshot]
+          )
+
+        assert visible?, "seq #{prior.seq} was still in flight when seq #{current.seq} appended"
+      end)
+
+      assert {:ok, %{facts: facts}} =
                Boundary.read(BoundaryResource, {:tag, tag}, tenant: tenant, limit: 1000)
-             end)
 
-    assert length(facts) == @writers
-  end
-
-  defp collect_admissions(0, acc), do: Enum.reverse(acc)
-
-  defp collect_admissions(remaining, acc) do
-    receive do
-      {:admitted, seq} -> collect_admissions(remaining - 1, [%{seq: seq} | acc])
-    after
-      10_000 -> flunk("timed out waiting for admissions")
-    end
+      assert Enum.map(facts, & &1.seq) == Enum.reverse(seqs)
+    end)
   end
 
   # One checkout carries the whole retry loop: a back-to-back second checkout
   # in one process races the ownership manager's teardown (see RealConnection's
   # moduledoc), so re-checking-out per retry is not an option.
-  defp retry_append(parent, round, tenant, tag) do
+  defp retry_append(round, tenant, tag) do
     RealConnection.with_connection(fn ->
-      retry_round(parent, round, tenant, tag, 0)
+      retry_round(round, tenant, tag, 0)
     end)
   end
 
-  defp retry_round(parent, round, tenant, tag, attempts) when attempts < @max_retries do
+  defp retry_round(round, tenant, tag, attempts) when attempts < @max_retries do
     {:ok, %{cutoff: cutoff}} = Boundary.read(BoundaryResource, {:tag, tag}, tenant: tenant)
 
-    case Repo.transaction(fn ->
-           Boundary.append_if(
-             BoundaryResource,
-             {:tag, tag},
-             cutoff,
-             [
-               %{type: "hold:#{round}", tags: [tag]}
-             ],
-             tenant: tenant
-           )
-         end) do
-      {:ok, {:ok, [%{seq: seq}]}} ->
-        send(parent, {:admitted, seq})
+    case Repo.transaction(fn -> append_with_snapshot(round, tenant, tag, cutoff) end) do
+      {:ok, {:ok, receipt}} ->
+        receipt
 
       {:ok, {:error, {:context_changed, _}}} ->
-        retry_round(parent, round, tenant, tag, attempts + 1)
+        retry_round(round, tenant, tag, attempts + 1)
 
       other ->
         exit({:unexpected_append_result, other})
     end
   end
 
-  defp retry_round(_parent, _round, _tenant, _tag, _attempts), do: exit(:retry_exhausted)
+  defp retry_round(_round, _tenant, _tag, _attempts), do: exit(:retry_exhausted)
+
+  defp append_with_snapshot(round, tenant, tag, cutoff) do
+    case Boundary.append_if(
+           BoundaryResource,
+           {:tag, tag},
+           cutoff,
+           [%{type: "hold:#{round}", tags: [tag]}],
+           tenant: tenant
+         ) do
+      {:ok, [%{seq: seq}]} ->
+        %{rows: [[xid, snapshot]]} =
+          SQL.query!(Repo, "SELECT pg_current_xact_id()::text, pg_current_snapshot()::text", [])
+
+        {:ok, %{seq: seq, xid: xid, snapshot: snapshot}}
+
+      other ->
+        other
+    end
+  end
 end

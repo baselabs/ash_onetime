@@ -79,7 +79,7 @@ defmodule AshOnetime.MutationCheckTest do
             "--formatter",
             "AshOnetime.Test.MutationFormatter",
             "--formatter",
-            "ExUnit.CLIFormatter"
+            "AshOnetime.Test.TestFormatter"
           ],
           stderr_to_stdout: true
         )
@@ -106,6 +106,7 @@ defmodule AshOnetime.MutationCheckTest do
         stderr_to_stdout: true
       )
 
+    print_self_test_failure(output)
     assert status == 0, output
 
     assert output =~
@@ -114,6 +115,33 @@ defmodule AshOnetime.MutationCheckTest do
     assert output =~ "mutation checker self-test: restoration requires an executed ExUnit result"
 
     assert output =~
+             "mutation checker self-test: a red requires an executed failing ExUnit result"
+
+    assert output =~
              "mutation checker self-test: every shard count partitions the battery exactly"
+  end
+
+  # The nested command's arbitrary output stays private. This source-owned
+  # diagnostic proves the specific guard executed, without rendering its output.
+  defp print_self_test_failure(output) do
+    summary = "mutation checker self-test failed: restoration receipt guard opened"
+    if summary in String.split(output, "\n"), do: IO.puts(summary)
+  end
+
+  @tag :mutation_checker_error_attribution_mutation
+  test "failure attribution binds PostgreSQL codes to the same failure" do
+    mutation = %{test: __ENV__.file, assertion_line: 42, postgres_code: "42704"}
+    owned = %{"test_name" => "owned case", "file" => __ENV__.file, "line" => 42}
+    wrong = Map.put(owned, "postgres_code", "42830")
+    other = %{owned | "test_name" => "other case"} |> Map.put("postgres_code", "42704")
+
+    refute AshOnetime.MutationFailures.matches?([wrong, other], mutation, "owned case", "assert")
+
+    assert AshOnetime.MutationFailures.matches?(
+             [Map.put(owned, "postgres_code", "42704")],
+             mutation,
+             "owned case",
+             "assert"
+           )
   end
 end

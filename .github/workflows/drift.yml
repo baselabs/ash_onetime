@@ -22,6 +22,10 @@ on:
     - cron: '17 6 * * 1'
   workflow_dispatch:
 
+defaults:
+  run:
+    shell: bash
+
 permissions:
   contents: read
 
@@ -53,6 +57,12 @@ jobs:
       ash_floor: ${{ steps.versions.outputs.ash_floor }}
       postgres_client: ${{ steps.versions.outputs.postgres_client }}
       pgdg_key: ${{ steps.versions.outputs.pgdg_key }}
+      matrix_routes: ${{ steps.test-shards.outputs.matrix_routes }}
+      scheduling_shards: ${{ steps.test-shards.outputs.scheduling_shards }}
+      native_shards: ${{ steps.test-shards.outputs.native_shards }}
+      control_shards: ${{ steps.test-shards.outputs.control_shards }}
+      postgres_all_lanes: ${{ steps.versions.outputs.postgres_all_lanes }}
+      mutation_shards: ${{ steps.test-shards.outputs.mutation_shards }}
       default_branch: ${{ steps.ref.outputs.default_branch }}
     steps:
       # The default branch is read from the repository, which every event can reach, rather than
@@ -77,6 +87,9 @@ jobs:
       - name: Read defaults, compatibility lanes, Ash floor, and service pins
         id: versions
         uses: ./.github/actions/toolchain
+      - name: Read shared test partitions
+        id: test-shards
+        run: python3 scripts/ci_test_shards.py --outputs
 
   compat:
     name: "Ash ${{ matrix.ash }}"
@@ -137,18 +150,130 @@ jobs:
           postgres-client: ${{ needs.toolchain.outputs.postgres_client }}
           pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
 
-  mutations:
-    name: "Mutation battery ${{ matrix.shard }} of ${{ strategy.job-total }}"
+  comparator-matrix:
+    name: "Comparator matrix (${{ matrix.route }})"
     needs: toolchain
     runs-on: ubuntu-24.04
-    # Slowest green shard: 25 min 59 s, run 44212940459, which restored a cache; slowest cold:
-    # 24 min 58 s, Work run 44216676477 (the same composite). About twice the slower.
-    timeout-minutes: 52
+    # Split revoke_def after its PostgreSQL 17 job reached 90 minutes on Work 46233678784.
+    timeout-minutes: 90 # split shards have no green run yet
+    strategy:
+      fail-fast: false
+      matrix:
+        route: ${{ fromJSON(needs.toolchain.outputs.matrix_routes) }}
+    env:
+      ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-comparator-matrix-${{ strategy.job-index }}"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.toolchain.outputs.default_branch }}
+          persist-credentials: false
+      - uses: ./.github/actions/comparator
+        with:
+          cache: none
+          elixir: ${{ needs.toolchain.outputs.elixir }}
+          otp: ${{ needs.toolchain.outputs.otp }}
+          postgres-client: ${{ needs.toolchain.outputs.postgres_client }}
+          pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
+          lane: matrix
+          selector: ${{ matrix.route }}
+
+  comparator-scheduling:
+    name: "Comparator scheduling (${{ matrix.name }})"
+    needs: toolchain
+    runs-on: ubuntu-24.04
+    # Split scheduling shard 58 after it exceeded 45 minutes on Work 46222534282.
+    timeout-minutes: 90 # split shards have no green run yet
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.toolchain.outputs.scheduling_shards) }}
+    env:
+      ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-comparator-scheduling-${{ strategy.job-index }}"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.toolchain.outputs.default_branch }}
+          persist-credentials: false
+      - uses: ./.github/actions/comparator
+        with:
+          cache: none
+          elixir: ${{ needs.toolchain.outputs.elixir }}
+          otp: ${{ needs.toolchain.outputs.otp }}
+          postgres-client: ${{ needs.toolchain.outputs.postgres_client }}
+          pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
+          lane: scheduling
+          selector: ${{ matrix.name }}
+
+  comparator-native:
+    name: "Native connection prerequisites ${{ matrix.shard }} (PostgreSQL ${{ matrix.postgres.major }})"
+    needs: toolchain
+    runs-on: ubuntu-24.04
+    # Slowest cold partition: 34m06s on Work 46184381556.
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ${{ fromJSON(needs.toolchain.outputs.postgres_all_lanes) }}
+        shard: ${{ fromJSON(needs.toolchain.outputs.native_shards) }}
+    env:
+      ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-comparator-native-${{ strategy.job-index }}"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.toolchain.outputs.default_branch }}
+          persist-credentials: false
+      - uses: ./.github/actions/comparator
+        with:
+          cache: none
+          elixir: ${{ needs.toolchain.outputs.elixir }}
+          otp: ${{ needs.toolchain.outputs.otp }}
+          postgres-client: ${{ matrix.postgres.client }}
+          postgres-image: ${{ matrix.postgres.image }}
+          postgres-major: ${{ matrix.postgres.major }}
+          libpq-version: ${{ needs.toolchain.outputs.postgres_client }}
+          pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
+          lane: native
+          selector: ${{ matrix.shard }}
+
+  comparator-controls:
+    name: "Comparator controls ${{ matrix.shard }}"
+    needs: [toolchain, comparator-native]
+    runs-on: ubuntu-24.04
+    # Split observations after both majors exceeded 45 minutes on Work 46213097280.
+    # No green run of the new partitions yet.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.toolchain.outputs.control_shards) }}
+    env:
+      ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-comparator-controls-${{ strategy.job-index }}"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.toolchain.outputs.default_branch }}
+          persist-credentials: false
+      - uses: ./.github/actions/comparator
+        with:
+          cache: none
+          elixir: ${{ needs.toolchain.outputs.elixir }}
+          otp: ${{ needs.toolchain.outputs.otp }}
+          postgres-client: ${{ needs.toolchain.outputs.postgres_client }}
+          pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
+          lane: controls
+          selector: ${{ matrix.shard }}
+
+  mutations:
+    name: "Mutation battery ${{ matrix.shard }}"
+    needs: toolchain
+    runs-on: ubuntu-24.04
+    # Shard 8/24 took 51m31s in Work 46175547563 before it was split.
+    timeout-minutes: 90 # split shards have no green run yet
     strategy:
       fail-fast: false
       matrix:
         # The same shards as ci.yml.
-        shard: [1, 2, 3, 4]
+        shard: ${{ fromJSON(needs.toolchain.outputs.mutation_shards) }}
 
     env:
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-mutations-${{ strategy.job-index }}"
@@ -166,7 +291,7 @@ jobs:
           otp: ${{ needs.toolchain.outputs.otp }}
           postgres-client: ${{ needs.toolchain.outputs.postgres_client }}
           pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
-          shard: ${{ matrix.shard }}/${{ strategy.job-total }}
+          shard: ${{ matrix.shard }}
 
   compatibility:
     name: Compatibility (${{ matrix.elixir && format('Elixir {0}, OTP {1}', matrix.elixir, matrix.otp) || 'no second toolchain declared' }})

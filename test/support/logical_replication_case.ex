@@ -3,6 +3,7 @@ defmodule AshOnetime.Test.LogicalReplicationCase do
   use ExUnit.CaseTemplate
   import ExUnit.Assertions
   alias AshOnetime.Store.Postgres
+  alias AshOnetime.Test.ExitBoundary.Diagnostics
   alias AshOnetime.Test.{Repo, ShippedMigrations}
   alias Ecto.Adapters.SQL
   alias Mix.Tasks.AshOnetime.Gen.Migrations, as: Generator
@@ -376,7 +377,7 @@ defmodule AshOnetime.Test.LogicalReplicationCase do
         end)
 
       flunk(
-        "assert_apply_stopped!: #{Exception.message(error)}; subscription=#{inspect(state)}; expected_pid=#{checkpoint.pid}; native_errors=#{inspect(errors)}"
+        "assert_apply_stopped!: #{Diagnostics.render(error)}; subscription=#{Diagnostics.render(state)}; expected_pid=#{checkpoint.pid}; native_errors=#{Diagnostics.render(errors)}"
       )
   end
 

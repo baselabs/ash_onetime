@@ -6,6 +6,8 @@ defmodule AshOnetime.ExternalState.ProofInventorySourcesTest do
 
   setup_all do
     Code.require_file("../../../scripts/mutation_failures.exs", __DIR__)
+    Code.require_file("../../../scripts/delivery_comparator_mutations.exs", __DIR__)
+    Code.require_file("../../../scripts/delivery_comparator_controls.exs", __DIR__)
     {:__block__, _, nodes} = Code.string_to_quoted!(File.read!("scripts/check_mutations.exs"))
     module_ast = Enum.find(nodes, &match?({:defmodule, _, _}, &1))
     [{module, _binary}] = Code.compile_quoted(module_ast)
@@ -169,6 +171,8 @@ for partitioning <- [nil, 2] do
           assert_raise RuntimeError, ~r/live #{kind} differs/, fn ->
             AshOnetime.MutationInventory.assert_catalog!(expected, CatalogInventory.read(c))
           end
+
+          :ok
         end)
 
         assert :ok =
@@ -179,6 +183,8 @@ for partitioning <- [nil, 2] do
         assert_raise RuntimeError, ~r/live table_acls differs/, fn ->
           AshOnetime.MutationInventory.assert_catalog!(expected, CatalogInventory.read(c))
         end
+
+        :ok
       end)
     end
   end

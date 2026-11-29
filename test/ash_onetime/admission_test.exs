@@ -770,14 +770,17 @@ defmodule AshOnetime.AdmissionTest do
 
     test "the seam functions are absent from a dev build without the opt-in" do
       script = ~s'''
-      Code.ensure_loaded(AshOnetime.Admission)
+      Code.ensure_loaded!(AshOnetime.Admission)
 
       seam =
         {function_exported?(AshOnetime.Admission, :put_test_store, 1),
          function_exported?(AshOnetime.Admission, :reset_test_store, 0),
          function_exported?(AshOnetime.Admission, :put_test_state, 2)}
 
-      IO.inspect(seam, label: "admission_seam")
+      case seam do
+        {false, false, false} -> IO.puts("admission_seam: {false, false, false}")
+        _ -> raise "the dev build exported an admission test seam"
+      end
       '''
 
       build_path =

@@ -20,6 +20,7 @@ defmodule AshOnetime.Store.Result do
           :invalid_request
           | :invalid_nonce_window
           | :not_in_transaction
+          | :in_transaction
           | :unsupported_isolation
           | :install_mismatch
           | :checkout_unavailable

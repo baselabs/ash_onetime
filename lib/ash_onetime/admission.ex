@@ -34,6 +34,7 @@ defmodule AshOnetime.Admission do
       :hold,
       :cache,
       :replayed,
+      :delivery_source,
       :external_lock_timeout_ms
     ]
 
@@ -48,8 +49,9 @@ defmodule AshOnetime.Admission do
             contract: AshOnetime.Response.Contract.t() | nil,
             hold: module() | nil,
             cache: AshOnetime.Cache.Config.t() | nil,
-            external_lock_timeout_ms: pos_integer() | nil,
-            replayed: term()
+            replayed: term(),
+            delivery_source: :executed | :replayed | :recovered | nil,
+            external_lock_timeout_ms: pos_integer() | nil
           }
   end
 
@@ -182,10 +184,10 @@ defmodule AshOnetime.Admission do
   # Verifier, mint, and scope callbacks receive only resource and action.
 
   @doc false
-  def dispatch_reservation(subject, protection, trusted) do
+  def dispatch_reservation(subject, protection, trusted, delivery) do
     cond do
       protection.external_effect ->
-        AshOnetime.ExternalRecovery.reserve(subject, protection, trusted)
+        AshOnetime.ExternalRecovery.reserve(subject, protection, trusted, delivery)
 
       # rule:replay-fence-dispatch
       protection.strategy == :one_time_nonce and protection.commit == :independent ->
@@ -263,8 +265,12 @@ defmodule AshOnetime.Admission do
   defp hold_reference(%State{hold: nil}, _result), do: {:ok, nil}
 
   defp hold_reference(state, result) do
+    # rule:r15
+    # rule:r22
     case state.hold.reference(result, %{resource: state.resource, action: state.action}) do
       :none ->
+        # -- end-rule:r15
+        # -- end-rule:r22
         {:ok, nil}
 
       {:hold, reference} ->
@@ -399,10 +405,12 @@ defmodule AshOnetime.Admission do
          {:ok, contract} <- response_contract(subject, protection),
          {:ok, request} <-
            claim_request(protection, operation_hash, scope_hash, key_hash, fingerprint, verified),
+         # rule:r_iso_o2
          {:ok, target} <- target(subject) do
       {:ok,
        %State{
          class: :pending,
+         # -- end-rule:r_iso_o2
          strategy: protection.strategy,
          resource: subject.resource,
          action: subject.action.name,
@@ -421,8 +429,15 @@ defmodule AshOnetime.Admission do
 
     surfaces =
       case subject do
-        %Ash.Changeset{} -> [subject.attributes | surfaces]
-        _other -> surfaces
+        # rule:pc_attribute_copy_run
+        # rule:pc_attribute_copy_twin
+        %Ash.Changeset{} ->
+          [subject.attributes | surfaces]
+
+        _other ->
+          surfaces
+          # -- end-rule:pc_attribute_copy_run
+          # -- end-rule:pc_attribute_copy_twin
       end
 
     if Enum.any?(surfaces, &reserved_surface?/1) do
@@ -451,9 +466,18 @@ defmodule AshOnetime.Admission do
   defp operation_hash(subject) do
     Fingerprint.compute(%{
       domain: :operation,
+      # rule:pc_o2a_action_run
+      # rule:pc_o2a_action_twin
+      # rule:pc_o2a_resource_run
+      # rule:pc_o2a_resource_twin
       resource: inspect(subject.resource),
       action: subject.action.name
     })
+
+    # -- end-rule:pc_o2a_action_run
+    # -- end-rule:pc_o2a_action_twin
+    # -- end-rule:pc_o2a_resource_run
+    # -- end-rule:pc_o2a_resource_twin
   end
 
   defp scope_hash(subject, scope) when is_list(scope) do
@@ -651,9 +675,13 @@ defmodule AshOnetime.Admission do
 
   defp typed_value(subject, name, :argument) do
     with {:ok, value} <- fetch_argument(subject, name),
+         # rule:pc_o2b_argument_run
+         # rule:pc_o2b_argument_twin
          %{type: type, constraints: constraints} <-
            Enum.find(subject.action.arguments, &(&1.name == name)) do
       {:ok, value, type, constraints}
+      # -- end-rule:pc_o2b_argument_run
+      # -- end-rule:pc_o2b_argument_twin
     else
       _other -> {:error, :missing}
     end
@@ -679,8 +707,13 @@ defmodule AshOnetime.Admission do
       |> put_result_tenant(subject)
       |> Map.put(:limits, protection.limits)
 
+    # rule:pc_o2b_response_run
+    # rule:pc_o2b_response_twin
     Response.contract(subject.resource, subject.action.name, response, trusted)
   end
+
+  # -- end-rule:pc_o2b_response_run
+  # -- end-rule:pc_o2b_response_twin
 
   defp put_result_tenant(trusted, subject) do
     case Map.get(subject, :to_tenant) do
@@ -739,7 +772,14 @@ defmodule AshOnetime.Admission do
     with :ok <- validate_admitted(result, state.request, state.target, transaction) do
       class = execution_class(state.strategy, mode)
       # rule:state-claim-sanitization
-      state = %{state | class: class, claim: sanitize_claim(result.claim)}
+
+      state = %{
+        state
+        | class: class,
+          claim: sanitize_claim(result.claim),
+          delivery_source: :executed
+      }
+
       emit_admission(state, started, :admitted)
       {:execute, state}
       # -- end-rule:admission-classify-admitted
@@ -786,9 +826,19 @@ defmodule AshOnetime.Admission do
          {:ok, replayed} <- replay(result, state, started) do
       emit_conflict(state, :complete)
       emit_admission(state, started, :admitted)
-      replay_state = %{state | class: :replay, claim: result.claim, replayed: replayed}
+
+      replay_state = %{
+        state
+        | class: :replay,
+          claim: result.claim,
+          replayed: replayed,
+          delivery_source: :replayed
+      }
+
+      # rule:delivery-replay-admission
       # rule:admission-classify-complete
       {:replay, replayed, replay_state}
+      # -- end-rule:delivery-replay-admission
     else
       # rule:admission-classify-complete-mismatch
       # complete fingerprint classification

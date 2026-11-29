@@ -16,12 +16,19 @@ defmodule AshOnetime.Change do
     # rule:authorization-order
     protection = Keyword.fetch!(opts, :protection)
 
+    case protection.executing_only do
+      [] -> install(changeset, protection, context)
+      names -> install_delivery(changeset, protection, names, context)
+    end
+  end
+
+  defp install(changeset, protection, context) do
     Ash.Changeset.around_action(
       changeset,
       fn pending, callback ->
         # Retain admission state here: a failed callback has no final changeset.
         # Around hooks run inside the transaction, before before-action hooks.
-        case reserve(pending, protection, context) do
+        case reserve(pending, protection, context, nil) do
           {:error, error} -> {:error, error}
           admitted -> complete(admitted, callback)
         end
@@ -29,6 +36,59 @@ defmodule AshOnetime.Change do
       prepend?: true
     )
   end
+
+  # Executing-only delivery (§2.7.3). Every build makes a fresh cell, written to the
+  # subject's private context and captured by this entry's closure. The entry check is
+  # the entry's first act: nothing reserves or produces before it claims.
+  defp install_delivery(changeset, protection, names, context) do
+    {changeset, cell} = AshOnetime.Delivery.put_cell(changeset)
+
+    Ash.Changeset.around_action(
+      changeset,
+      fn pending, callback ->
+        with {:ok, handle} <- AshOnetime.Delivery.claim(pending, cell, names),
+             %Ash.Changeset{} = admitted <- reserve(pending, protection, context, handle),
+             :ok <- produce(admitted, handle, protection, context) do
+          admitted
+          |> complete(callback)
+          |> complete_delivery(handle)
+        end
+      end,
+      prepend?: true
+    )
+  end
+
+  defp produce(changeset, handle, protection, context) do
+    # rule:delivery-replay-produce-crud
+    case AshOnetime.Admission.state(changeset) do
+      {:ok, %{class: :execute}} ->
+        # -- end-rule:delivery-replay-produce-crud
+        AshOnetime.Delivery.produce(
+          handle,
+          protection.produce,
+          changeset,
+          AshOnetime.Admission.trusted_context(context)
+        )
+
+      {:ok, _state} ->
+        :ok
+
+      :error ->
+        {:error, AshOnetime.Admission.unavailable_error()}
+    end
+  end
+
+  defp complete_delivery({:ok, _result, final_changeset, _instructions} = completed, handle) do
+    with {:ok, %{delivery_source: source} = state} when not is_nil(source) <-
+           AshOnetime.Admission.state(final_changeset),
+         :ok <- AshOnetime.Delivery.complete(handle, state) do
+      completed
+    else
+      _other -> Ash.DataLayer.rollback(final_changeset.resource, AshOnetime.Delivery.lost())
+    end
+  end
+
+  defp complete_delivery(error, _handle), do: error
 
   @impl true
   def batch_change(changesets, opts, context) do
@@ -41,11 +101,24 @@ defmodule AshOnetime.Change do
     # rule:atomic-error-form
     do: {:not_atomic, "keyed effects require transactional stream execution"}
 
-  defp reserve(changeset, protection, context) do
+  # rule:r_iso_context
+  defp reserve(changeset, protection, context, delivery) do
     trusted = AshOnetime.Admission.trusted_context(context)
+    # -- end-rule:r_iso_context
 
-    reservation = AshOnetime.Admission.dispatch_reservation(changeset, protection, trusted)
+    # rule:pc_o2b_protection_run
+    # rule:pc_o2b_protection_twin
+    # rule:pc_o2c_code
+    # rule:pc_o2c_environment
+    # rule:r10
+    reservation =
+      AshOnetime.Admission.dispatch_reservation(changeset, protection, trusted, delivery)
 
+    # -- end-rule:pc_o2b_protection_run
+    # -- end-rule:pc_o2b_protection_twin
+    # -- end-rule:pc_o2c_code
+    # -- end-rule:pc_o2c_environment
+    # -- end-rule:r10
     case reservation do
       {:execute, state} ->
         AshOnetime.Admission.put_state(changeset, state)
@@ -75,8 +148,10 @@ defmodule AshOnetime.Change do
     end
   end
 
+  # rule:r8
   defp complete(changeset, callback) do
     case callback.(changeset) do
+      # -- end-rule:r8
       {:ok, result, final_changeset, instructions} ->
         complete_state(final_changeset, result, instructions)
 

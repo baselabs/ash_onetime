@@ -1,8 +1,8 @@
 name: Work
 
 # Every work head runs the qualification job definitions and shared actions, plus both
-# committed-lock checks and the explicit quality/test jobs. Only ci.yml on kci/ can qualify
-# a commit or move main. Work refuses main and candidate refs and saves no cache.
+# committed-lock checks and the explicit quality/test jobs. Its verdict reports the work
+# head; only ci.yml on kci/ can move main. Work refuses main and candidate refs and saves no cache.
 on:
   push:
     branches-ignore: [main, 'kci/**']
@@ -36,8 +36,13 @@ jobs:
       ash_floor: ${{ steps.versions.outputs.ash_floor }}
       postgres_client: ${{ steps.versions.outputs.postgres_client }}
       postgres_lanes: ${{ steps.versions.outputs.postgres_lanes }}
+      postgres_all_lanes: ${{ steps.versions.outputs.postgres_all_lanes }}
       pgdg_key: ${{ steps.versions.outputs.pgdg_key }}
-      mutation_shards: ${{ steps.versions.outputs.mutation_shards }}
+      matrix_routes: ${{ steps.test-shards.outputs.matrix_routes }}
+      scheduling_shards: ${{ steps.test-shards.outputs.scheduling_shards }}
+      native_shards: ${{ steps.test-shards.outputs.native_shards }}
+      control_shards: ${{ steps.test-shards.outputs.control_shards }}
+      mutation_shards: ${{ steps.test-shards.outputs.mutation_shards }}
     steps:
       # The default branch is read from the repository, as in every workflow here.
       - name: Refuse the default branch, candidates and anything not a branch
@@ -61,6 +66,9 @@ jobs:
       - name: Read defaults and service pins at the branch head
         id: versions
         uses: ./.github/actions/toolchain
+      - name: Read shared test partitions
+        id: test-shards
+        run: python3 scripts/ci_test_shards.py --outputs
 
   lock:
     name: Lock check
@@ -174,7 +182,7 @@ jobs:
       - run: mix deps.get --check-locked
       - run: mix compile --warnings-as-errors
       - run: MIX_ENV='test' mix compile --warnings-as-errors
-      - run: mix test
+      - run: mix test --exclude exit_boundary
 
       - uses: ./.github/actions/postgres
         if: always()
@@ -182,13 +190,170 @@ jobs:
           mode: stop
           logical: true
 
-  mutations:
-    name: "Mutation battery ${{ matrix.shard }} of ${{ strategy.job-total }}"
+  comparator-matrix:
+    name: "Comparator matrix (PostgreSQL ${{ matrix.postgres.major }}, ${{ matrix.route }})"
     needs: toolchain
     runs-on: ubuntu-24.04
-    # Slowest cold shard: 20 min 34 s, Work 44830843006 (all 557 rows passed).
-    # About twice that duration; Work and qualification share the same composite.
-    timeout-minutes: 42
+    # Split revoke_def after its PostgreSQL 17 job reached 90 minutes on Work 46233678784.
+    timeout-minutes: 90 # split shards have no green run yet
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ${{ fromJSON(needs.toolchain.outputs.postgres_all_lanes) }}
+        route: ${{ fromJSON(needs.toolchain.outputs.matrix_routes) }}
+    env:
+      ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-comparator-matrix-${{ strategy.job-index }}"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/comparator
+        with:
+          elixir: ${{ needs.toolchain.outputs.elixir }}
+          otp: ${{ needs.toolchain.outputs.otp }}
+          postgres-client: ${{ matrix.postgres.client }}
+          postgres-image: ${{ matrix.postgres.image }}
+          postgres-major: ${{ matrix.postgres.major }}
+          libpq-version: ${{ needs.toolchain.outputs.postgres_client }}
+          pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
+          lane: matrix
+          selector: ${{ matrix.route }}
+
+  comparator-scheduling:
+    name: "Comparator scheduling (PostgreSQL ${{ matrix.postgres.major }}, ${{ matrix.shard.name }})"
+    needs: toolchain
+    runs-on: ubuntu-24.04
+    # Split scheduling shard 58 after it exceeded 45 minutes on Work 46222534282.
+    timeout-minutes: 90 # split shards have no green run yet
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ${{ fromJSON(needs.toolchain.outputs.postgres_all_lanes) }}
+        shard: ${{ fromJSON(needs.toolchain.outputs.scheduling_shards) }}
+    env:
+      ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-comparator-scheduling-${{ strategy.job-index }}"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/comparator
+        with:
+          elixir: ${{ needs.toolchain.outputs.elixir }}
+          otp: ${{ needs.toolchain.outputs.otp }}
+          postgres-client: ${{ matrix.postgres.client }}
+          postgres-image: ${{ matrix.postgres.image }}
+          postgres-major: ${{ matrix.postgres.major }}
+          libpq-version: ${{ needs.toolchain.outputs.postgres_client }}
+          pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
+          lane: scheduling
+          selector: ${{ matrix.shard.name }}
+
+  comparator-native:
+    name: "Native connection prerequisites ${{ matrix.shard }} (PostgreSQL ${{ matrix.postgres.major }})"
+    needs: toolchain
+    runs-on: ubuntu-24.04
+    # Slowest cold partition: 34m06s on Work 46184381556.
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ${{ fromJSON(needs.toolchain.outputs.postgres_all_lanes) }}
+        shard: ${{ fromJSON(needs.toolchain.outputs.native_shards) }}
+    env:
+      ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-comparator-native-${{ strategy.job-index }}"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/comparator
+        with:
+          elixir: ${{ needs.toolchain.outputs.elixir }}
+          otp: ${{ needs.toolchain.outputs.otp }}
+          postgres-client: ${{ matrix.postgres.client }}
+          postgres-image: ${{ matrix.postgres.image }}
+          postgres-major: ${{ matrix.postgres.major }}
+          libpq-version: ${{ needs.toolchain.outputs.postgres_client }}
+          pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
+          lane: native
+          selector: ${{ matrix.shard }}
+
+  comparator-controls:
+    name: "Comparator controls ${{ matrix.shard }} (PostgreSQL ${{ matrix.postgres.major }})"
+    needs: [toolchain, comparator-native]
+    runs-on: ubuntu-24.04
+    # Split observations after both majors exceeded 45 minutes on Work 46213097280.
+    # No green run of the new partitions yet.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ${{ fromJSON(needs.toolchain.outputs.postgres_all_lanes) }}
+        shard: ${{ fromJSON(needs.toolchain.outputs.control_shards) }}
+    env:
+      ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-comparator-controls-${{ strategy.job-index }}"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/comparator
+        with:
+          elixir: ${{ needs.toolchain.outputs.elixir }}
+          otp: ${{ needs.toolchain.outputs.otp }}
+          postgres-client: ${{ matrix.postgres.client }}
+          postgres-image: ${{ matrix.postgres.image }}
+          postgres-major: ${{ matrix.postgres.major }}
+          libpq-version: ${{ needs.toolchain.outputs.postgres_client }}
+          pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
+          lane: controls
+          selector: ${{ matrix.shard }}
+
+  format:
+    name: Format check
+    needs: toolchain
+    runs-on: ubuntu-24.04
+    # First green: 81 s cached, Work 44856687648, job 136700490695,
+    # 72851b17c3a0cfec7079383b97fd95f89b499f0b. Allow 44 s cold formatter overhead
+    # measured in Work 44852145428, job 136685902792, 587776c0ae416a598b7882826ef7e976ca6e775a.
+    # Twice the estimated cold duration is below the five-minute floor; remeasure on the first cold green.
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/beam
+        with:
+          elixir: ${{ needs.toolchain.outputs.elixir }}
+          otp: ${{ needs.toolchain.outputs.otp }}
+      - uses: ./.github/actions/mix-cache
+        with:
+          mode: restore
+          cell: release
+          elixir: ${{ needs.toolchain.outputs.elixir }}
+          otp: ${{ needs.toolchain.outputs.otp }}
+      - run: mix deps.get --check-locked
+      - name: Check formatting
+        id: format
+        run: mix format --check-formatted
+      - name: Capture the formatter's proposed diff
+        if: failure() && steps.format.outcome == 'failure'
+        run: |
+          mix format
+          git diff --binary > "$RUNNER_TEMP/format.patch"
+      - name: Upload the formatting diff
+        if: failure() && steps.format.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: format-diff
+          path: ${{ runner.temp }}/format.patch
+          if-no-files-found: error
+          retention-days: 7
+
+  mutations:
+    name: "Mutation battery ${{ matrix.shard }}"
+    needs: toolchain
+    runs-on: ubuntu-24.04
+    # Shard 8/24 took 51m31s in Work 46175547563 before it was split.
+    timeout-minutes: 90 # split shards have no green run yet
     strategy:
       fail-fast: false
       matrix:
@@ -208,7 +373,7 @@ jobs:
           otp: ${{ needs.toolchain.outputs.otp }}
           postgres-client: ${{ needs.toolchain.outputs.postgres_client }}
           pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
-          shard: ${{ matrix.shard }}/${{ strategy.job-total }}
+          shard: ${{ matrix.shard }}
 
   postgres-compatibility:
     name: "PostgreSQL ${{ matrix.postgres.major }} compatibility"
@@ -235,6 +400,7 @@ jobs:
         with:
           image: ${{ matrix.postgres.image }}
           logical: true
+      - uses: ./.github/actions/postgres-tls
       - uses: ./.github/actions/postgres-client
         with:
           version: ${{ matrix.postgres.client }}
@@ -253,13 +419,17 @@ jobs:
       - run: mix deps.get --check-locked
       - run: mix compile --warnings-as-errors
       - run: MIX_ENV='test' mix compile --warnings-as-errors
-      - run: mix test
+      - run: mix test --exclude exit_boundary
 
       - uses: ./.github/actions/postgres
         if: always()
         with:
           mode: stop
           logical: true
+      - uses: ./.github/actions/postgres-tls
+        if: always()
+        with:
+          mode: stop
 
   compat:
     name: "Ash ${{ matrix.ash }}"
@@ -321,7 +491,6 @@ jobs:
   # The mutation battery, split into shards so no job runs past 45 minutes. Each shard runs
   # every Nth registered mutation (scripts/check_mutations.exs --shard); together they run
   # all of them once. Add a shard to the list when the slowest one nears 45 minutes.
-
   compatibility:
     name: Compatibility (${{ matrix.elixir && format('Elixir {0}, OTP {1}', matrix.elixir, matrix.otp) || 'no second toolchain declared' }})
     needs: toolchain
@@ -370,5 +539,25 @@ jobs:
           elixir: ${{ needs.toolchain.outputs.elixir }}
           otp: ${{ needs.toolchain.outputs.otp }}
 
-  # The one verdict a landing reads: every job above succeeded. A skipped, cancelled or
-  # failed job refuses; no job is allowed to be absent.
+  # Require every work-head job, including every declared PostgreSQL major and shard.
+  # Not named `qualified`: that check is ci.yml's candidate verdict on kci/ refs.
+  work-verdict:
+    name: Work verdict
+    if: always()
+    needs: [toolchain, lock, quality, tests, postgres-compatibility, compat, release-checks, mutations, compatibility, security, comparator-native, comparator-matrix, comparator-scheduling, comparator-controls, format]
+    runs-on: ubuntu-24.04
+    # Slowest green: 6 s, run 44145457629. Five minutes is the floor for any job.
+    timeout-minutes: 5
+    steps:
+      - name: Require every work-head job to succeed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          results = json.loads(os.environ['NEEDS'])
+          failed = [f"{name} ({job['result']})" for name, job in results.items() if job['result'] != 'success']
+          if failed:
+              print('Work head refused: ' + ', '.join(failed))
+          sys.exit(bool(failed))
+          PY

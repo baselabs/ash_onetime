@@ -5,6 +5,7 @@ defmodule AshOnetime.Store.MaintenanceTest do
   alias AshOnetime.Store.Result
   alias AshOnetime.Test.ClusterIsolation
   alias AshOnetime.Test.DSTWindow
+  alias AshOnetime.Test.ExitBoundary.Diagnostics
   alias AshOnetime.Test.ExternalPeer
   alias AshOnetime.Test.Repo
   alias AshOnetime.Test.ShippedMigrations
@@ -1316,6 +1317,8 @@ defmodule AshOnetime.Store.MaintenanceTest do
             "--live"
           ])
         end
+
+        :ok
       end)
     after
       Repo.put_dynamic_repo(previous)
@@ -3055,7 +3058,7 @@ defmodule AshOnetime.Store.MaintenanceTest do
       )
 
     IO.puts(
-      "CALLER_TIMEOUT elapsed_ms=#{elapsed} bound_ms=200 marker_present=#{marker_present} result=#{inspect(result)}"
+      "CALLER_TIMEOUT elapsed_ms=#{elapsed} bound_ms=200 marker_present=#{marker_present} result=#{Diagnostics.render(result)}"
     )
 
     assert %Result{
@@ -3464,7 +3467,7 @@ defmodule AshOnetime.Store.MaintenanceTest do
 
       for task <- tasks do
         result = Task.await(task, 30_000)
-        IO.puts("COMPOUND_CLEANUP #{inspect(result)}")
+        IO.puts("COMPOUND_CLEANUP #{Diagnostics.render(result)}")
         assert match?({:ok, %{}}, result) or match?(%Result{reason: :lock_unavailable}, result)
       end
     end)
@@ -3999,6 +4002,11 @@ defmodule AshOnetime.Store.MaintenanceTest do
                  prefix: schema,
                  log: false
                )
+    rescue
+      error in Postgrex.Error ->
+        {:current_stacktrace, caller} = Process.info(self(), :current_stacktrace)
+        owned = Enum.filter(caller, &match?({__MODULE__, :migrate_source!, 3, _}, &1))
+        reraise error, owned ++ __STACKTRACE__
     after
       Repo.put_dynamic_repo(previous)
       :code.purge(module)
@@ -4182,7 +4190,16 @@ defmodule AshOnetime.Store.MaintenanceTest do
     previous = Repo.put_dynamic_repo(c.owner_repo)
 
     try do
-      :ok = Ecto.Migrator.up(Repo, 20_261_114_000_002, module, prefix: c.schema, log: false)
+      try do
+        assert :ok =
+                 Ecto.Migrator.up(Repo, 20_261_114_000_002, module, prefix: c.schema, log: false)
+      rescue
+        error in Postgrex.Error ->
+          {:current_stacktrace, caller} = Process.info(self(), :current_stacktrace)
+          owned = Enum.filter(caller, &match?({__MODULE__, :with_upgrade, 2, _}, &1))
+          reraise error, owned ++ __STACKTRACE__
+      end
+
       callback.()
     after
       Repo.put_dynamic_repo(previous)
