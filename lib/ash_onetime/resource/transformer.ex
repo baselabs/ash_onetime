@@ -824,6 +824,7 @@ defmodule AshOnetime.Resource.Transformer do
   # rule:executing-only-record-array-return
   defp returned_value_type({:array, type}, constraints, dsl_state),
     do: returned_value_type(type, Keyword.get(constraints, :items, []), dsl_state)
+
   # -- end-rule:executing-only-record-array-return
 
   defp returned_value_type(Ash.Type.Struct, constraints, dsl_state),
