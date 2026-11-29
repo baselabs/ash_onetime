@@ -39,8 +39,11 @@ match the engine, while client patch releases may advance independently.
 Work and qualification run the same suite and comparator partitions for every declared
 PostgreSQL major. Suite jobs exclude `exit_boundary`; dedicated native, controls, matrix
 and scheduling jobs cover that tag. The shared `.github/test-shards.json` declares every
-matrix route and scheduling group, and each partition runs on each major. Both workflows
-require every job and expanded matrix cell in their `qualified` verdict.
+matrix route and scheduling group. The shared `.github/comparator-batches.json` assigns each
+partition to one batch using measured durations across the PostgreSQL majors. Each batch
+runs on every declared major and starts a separate ExUnit run for each partition. The
+comparator batches and mutation shards share a runner pool.
+Both workflows require every job and expanded matrix cell in their verdict.
 
 Native prerequisites use that same declaration to run the transport, driver, pool and TLS
 programs separately on every major. Each native test has one `connection_streams` partition

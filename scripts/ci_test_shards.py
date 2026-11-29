@@ -1,7 +1,7 @@
-"""Read the shared hosted-test partition and run one declared comparator lane."""
+"""Read the hosted test partitions and run the selected comparator proofs."""
 
 from fractions import Fraction
-from itertools import combinations
+from itertools import combinations, zip_longest
 import json
 from math import gcd
 import os
@@ -56,8 +56,23 @@ def configuration():
     paths = [index for shard in scheduling for index in shard["path_indices"]]
     if sorted(paths) != list(range(175)):
         raise ValueError("scheduling shards must cover each of the 175 paths once")
+    data["comparator_batches"] = read_comparator_batches(routes, scheduling)
     validate_mutation_shards(data["mutation_shards"])
     return data
+
+
+def read_comparator_batches(routes, scheduling):
+    batches = json.loads(Path(".github/comparator-batches.json").read_text())
+    if not isinstance(batches, list) or not all(
+        isinstance(batch, list) and batch and all(isinstance(selector, str) for selector in batch)
+        for batch in batches
+    ):
+        raise ValueError("comparator batches must be nonempty lists of partition selectors")
+    expected = [f"matrix:{route['name']}" for route in routes]
+    expected += [f"scheduling:{shard['name']}" for shard in scheduling]
+    if sorted(selector for batch in batches for selector in batch) != sorted(expected):
+        raise ValueError("comparator batches must cover each matrix and scheduling partition once")
+    return {str(index): batch for index, batch in enumerate(batches, 1)}
 
 
 def validate_mutation_shards(shards):
@@ -81,23 +96,45 @@ def validate_mutation_shards(shards):
         raise ValueError("mutation shards must cover each mutation position exactly once")
 
 
-def main(arguments):
-    data = configuration()
-    if arguments == ["--check"]:
-        print("Shared test shards declare native programs and cover all routes, "
-              "scheduling paths and mutation shards once")
-        return 0
-    if arguments == ["--outputs"]:
-        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-            for key, value in data.items():
-                if key == "matrix_routes":
-                    value = [shard["name"] for shard in value]
-                elif key == "scheduling_shards":
-                    value = [{"name": shard["name"]} for shard in value]
-                output.write(f"{key}={json.dumps(value, separators=(',', ':'))}\n")
-        return 0
+def output_matrices(data, qualification):
+    outputs = {key: data[key] for key in ("native_shards", "control_shards")}
+    if qualification:
+        postgres_lanes = json.loads(os.environ["POSTGRES_LANES"])
+        if not postgres_lanes:
+            raise ValueError("qualification requires at least one PostgreSQL lane")
+        comparator = [
+            {
+                "name": f"Comparator batch {batch} (PostgreSQL {postgres['major']})",
+                "kind": "comparator",
+                "selector": batch,
+                "postgres": postgres,
+            }
+            for batch in data["comparator_batches"]
+            for postgres in postgres_lanes
+        ]
+        mutations = [
+            {"name": f"Mutation battery {shard}", "kind": "mutation", "selector": shard}
+            for shard in data["mutation_shards"]
+        ]
+        # Start both proof families while there are slots for the longest comparator batches.
+        proofs = [
+            cell for pair in zip_longest(comparator, mutations) for cell in pair if cell is not None
+        ]
+        if len(proofs) > 256:
+            raise ValueError("qualification proof matrix exceeds GitHub's 256-job limit")
+        outputs["qualification_shards"] = proofs
+    else:
+        outputs["matrix_routes"] = [shard["name"] for shard in data["matrix_routes"]]
+        outputs["scheduling_shards"] = [
+            {"name": shard["name"]} for shard in data["scheduling_shards"]
+        ]
+        outputs["mutation_shards"] = data["mutation_shards"]
+    with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        for key, value in outputs.items():
+            output.write(f"{key}={json.dumps(value, separators=(',', ':'))}\n")
 
-    lane, selector = arguments
+
+def comparator_command(data, lane, selector):
     directory = "test/ash_onetime/delivery/"
     command = ["mix", "test"]
     if lane == "matrix" and selector in [shard["name"] for shard in data["matrix_routes"]]:
@@ -119,7 +156,31 @@ def main(arguments):
             command += ["--only", f"comparator_control_shard:{selector}"]
     else:
         raise ValueError("unknown comparator lane or selector")
-    return subprocess.run(command, check=False).returncode
+    return command
+
+
+def main(arguments):
+    data = configuration()
+    if arguments == ["--check"]:
+        print("Shared test shards cover every route, scheduling path and mutation position "
+              "once, and comparator batches cover every matrix and scheduling partition once")
+        return 0
+    if arguments in (["--outputs"], ["--qualification-outputs"]):
+        output_matrices(data, qualification=arguments == ["--qualification-outputs"])
+        return 0
+
+    lane, selector = arguments
+    if lane == "batch":
+        failed = False
+        for partition in data["comparator_batches"][selector]:
+            kind, name = partition.split(":", 1)
+            print(f"Comparator batch {selector}: {kind} {name}", flush=True)
+            command = comparator_command(data, kind, name)
+            if subprocess.run(command, check=False).returncode != 0:
+                failed = True
+        return int(failed)
+
+    return subprocess.run(comparator_command(data, lane, selector), check=False).returncode
 
 
 if __name__ == "__main__":
