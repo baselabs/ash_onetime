@@ -1,9 +1,12 @@
 defmodule AshOnetime.Delivery.ComparatorMatrixTest do
   use AshOnetime.Test.ExitBoundary.ComparatorCase, async: false
+  alias AshOnetime.Cache
+  alias AshOnetime.Test.ExitBoundary
   alias AshOnetime.Test.Repo
 
   alias AshOnetime.Test.ExitBoundary.{
     Analysis,
+    Codec,
     Comparator,
     Diagnostics,
     Origins,
@@ -92,6 +95,37 @@ defmodule AshOnetime.Delivery.ComparatorMatrixTest do
   @partition_file Path.expand("../../../.github/test-shards.json", __DIR__)
   @external_resource @partition_file
   @partitions @partition_file |> File.read!() |> Jason.decode!() |> Map.fetch!("matrix_routes")
+
+  @tag :full_matrix
+  @tag matrix_route: "retire_def"
+  test "C-pos: codec-decode priors compare the completed cache write", context do
+    pair = observe(context, row!(:retire, :failure, :codec_decode), Values.set()[:vf])
+
+    for side <- [pair.run, pair.twin] do
+      prior = side.prior.run
+      caller = prior.snapshot.root
+
+      cache_writes =
+        for %{event: {^caller, :call, {Cache, :invoke, [config, :put, _]}}} <- prior.events,
+            do: config
+
+      assert [%Cache.Config{module: Cache.Ets, timeout: timeout}] = cache_writes
+      assert timeout > ExitBoundary.deadline()
+
+      assert Enum.any?(prior.events, fn event ->
+               match?(%{event: {^caller, :return_from, {Cache, :invoke, 3}, {:ok, :ok}}}, event)
+             end)
+
+      assert Enum.any?(side.run.events, fn event ->
+               match?(
+                 %{event: {_, :return_from, {Codec, :decode, 4}, {:error, %AshOnetime.Error{}}}},
+                 event
+               )
+             end)
+    end
+
+    assert Diagnostics.safe(Comparator.compare(pair).errors) == []
+  end
 
   for partition <- @partitions do
     action = String.to_atom(partition["action"])

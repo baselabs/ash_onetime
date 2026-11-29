@@ -21,6 +21,8 @@ defmodule AshOnetime.Test.ExitBoundary do
 
   @deadline 10_000
 
+  def deadline, do: @deadline
+
   defmodule Run do
     @moduledoc false
     # `result` is what the boundary function returned to the root; `residue` the count of
