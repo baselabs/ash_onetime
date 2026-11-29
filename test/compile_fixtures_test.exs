@@ -379,11 +379,21 @@ defmodule AshOnetime.CompileFixturesTest do
     executing_only_returned_calculation:
       {:issue, :executing_only,
        "executing_only name :label names a field of the returned resource"},
+    executing_only_record_array_attribute:
+      {:issue, :executing_only,
+       "executing_only name :token names a field of the returned resource"},
+    executing_only_uncompiled_return:
+      {:issue, :executing_only,
+       "executing_only cannot verify return fields because " <>
+         "AshOnetime.CompileFixture.UncompiledReturn is not a compiled module"},
     executing_only_embedded_attribute:
       {:stamp, :executing_only,
        "executing_only name :token names a field of the returned resource"},
     executing_only_embedded_struct_attribute:
       {:stamp_struct, :executing_only,
+       "executing_only name :token names a field of the returned resource"},
+    executing_only_embedded_array_attribute:
+      {:issue, :executing_only,
        "executing_only name :token names a field of the returned resource"},
     executing_only_atomic_update:
       {:adjust, :action, "an action with executing_only values must set require_atomic? false"},

@@ -745,6 +745,19 @@ defmodule AshOnetime.CompileFixture do
     end
   end
 
+  defp actions_ast({:executing_only_return, {type, constraints}}) do
+    quote do
+      actions do
+        action :issue, unquote(type) do
+          constraints unquote(constraints)
+          argument :proof, :string
+          transaction? true
+          run AshOnetime.CompileFixture.Run
+        end
+      end
+    end
+  end
+
   defp multitenancy_ast(nil), do: nil
 
   defp multitenancy_ast(:attribute_account_id) do
