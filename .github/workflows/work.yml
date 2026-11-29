@@ -22,6 +22,12 @@ env:
   DATABASE_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
   ASH_ONETIME_SUPERUSER_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
 
+# Hosted parallelism: one run holds at most 30 hosted runners at once, half of the
+# organization's 60, so no run can starve other repositories. Each matrix declares
+# max-parallel and the caps sum to 30 with every single job counted:
+#   work.yml: 6 single jobs + 4 small-matrix cells + 2 native/controls (controls waits
+#   for native, so they never overlap) + 11 scheduling + 4 matrix + 3 mutations = 30.
+# Change a cap only together with this sum.
 jobs:
   toolchain:
     name: Refuse main and candidates; read toolchains
@@ -198,6 +204,7 @@ jobs:
     timeout-minutes: 90 # split shards have no green run yet
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
         postgres: ${{ fromJSON(needs.toolchain.outputs.postgres_all_lanes) }}
         route: ${{ fromJSON(needs.toolchain.outputs.matrix_routes) }}
@@ -227,6 +234,7 @@ jobs:
     timeout-minutes: 90 # split shards have no green run yet
     strategy:
       fail-fast: false
+      max-parallel: 11
       matrix:
         postgres: ${{ fromJSON(needs.toolchain.outputs.postgres_all_lanes) }}
         shard: ${{ fromJSON(needs.toolchain.outputs.scheduling_shards) }}
@@ -256,6 +264,7 @@ jobs:
     timeout-minutes: 70
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         postgres: ${{ fromJSON(needs.toolchain.outputs.postgres_all_lanes) }}
         shard: ${{ fromJSON(needs.toolchain.outputs.native_shards) }}
@@ -286,6 +295,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         postgres: ${{ fromJSON(needs.toolchain.outputs.postgres_all_lanes) }}
         shard: ${{ fromJSON(needs.toolchain.outputs.control_shards) }}
@@ -356,6 +366,7 @@ jobs:
     timeout-minutes: 90 # split shards have no green run yet
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         shard: ${{ fromJSON(needs.toolchain.outputs.mutation_shards) }}
 
@@ -384,6 +395,7 @@ jobs:
     timeout-minutes: 70
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         postgres: ${{ fromJSON(needs.toolchain.outputs.postgres_lanes) }}
 
@@ -439,6 +451,7 @@ jobs:
     timeout-minutes: 65
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         # Floor: declared security floor (EEF-CVE-2026-96581; ADR 0004), locked in
         # locks/ash-floor/mix.lock.
@@ -499,6 +512,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         # With no second toolchain in .tool-versions the job still runs, as one cell that
         # checks nothing and succeeds, so every result its verdict reads is a success.
