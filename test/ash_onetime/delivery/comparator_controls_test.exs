@@ -9441,8 +9441,13 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
 
     failures =
       Enum.map(Enum.take(proof.errors, 4), fn error ->
+        fields =
+          if error.rule == :native_receive,
+            do: [:index, :rule, :path, :actual, :context],
+            else: [:index, :rule, :path]
+
         error
-        |> Map.take([:index, :rule, :path])
+        |> Map.take(fields)
         |> Map.put(:mfa, get_in(error, [:at, :mfa]))
       end)
 

@@ -1,6 +1,17 @@
 defmodule AshOnetime.Test.ExitBoundary.NativeTransport do
   @moduledoc false
   @control_magic 0x03F1A300
+  @read_frames [
+    {:inet_db, :lookup_socket, 1},
+    {:erlang, :port_get_data, 1},
+    {:prim_inet, :recv, 3},
+    {:prim_inet, :recv0, 3},
+    {:prim_inet, :async_recv, 3},
+    {:prim_inet, :enc_time, 1},
+    {:prim_inet, :ctl_cmd, 3},
+    {:erlang, :port_control, 3},
+    {:erts_internal, :port_control, 3}
+  ]
 
   def physical_port(_native, {:gen_tcp, port}) when is_port(port), do: port
 
@@ -1050,12 +1061,49 @@ defmodule AshOnetime.Test.ExitBoundary.NativeTransport do
       {:error, reason} ->
         if retired_tls_read?(state, source, port, length, timeout),
           do: state,
-          else: failure(state, source, reason)
+          else: failure(state, source, reason, read_failure_context(state, source))
 
       :error ->
         failure(state, source, :missing_native_return)
     end
   end
+
+  defp read_failure_context(state, source) do
+    outer = Map.fetch!(state.pairs, source.index)
+    pid = source.pid
+
+    calls =
+      in_interval(state.event_index, outer, fn
+        %{event: {^pid, :call, _}, mfa: mfa} -> mfa in @read_frames
+        _ -> false
+      end)
+      |> Enum.take(length(@read_frames))
+      |> Enum.map(fn call ->
+        result =
+          case Map.fetch(state.pairs, call.index) do
+            {:ok, pair} -> read_result_kind(pair)
+            :error -> :missing_native_return
+          end
+
+        %{index: call.index, mfa: call.mfa, result: result}
+      end)
+
+    %{
+      outer: read_result_kind(outer),
+      tls_close?: {:tls_gen_connection, :close, 4} in source.stack,
+      calls: calls
+    }
+  end
+
+  defp read_result_kind(%{returned: %{event: {_, :exception_from, _, {kind, reason}}}})
+       when kind in [:error, :exit, :throw] and is_atom(reason),
+       do: {:exception, kind, reason}
+
+  defp read_result_kind(%{returned: %{event: {_, :return_from, _, result}}})
+       when result in [:inet_tcp, :inet6_tcp, :local_tcp, :badarg],
+       do: result
+
+  defp read_result_kind(pair), do: native_result_kind(return_value(pair))
 
   defp retired_tls_read?(state, source, port, 0, timeout) do
     with {:ok, parent, ^timeout} <- tls_close_parent(state, source, port),
@@ -1252,6 +1300,9 @@ defmodule AshOnetime.Test.ExitBoundary.NativeTransport do
   defp signal_metadata(index, kind, {port, {:control, bytes}}, port, _id, _result)
        when is_binary(bytes),
        do: %{index: index, kind: kind, message: :control, bytes: byte_size(bytes)}
+
+  defp signal_metadata(index, kind, {:EXIT, port, _}, port, _id, _result),
+    do: %{index: index, kind: kind, message: :port_exit}
 
   defp signal_metadata(index, kind, message, _port, _id, _result)
        when is_tuple(message) and tuple_size(message) > 0,

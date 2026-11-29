@@ -355,7 +355,7 @@
       ]
     },
     {
-      "name": "revoke_def",
+      "name": "revoke_def_first",
       "action": "revoke",
       "values": [
         "vd",
@@ -368,13 +368,35 @@
         2,
         3,
         4,
-        5,
+        5
+      ]
+    },
+    {
+      "name": "revoke_def_middle",
+      "action": "revoke",
+      "values": [
+        "vd",
+        "ve",
+        "vf"
+      ],
+      "path_indices": [
         6,
         7,
         8,
         9,
         10,
-        11,
+        11
+      ]
+    },
+    {
+      "name": "revoke_def_last",
+      "action": "revoke",
+      "values": [
+        "vd",
+        "ve",
+        "vf"
+      ],
+      "path_indices": [
         12,
         13,
         14,

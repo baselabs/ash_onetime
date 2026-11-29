@@ -179,7 +179,7 @@ jobs:
     name: "Comparator matrix (PostgreSQL ${{ matrix.postgres.major }}, ${{ matrix.route }})"
     needs: toolchain
     runs-on: ubuntu-24.04
-    # Split the matrix partition that reached the ExUnit deadline in Work 46165450887.
+    # Split revoke_def after its PostgreSQL 17 job reached 90 minutes on Work 46233678784.
     timeout-minutes: 90 # split shards have no green run yet
     strategy:
       fail-fast: false
