@@ -734,6 +734,11 @@ defmodule AshOnetime.Test.ExitBoundary.Registry do
 
   # Chosen before observation from the prescribed trace, never from an observed
   # delivery result or OPEN. Recursive prior invocations use the same predicate.
+  # These witnesses raise at their declared source site before an OPEN read.
+  def allocation_checkpoint?(%{branch: :execute, frame_stage: stage})
+      when stage in [:reserve, :producer, :complete],
+      do: false
+
   def allocation_checkpoint?(row), do: :open in trace(row)
 
   def declarations(resource) do

@@ -7647,6 +7647,11 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
     end
 
     assert Enum.count(Scenarios.rows(), &Registry.allocation_checkpoint?/1) == 15
+
+    for %{branch: :execute} = row <- Scenarios.rows(),
+        stage <- [:reserve, :producer, :complete] do
+      refute Registry.allocation_checkpoint?(Map.put(row, :frame_stage, stage))
+    end
   end
 
   @tag :allocation_checkpoint
@@ -7658,12 +7663,37 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
     history = ConnectionHistory.build(pair.twin)
     assert history.errors == []
     side = Map.put(pair.twin, :connection_history, history)
-    proof = Allocation.check(side, Origins.build(side))
+    indexed = Origins.build(side)
+    proof = Allocation.check(side, indexed)
     errors = Diagnostics.safe(proof.errors)
     assert errors == []
-    assert MapSet.size(proof.claimed) == 66
+
+    caller = pair.twin.run.snapshot.root
+    checkpoint = {Scenarios, :allocation_checkpoint, 0}
+
+    expected =
+      for %{pid: ^caller} = source <- indexed.events,
+          source.mfa == checkpoint or checkpoint in source.stack,
+          into: MapSet.new(),
+          do: Capture.address(source)
+
+    assert MapSet.size(expected) > 0
+
+    differences =
+      expected
+      |> MapSet.symmetric_difference(proof.claimed)
+      |> Enum.sort()
+      |> Enum.take(4)
+      |> Enum.map(fn address ->
+        case Enum.find(indexed.events, &(Capture.address(&1) == address)) do
+          nil -> %{index: address, mfa: :missing_source}
+          source -> Map.take(source, [:index, :mfa, :role])
+        end
+      end)
+
+    assert differences == []
     assert proof.lease.protocol.postgres == :idle
-    assert proof.lease.caller == pair.twin.run.snapshot.root
+    assert proof.lease.caller == caller
 
     path = "test/support/exit_boundary/scenarios.ex"
     original = File.read!(path)
@@ -8303,14 +8333,18 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
 
     for name <- [:run, :twin] do
       captured = pair[name].run
-      assert exit_observation(captured.pattern_probe) == exit_observation(captured.events)
-      assert length(captured.pattern_probe) > length(captured.events)
+      root = captured.snapshot.root
+      collector = captured.fixture.collector
+      full = invocation_events(captured.pattern_probe, root, collector)
+      reduced = invocation_events(captured.events, root, collector)
+      assert exit_differences(exit_observation(full), exit_observation(reduced)) == []
+      assert length(full) > length(reduced)
 
       IO.puts(
         "U10_SAME_INVOCATION_EXIT_EQUALITY" <>
           ": " <>
           Diagnostics.render(
-            %{side: name, full: length(captured.pattern_probe), reduced: length(captured.events)},
+            %{side: name, full: length(full), reduced: length(reduced)},
             pretty: true
           )
       )
@@ -8846,11 +8880,49 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
     assert length(Enum.uniq(values)) == length(values), "U8: monitor occurrences alias"
   end
 
+  # Both collectors cover the same execution through the root's terminal exit.
+  # The observer's service lookups while the patterns are being armed are outside it.
+  defp invocation_events(events, root, collector) do
+    {_arming, [started | rest]} =
+      Enum.split_while(events, fn source ->
+        not match?({^root, :receive, {:go, ^collector}}, source.event)
+      end)
+
+    {invocation, [stopped | _later]} =
+      Enum.split_while(rest, fn source -> not match?({^root, :exit, _}, source.event) end)
+
+    [started | invocation] ++ [stopped]
+  end
+
   defp exit_observation(events) do
     events
     |> Enum.filter(&String.match?(Atom.to_string(&1.class), ~r/^e[0-9]+$/))
     |> Enum.group_by(& &1.pid, &{&1.class, &1.event})
   end
+
+  defp exit_differences(full, reduced) do
+    (Map.keys(full) ++ Map.keys(reduced))
+    |> Enum.uniq()
+    |> Stream.filter(&(Map.get(full, &1) !== Map.get(reduced, &1)))
+    |> Enum.take(4)
+    |> Enum.map(fn pid ->
+      left = Map.get(full, pid, [])
+      right = Map.get(reduced, pid, [])
+
+      index =
+        Enum.find_index(Enum.zip(left, right), fn {a, b} -> a !== b end) ||
+          min(length(left), length(right))
+
+      %{
+        index: index,
+        full: exit_coordinate(Enum.at(left, index)),
+        reduced: exit_coordinate(Enum.at(right, index))
+      }
+    end)
+  end
+
+  defp exit_coordinate({class, event}), do: {class, elem(event, 1), event_mfa(event)}
+  defp exit_coordinate(nil), do: :missing
 
   defp event_mfa({_, :call, {m, f, args}}), do: {m, f, length(args)}
   defp event_mfa({_, tag, mfa, _}) when tag in [:return_from, :exception_from], do: mfa
