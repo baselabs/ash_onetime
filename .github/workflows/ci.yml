@@ -208,7 +208,7 @@ jobs:
     name: "Comparator scheduling (PostgreSQL ${{ matrix.postgres.major }}, ${{ matrix.shard.name }})"
     needs: toolchain
     runs-on: ubuntu-24.04
-    # Split scheduling partitions above 45 minutes in Work 46165450887.
+    # Split scheduling shard 58 after it exceeded 45 minutes on Work 46222534282.
     timeout-minutes: 90 # split shards have no green run yet
     strategy:
       fail-fast: false
