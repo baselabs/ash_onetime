@@ -183,7 +183,7 @@ defmodule AshOnetime.Recovery.Binding do
 
   defp atom_free?(value)
        when is_nil(value) or is_boolean(value) or is_integer(value) or is_binary(value),
-    do: true
+       do: true
 
   defp atom_free?(value) when is_list(value), do: Enum.all?(value, &atom_free?/1)
 

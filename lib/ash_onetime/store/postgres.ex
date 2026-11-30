@@ -1019,7 +1019,8 @@ defmodule AshOnetime.Store.Postgres do
 
   defp claim_attempt(
          target,
-         %Request{strategy: :idempotency, recovery_binding: :invalid, effect_local: false} = request,
+         %Request{strategy: :idempotency, recovery_binding: :invalid, effect_local: false} =
+           request,
          _attempt
        ) do
     case select_claim(target, request.strategy, logical_key(target, request)) do
@@ -1319,8 +1320,7 @@ defmodule AshOnetime.Store.Postgres do
       if strategy == :idempotency do
         # rule:partition-pruning-predicate
         {"LEFT JOIN #{relation(target, "ash_onetime_response_payloads")} payload ON payload.logical_partition=claims.logical_partition AND payload.partition_date=claims.response_partition AND payload.claim_id=claims.id " <>
-           outcome_join(target),
-         ", payload.encoded_response, outcome.outcome"}
+           outcome_join(target), ", payload.encoded_response, outcome.outcome"}
       else
         {"", ""}
       end

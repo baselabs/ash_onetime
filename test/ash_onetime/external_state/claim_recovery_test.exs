@@ -303,8 +303,8 @@ defmodule AshOnetime.ExternalState.ClaimRecoveryDeclarationTest do
          ~r/recovery action.*does not exist/},
         {:recovery_action_generic, :recovery_action_generic, "action :reconcile\n",
          "action :lookup\n", ~r/recovery action.*generic/},
-        {:recovery_action_generic, :pending_not_generic, "pending :open_claims", "pending :lookup",
-         ~r/recovery action.*generic/},
+        {:recovery_action_generic, :pending_not_generic, "pending :open_claims",
+         "pending :lookup", ~r/recovery action.*generic/},
         {:recovery_action_transaction, :recovery_action_transaction,
          "transaction? true\n  argument :claim_id", "transaction? false\n  argument :claim_id",
          ~r/recovery action.*transaction/},
@@ -321,8 +321,8 @@ defmodule AshOnetime.ExternalState.ClaimRecoveryDeclarationTest do
          ~r/pending action requires limit.*after/},
         {:recovery_action_result, :recovery_action_result,
          "instance_of: AshOnetime.Recovery.Result", "instance_of: Date", ~r/Recovery.Result/},
-        {:recovery_action_result, :pending_wrong_return,
-         "instance_of: AshOnetime.Recovery.Page", "instance_of: Date", ~r/Recovery.Page/},
+        {:recovery_action_result, :pending_wrong_return, "instance_of: AshOnetime.Recovery.Page",
+         "instance_of: Date", ~r/Recovery.Page/},
         {:recovery_action_run, :recovery_action_run,
          "run {AshOnetime.Recovery.Run, protection: :perform}",
          "run AshOnetime.Test.ClaimRecovery.Local", ~r/must use AshOnetime.Recovery.Run/},
@@ -546,7 +546,8 @@ for partitions <- [nil, 2] do
       assert ExternalPeer.calls(c.schema) == [["recover", id]]
     end
 
-    test "NULL ownership is invisible by id but the original key can recover without backfill", c do
+    test "NULL ownership is invisible by id but the original key can recover without backfill",
+         c do
       id = abandon(c, "legacy", :after_execute)
 
       {:ok, _} =
@@ -570,7 +571,10 @@ for partitions <- [nil, 2] do
       Process.put({ClaimRecovery, :observe}, self())
       Process.put({ClaimRecovery, :capture}, :legacy_caller_has_no_context)
       assert {:ok, 42} = original(c, "legacy")
-      assert_receive {:recovery_input, %{claim_id: ^id, binding: nil, subject: %Ash.ActionInput{}}}
+
+      assert_receive {:recovery_input,
+                      %{claim_id: ^id, binding: nil, subject: %Ash.ActionInput{}}}
+
       assert [[nil, nil, nil, nil, nil]] = binding_columns(c, id)
       assert ExternalPeer.calls(c.schema) == [["execute", id], ["recover", id]]
     end
@@ -1045,6 +1049,7 @@ for partitions <- [nil, 2] do
 
     defp options(c, opts) do
       {repo, opts} = Keyword.pop(opts, :repo, c.runtime_repo)
+
       [actor: actor(), tenant: "tenant-a", context: %{data_layer: %{repo: repo}}]
       |> Keyword.merge(opts)
     end

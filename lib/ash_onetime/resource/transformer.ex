@@ -1023,7 +1023,12 @@ defmodule AshOnetime.Resource.Transformer do
     with :ok <- verify_recovery_boundary(declaration, declared),
          # rule:recovery-context-callbacks
          :ok <-
-           ensure_callbacks(declaration.context, version: 0, capture: 2, authorize: 2, finalize: 3),
+           ensure_callbacks(declaration.context,
+             version: 0,
+             capture: 2,
+             authorize: 2,
+             finalize: 3
+           ),
          :ok <- verify_recovery_action(actions, declaration.action, protection, :recover),
          :ok <- verify_pending_action(actions, declaration.pending, protection) do
       :ok
@@ -1084,7 +1089,8 @@ defmodule AshOnetime.Resource.Transformer do
 
       # rule:recovery-action-run
       action.run != {runner, [protection: protection.action]} ->
-        {:error, "recovery action #{inspect(name)} must use #{inspect(runner)} for this protection"}
+        {:error,
+         "recovery action #{inspect(name)} must use #{inspect(runner)} for this protection"}
 
       true ->
         :ok

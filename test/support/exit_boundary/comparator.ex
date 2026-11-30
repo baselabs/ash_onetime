@@ -2567,7 +2567,10 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
   # against that side's response declaration and the fixed unowned envelope.
   defp column_value(a, b, _name, state, path), do: term(a, b, state, path)
 
-  defp recovery_binding_reference(%{row: %{external?: true}, contract_reference: %{result: {:ok, contract}}}) do
+  defp recovery_binding_reference(%{
+         row: %{external?: true},
+         contract_reference: %{result: {:ok, contract}}
+       }) do
     {:ok, context} =
       AshOnetime.Canonical.encode(%{"version" => 0, "value" => nil, "cursor_salt" => <<0::256>>})
 

@@ -423,7 +423,9 @@ defmodule AshOnetime.Recovery do
     do: {:error, Error.new(reason || :store_failure, "claim recovery store failed")}
 
   defp not_found, do: {:error, Error.new(:claim_not_found, "claim not found")}
+
   defp invalid_request,
     do: {:error, Error.new(:invalid_request, "claim recovery request is invalid")}
+
   defp outcome_unknown, do: Error.new(:outcome_unknown, "external effect outcome is unknown")
 end
