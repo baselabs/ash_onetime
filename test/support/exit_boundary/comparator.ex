@@ -1354,6 +1354,9 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
 
   # Compiled declarations are checked against their own reader even when an
   # altered run value happens to equal the twin value.
+  @recovery_columns ~w(recovery_context recovery_tenant recovery_codec recovery_response_digest recovery_binding_digest)
+  @recovery_struct_fields [:context, :tenant, :codec, :response_digest, :digest]
+
   defp term(
          %AshOnetime.Resource.Protection{} = a,
          %AshOnetime.Resource.Protection{} = b,
@@ -1541,6 +1544,37 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
     term(
       Map.delete(Map.from_struct(a), :digest),
       Map.delete(Map.from_struct(b), :digest),
+      state,
+      path
+    )
+  end
+
+  defp term(
+         %AshOnetime.Recovery.Binding{} = a,
+         %AshOnetime.Recovery.Binding{} = b,
+         state,
+         path
+       ) do
+    av = Enum.map(@recovery_struct_fields, &Map.fetch!(a, &1))
+    bv = Enum.map(@recovery_struct_fields, &Map.fetch!(b, &1))
+    compared_columns(av, bv, @recovery_columns, state, path)
+  end
+
+  defp term(%AshOnetime.RecoveryInput{} = a, %AshOnetime.RecoveryInput{} = b, state, path) do
+    state = uuid_identity(a.claim_id, b.claim_id, state, path ++ [:claim_id])
+
+    state =
+      Enum.zip([a, b], Tuple.to_list(state.databases))
+      |> Enum.reduce(state, fn {input, database}, s ->
+        case DatabaseOrigins.claim(%{id: input.claim_id, state: :processing}, database) do
+          {:ok, %{admitted_at: timestamp}} when input.admitted_at == timestamp -> s
+          expected -> error(s, :recovery_admission_time, path, input.admitted_at, expected)
+        end
+      end)
+
+    term(
+      Map.drop(Map.from_struct(a), [:claim_id, :admitted_at]),
+      Map.drop(Map.from_struct(b), [:claim_id, :admitted_at]),
       state,
       path
     )
@@ -1951,10 +1985,23 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
       decoded_claim_row?(state, path) ->
         decoded_claim_row(a, b, state, path)
 
+      recovery_binding_row?(state, path) ->
+        compared_columns(a, b, @recovery_columns, state, path)
+
       true ->
         list(a, b, state, path, 0)
     end
   end
+
+  defp recovery_binding_row?(%{at: %{mfa: {AshOnetime.Recovery.Binding, :from_columns, 1}}}, [
+         :event,
+         2,
+         2,
+         0
+       ]),
+       do: true
+
+  defp recovery_binding_row?(_state, _path), do: false
 
   defp decoded_claim_row?(state, path) do
     match?(
@@ -2360,7 +2407,12 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
       if String.starts_with?(sql, "INSERT INTO ") and
            String.contains?(sql, "ash_onetime_idempotency_claims") and
            String.contains?(sql, "transaction_timestamp() + ($7::bigint * interval '1 second')"),
-         do: Map.put(assignments, 7, "claim_retention_seconds"),
+         do:
+           assignments
+           |> Map.put(7, "claim_retention_seconds")
+           |> Map.merge(
+             Map.new(Enum.with_index(@recovery_columns, 11), fn {name, n} -> {n, name} end)
+           ),
          else: assignments
 
     case Regex.run(~r/INSERT INTO .*?\((.*?)\)\s*VALUES\s*\((.*?)\)/s, sql) do
@@ -2502,7 +2554,45 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
            path
          )
 
+  defp column_value(a, b, name, state, path) when name in @recovery_columns do
+    run = recovery_binding_reference(state.run)[name]
+    twin = recovery_binding_reference(state.twin)[name]
+
+    if a === run and b === twin,
+      do: state,
+      else: error(state, :recovery_binding_copy, path, a, b)
+  end
+
+  # Existing comparator consumers use original-key recovery. Verify each field
+  # against that side's response declaration and the fixed unowned envelope.
   defp column_value(a, b, _name, state, path), do: term(a, b, state, path)
+
+  defp recovery_binding_reference(%{row: %{external?: true}, contract_reference: %{result: {:ok, contract}}}) do
+    {:ok, context} =
+      AshOnetime.Canonical.encode(%{"version" => 0, "value" => nil, "cursor_salt" => <<0::256>>})
+
+    {:ok, tenant} = AshOnetime.Canonical.encode(contract.trusted[:tenant])
+    codec = contract.codec.format_tag()
+
+    digest =
+      :crypto.hash(:sha256, [
+        <<byte_size(context)::32, byte_size(tenant)::32, byte_size(codec)::32>>,
+        context,
+        tenant,
+        codec,
+        contract.digest
+      ])
+
+    %{
+      "recovery_context" => context,
+      "recovery_tenant" => tenant,
+      "recovery_codec" => codec,
+      "recovery_response_digest" => contract.digest,
+      "recovery_binding_digest" => digest
+    }
+  end
+
+  defp recovery_binding_reference(_side), do: %{}
 
   # The observation query exposes optional physical outcome-key columns through
   # to_jsonb. Ground their absence in the independently captured complete rows,
@@ -3132,6 +3222,14 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
          2,
          2,
          4
+       ]),
+       do: true
+
+  defp scalar_uuid?(%{mfa: {AshOnetime.ExternalRecovery, :recover_with_subject, 5}}, [
+         :event,
+         2,
+         2,
+         2
        ]),
        do: true
 

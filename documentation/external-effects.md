@@ -80,6 +80,29 @@ new execution delivers `:executed` with its values. See
 [Idempotency](idempotency.md#values-only-the-executing-caller-receives) for the call and
 [Security](security.md#executing-only-values) for the guarantees.
 
+## Recover an admitted claim by id
+
+Declare a transactional generic Ash action using `AshOnetime.Recovery.Run`, with a
+`:uuid` claim id and an `AshOnetime.Recovery.Result` return. Bind the action and your
+`AshOnetime.RecoveryContext` module inside the protection's `recovery` block. A separate
+optional `pending` action uses `AshOnetime.Recovery.Pending` and returns a
+`AshOnetime.Recovery.Page`.
+
+`AshOnetime.recover_claim/4` runs the declared action with Ash authorization. The
+library checks the stored ownership and trusted tenant before admitting an attempt.
+`AshOnetime.Recovery.state/4` reads the ledger without granting an attempt. Use
+`AshOnetime.Recovery.pending/3` with its opaque cursor to page the authorized work.
+A cursor is scoped to the operation and tenant. It can expire after retention removes
+its anchor. Use the declared Repo with its trusted dynamic instance selection.
+
+The adapter's `recover/3` receives `AshOnetime.RecoveryInput` with the admitted binding
+and current attempt. A proven result can complete through the application action that
+finalizes the effect. An absent peer result records `:absent_proven`. An unknown result
+or a failed finalization leaves the claim open. Only an original-key retry can proceed
+from proven absence to execution.
+
+[Run the reconciliation example](livebooks/external-recovery.livemd).
+
 ## Concurrent retries: the pre-peer claim lock (normative)
 
 Every external claim-lock statement uses `external_lock_timeout_ms`, including the
@@ -242,7 +265,7 @@ defmodule MyApp.PaymentPeer do
   end
 
   @impl true
-  def recover(operation_key, subject, _context) do
+  def recover(operation_key, %AshOnetime.RecoveryInput{subject: subject}, _context) do
     case req_get(operation_key, subject) do
       {:ok, result} -> {:ok, result}
       :absent -> :absent

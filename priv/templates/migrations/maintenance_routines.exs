@@ -7,6 +7,11 @@ install_source = File.read!(Path.join(__DIR__, "install.exs"))
 reference_statements = Regex.scan(~r/execute\("""\n(.*?)\n    """\)/s, install_source)
   |> Enum.map(fn [_, ddl] -> String.trim(ddl) end)
   |> Enum.filter(fn ddl -> String.starts_with?(ddl, "CREATE INDEX") or Regex.match?(~r/^CREATE TABLE #\{q\("ash_onetime_(idempotency_claims|nonce_claims|response_payloads)"\)\}/, ddl) end)
+  |> Enum.reject(fn ddl ->
+    reference_legacy and
+      (String.starts_with?(ddl, "CREATE INDEX ash_onetime_idempotency_claims_pending_index") or
+       String.starts_with?(ddl, "CREATE INDEX ash_onetime_idempotency_claims_recovery_cursor_index"))
+  end)
   |> Enum.flat_map(fn ddl ->
     for hash <- [nil, 1] do
     ddl = EEx.eval_string(ddl, hash_partitions: hash, external_claim_columns: external_claim_columns, external_claim_checks: external_claim_checks, collision_constraint: "UNIQUE (logical_partition, operation_hash, scope_hash, key_hash)")

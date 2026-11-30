@@ -195,6 +195,7 @@ defmodule AshOnetime.Resource.Transformer do
          :ok <- verify_scope_bound(scope, limits, protection, dsl_state),
          {:ok, normalized} <-
            verify_strategy(%{protection | scope: scope, key: key, limits: limits}, context),
+         :ok <- verify_recovery(normalized, actions, dsl_state),
          :ok <- verify_executing_only(normalized, context),
          :ok <- verify_lifecycle(normalized, context) do
       {:ok, normalized}
@@ -1006,6 +1007,84 @@ defmodule AshOnetime.Resource.Transformer do
 
       {:error, reason} ->
         error(context.dsl_state, protection, :hold, "hold must export reference/2: " <> reason)
+    end
+  end
+
+  defp verify_recovery(%{recovery: nil}, _actions, _dsl_state), do: :ok
+
+  # rule:recovery-external-only
+  defp verify_recovery(%{external_effect: nil} = protection, _actions, dsl_state),
+    do: error(dsl_state, protection, :recovery, "recovery requires external_effect")
+
+  defp verify_recovery(protection, actions, dsl_state) do
+    declaration = protection.recovery
+    declared = Transformer.get_entities(dsl_state, [:onetime])
+
+    with :ok <- verify_recovery_boundary(declaration, declared),
+         :ok <-
+           ensure_callbacks(declaration.context, version: 0, capture: 2, authorize: 2, finalize: 3),
+         :ok <- verify_recovery_action(actions, declaration.action, protection, :recover),
+         :ok <- verify_pending_action(actions, declaration.pending, protection) do
+      :ok
+    else
+      {:error, message} -> error(dsl_state, protection, :recovery, message)
+    end
+  end
+
+  defp verify_recovery_boundary(declaration, protections) do
+    if Enum.any?(protections, &(&1.action in [declaration.action, declaration.pending])),
+      do: {:error, "recovery actions cannot themselves be protected"},
+      else: :ok
+  end
+
+  defp verify_pending_action(_actions, nil, _protection), do: :ok
+
+  defp verify_pending_action(actions, name, protection),
+    do: verify_recovery_action(actions, name, protection, :pending)
+
+  defp verify_recovery_action(actions, name, protection, mode) do
+    action = Enum.find(actions, &(&1.name == name))
+
+    {runner, result, arguments, argument_error} =
+      case mode do
+        :recover ->
+          {AshOnetime.Recovery.Run, AshOnetime.Recovery.Result, [claim_id: Ash.Type.UUID],
+           "recovery action requires claim_id of type :uuid"}
+
+        :pending ->
+          {AshOnetime.Recovery.Pending, AshOnetime.Recovery.Page,
+           [limit: Ash.Type.Integer, after: Ash.Type.String],
+           "pending action requires limit of type :integer and after of type :string"}
+      end
+
+    cond do
+      # rule:recovery-action-exists
+      is_nil(action) ->
+        {:error, "recovery action #{inspect(name)} does not exist"}
+
+      # rule:recovery-action-generic
+      action.type != :action ->
+        {:error, "recovery action #{inspect(name)} must be generic"}
+
+      # rule:recovery-action-transaction
+      not action.transaction? ->
+        {:error, "recovery action #{inspect(name)} requires transaction? true"}
+
+      # rule:recovery-action-arguments
+      not Enum.all?(arguments, fn {argument, type} ->
+        Enum.any?(action.arguments, &(&1.name == argument and &1.type == type))
+      end) ->
+        {:error, argument_error}
+
+      # rule:recovery-action-result
+      action.returns != Ash.Type.Struct or action.constraints[:instance_of] != result ->
+        {:error, "recovery action #{inspect(name)} must return #{inspect(result)}"}
+
+      action.run != {runner, [protection: protection.action]} ->
+        {:error, "recovery action #{inspect(name)} must use #{inspect(runner)} for this protection"}
+
+      true ->
+        :ok
     end
   end
 

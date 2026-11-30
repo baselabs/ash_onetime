@@ -27,6 +27,9 @@ defmodule AshOnetime.Store.Result do
           | :missing_prefix
           | :outcome_unrecorded
           | :request_in_progress
+          | :claim_not_found
+          | :recovery_context_invalid
+          | :response_contract_mismatch
           | :lock_timeout
           | :disconnected
           | :dispatched_unknown

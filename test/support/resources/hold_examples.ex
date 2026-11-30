@@ -41,7 +41,7 @@ defmodule AshOnetime.Test.HoldExamples do
     end
 
     @impl true
-    def recover(operation_key, subject, _context),
+    def recover(operation_key, %AshOnetime.RecoveryInput{subject: subject}, _context),
       do: ExternalPeer.recover(subject.to_tenant, operation_key)
   end
 

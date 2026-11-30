@@ -3,11 +3,12 @@ defmodule AshOnetime.Store.Postgres do
 
   @behaviour AshOnetime.Store
 
+  alias AshOnetime.Recovery.Binding
   alias AshOnetime.Store.{Claim, Result}
   alias AshOnetime.Store.Claim.Request
   alias Ecto.Adapters.SQL
 
-  @idempotency_columns ~w(id logical_partition operation_hash scope_hash key_hash fingerprint state response_partition response_codec response_digest hold_reference admitted_at retain_until inserted_at effect_local effect_attempt response_retain_until response_expired_at)
+  @idempotency_columns ~w(id logical_partition operation_hash scope_hash key_hash fingerprint state response_partition response_codec response_digest hold_reference admitted_at retain_until inserted_at effect_local effect_attempt response_retain_until response_expired_at recovery_context recovery_tenant recovery_codec recovery_response_digest recovery_binding_digest)
   @payload_ceiling 16_777_216
   @max_retention_seconds 2_147_483_647
   @max_codec_bytes 128
@@ -142,20 +143,11 @@ defmodule AshOnetime.Store.Postgres do
       when strategy in [:idempotency, :one_time_nonce] and is_list(options) do
     lock_timeout_ms = Keyword.get(options, :lock_timeout_ms)
     :ok = validate_claim_lock_timeout(lock_timeout_ms)
-    parent = self()
-    message_ref = make_ref()
+    # rule:reserve-external-kind
+    request =
+      if request.strategy == :idempotency, do: %{request | effect_local: false}, else: request
 
-    {worker, monitor_ref} =
-      spawn_monitor(fn ->
-        # rule:reserve-external-kind
-        request =
-          if request.strategy == :idempotency, do: %{request | effect_local: false}, else: request
-
-        result = committed_claim_transaction(target, request, lock_timeout_ms)
-        send(parent, {message_ref, result})
-      end)
-
-    receive_committed_claim(worker, monitor_ref, message_ref)
+    commit_claim(target, request, lock_timeout_ms)
   rescue
     _exception -> Result.failure(:checkout_unavailable, :not_started, :not_applicable)
   catch
@@ -164,6 +156,28 @@ defmodule AshOnetime.Store.Postgres do
 
   def claim_committed(_target, _request, _options),
     do: Result.failure(:invalid_request, :not_started, :not_applicable)
+
+  def grant_recovery(%Target{} = target, %Claim{recovery_binding: %Binding{}} = claim, options) do
+    lock_timeout_ms = Keyword.fetch!(options, :lock_timeout_ms)
+
+    case validate_claim_lock_timeout(lock_timeout_ms) do
+      :ok -> commit_claim(target, claim, lock_timeout_ms)
+      {:error, %Result{} = result} -> result
+    end
+  end
+
+  defp commit_claim(target, request, lock_timeout_ms) do
+    parent = self()
+    message_ref = make_ref()
+
+    {worker, monitor_ref} =
+      spawn_monitor(fn ->
+        result = committed_claim_transaction(target, request, lock_timeout_ms)
+        send(parent, {message_ref, result})
+      end)
+
+    receive_committed_claim(worker, monitor_ref, message_ref)
+  end
 
   @impl AshOnetime.Store
   def record_outcome_committed(
@@ -297,10 +311,20 @@ defmodule AshOnetime.Store.Postgres do
                claim.id,
                Keyword.get(options, :lock_timeout_ms)
              ) do
-        resolve_locked_claim(target, locked, claim)
+        if Keyword.get(options, :recovery?, false) do
+          resolve_recovery_lock(target, locked, claim)
+        else
+          resolve_locked_claim(target, locked, claim)
+        end
       else
-        {:error, %Result{} = result} -> result
-        {:error, :missing} -> Result.failure(:store_invariant, :sent, :open)
+        {:error, %Result{} = result} ->
+          result
+
+        {:error, :missing} ->
+          reason =
+            if Keyword.get(options, :recovery?), do: :claim_not_found, else: :store_invariant
+
+          Result.failure(reason, :sent, :open)
       end
     end
 
@@ -368,6 +392,41 @@ defmodule AshOnetime.Store.Postgres do
   defp caller_lock_mode(claim_id) when not is_nil(claim_id), do: "NO KEY UPDATE"
   # rule:lock-l4
   defp caller_lock_mode(nil), do: "NO KEY UPDATE"
+
+  defp resolve_recovery_lock(target, locked, authorized) do
+    # rule:recovery-lock-binding
+    if same_recovery_binding?(locked, authorized) do
+      case locked do
+        %Claim{state: :complete} -> recovery_completion(target, locked)
+        _processing -> resolve_locked_claim(target, locked, authorized)
+      end
+    else
+      Result.failure(:claim_not_found, :sent, :open)
+    end
+  end
+
+  defp recovery_completion(target, %Claim{hold_reference: reference} = claim)
+       when not is_nil(reference),
+       do: collision_result(target, claim)
+
+  defp recovery_completion(target, claim) do
+    case dispatched_query(target, "SELECT $1::timestamptz <= statement_timestamp()", [
+           claim.response_retain_until
+         ]) do
+      # rule:recovery-response-expiry
+      {:ok, %{rows: [[true]]}} -> Result.success(:complete_expired, claim: claim)
+      {:ok, %{rows: [[false]]}} -> collision_result(target, claim)
+      {:error, %Result{} = result} -> result
+    end
+  end
+
+  defp same_recovery_binding?(
+         %Claim{id: id, recovery_binding: %Binding{digest: digest} = locked},
+         %Claim{id: id, recovery_binding: %Binding{digest: digest} = authorized}
+       ),
+       do: locked == authorized
+
+  defp same_recovery_binding?(_locked, _authorized), do: false
 
   defp resolve_locked_claim(target, locked, granted) do
     cond do
@@ -552,6 +611,85 @@ defmodule AshOnetime.Store.Postgres do
 
   def load(_target, _claim, _options),
     do: Result.failure(:invalid_request, :not_started, :not_applicable)
+
+  def recovery_claim(%Target{} = target, operation, tenant, id) do
+    with_checkout(target, fn ->
+      with :ok <- transaction_preconditions(target) do
+        sql = """
+        SELECT #{recovery_projection()}
+        FROM #{relation(target, "ash_onetime_idempotency_claims")} claims
+        #{outcome_join(target)}
+        WHERE claims.logical_partition=$1 AND claims.operation_hash=$2
+          AND claims.recovery_tenant=$3 AND claims.id=$4::uuid
+          AND NOT claims.effect_local
+        """
+
+        select_claim_result(target, :idempotency, sql, [
+          target.logical_partition,
+          operation,
+          tenant,
+          dump_uuid(id)
+        ])
+      end
+    end)
+  end
+
+  def pending_recovery(%Target{} = target, operation, tenant, cursor, limit) do
+    with_checkout(target, fn ->
+      with :ok <- transaction_preconditions(target),
+           {:ok, after_key} <- recovery_cursor(target, operation, tenant, cursor),
+           {:ok, unowned} <- Binding.unowned_context() do
+        {after_clause, after_parameters} = pending_after(after_key)
+
+        sql = """
+        SELECT #{recovery_projection("NULL::text")}
+        FROM #{relation(target, "ash_onetime_idempotency_claims")} claims
+        WHERE claims.logical_partition=$1 AND claims.operation_hash=$2
+          -- rule:recovery-pending-tenant
+          AND claims.recovery_tenant=$3
+          AND pg_catalog.sha256(claims.recovery_tenant)=pg_catalog.sha256($3)
+          AND NOT claims.effect_local
+          AND claims.state='processing' AND claims.recovery_context <> $5#{after_clause}
+        ORDER BY claims.admitted_at, claims.id
+        LIMIT $4
+        """
+
+        parameters =
+          [target.logical_partition, operation, tenant, limit, unowned] ++ after_parameters
+
+        with {:ok, %{rows: rows}} <- dispatched_query(target, sql, parameters) do
+          {:ok, Enum.map(rows, &decode_selected_claim(:idempotency, &1))}
+        end
+      end
+    end)
+  end
+
+  defp pending_after(nil), do: {"", []}
+
+  defp pending_after({time, id}),
+    do: {" AND (claims.admitted_at, claims.id) > ($6::timestamptz, $7::uuid)", [time, id]}
+
+  defp recovery_cursor(_target, _operation, _tenant, nil), do: {:ok, nil}
+
+  defp recovery_cursor(target, operation, tenant, digest) do
+    sql = """
+    SELECT admitted_at,id
+    FROM #{relation(target, "ash_onetime_idempotency_claims")}
+    WHERE logical_partition=$1 AND operation_hash=$2 AND recovery_tenant=$3
+      AND recovery_binding_digest=$4 AND NOT effect_local
+    """
+
+    case dispatched_query(target, sql, [target.logical_partition, operation, tenant, digest]) do
+      {:ok, %{rows: [[time, id]]}} -> {:ok, {time, id}}
+      {:ok, _rows} -> {:error, Result.failure(:invalid_request, :sent, :open)}
+      {:error, %Result{} = result} -> {:error, result}
+    end
+  end
+
+  defp recovery_projection(outcome \\ "outcome.outcome") do
+    Enum.map_join(@idempotency_columns, ", ", &("claims." <> &1)) <>
+      ", NULL::bytea, " <> outcome
+  end
 
   # The committed completion of one exact claim, read outside any transaction so only
   # committed rows are visible: `:complete` when the claim row with this id is complete,
@@ -875,6 +1013,23 @@ defmodule AshOnetime.Store.Postgres do
     end
   end
 
+  defp claim_attempt(
+         target,
+         %Request{strategy: :idempotency, recovery_binding: :invalid, effect_local: false} = request,
+         _attempt
+       ) do
+    case select_claim(target, request.strategy, logical_key(target, request)) do
+      {:ok, %Claim{recovery_binding: nil} = legacy} ->
+        collision_result(target, legacy)
+
+      {:error, %Result{} = failure} ->
+        failure
+
+      _missing_or_bound ->
+        Result.failure(:recovery_context_invalid, :sent, :open)
+    end
+  end
+
   defp claim_attempt(target, %Request{strategy: :idempotency} = request, attempt) do
     resolve_insert(target, request, insert_claim(target, request, nil), attempt)
   end
@@ -1064,12 +1219,13 @@ defmodule AshOnetime.Store.Postgres do
     sql = """
     INSERT INTO #{relation(target, "ash_onetime_idempotency_claims")}
       (id, logical_partition, operation_hash, scope_hash, key_hash, fingerprint, state,
-       admitted_at, retain_until, inserted_at, effect_local, effect_attempt, response_retain_until)
+       admitted_at, retain_until, inserted_at, effect_local, effect_attempt, response_retain_until,
+       recovery_context, recovery_tenant, recovery_codec, recovery_response_digest, recovery_binding_digest)
     VALUES ($1::uuid, $2, $3, $4, $5, $6, 'processing',
             transaction_timestamp(),
             transaction_timestamp() + ($7::bigint * interval '1 second'),
             transaction_timestamp(), $8, $9,
-            transaction_timestamp() + ($10::bigint * interval '1 second'))
+            transaction_timestamp() + ($10::bigint * interval '1 second'), $11, $12, $13, $14, $15)
     ON CONFLICT DO NOTHING
     RETURNING #{Enum.join(@idempotency_columns, ", ")}
     """
@@ -1090,7 +1246,7 @@ defmodule AshOnetime.Store.Postgres do
         if(request.effect_local, do: 0, else: 1),
         # -- end-rule:r_iso_o4
         request.response_retention_seconds || request.retention_seconds
-      ],
+      ] ++ Binding.columns(request.recovery_binding),
       :idempotency
     )
   end
@@ -1159,9 +1315,7 @@ defmodule AshOnetime.Store.Postgres do
       if strategy == :idempotency do
         # rule:partition-pruning-predicate
         {"LEFT JOIN #{relation(target, "ash_onetime_response_payloads")} payload ON payload.logical_partition=claims.logical_partition AND payload.partition_date=claims.response_partition AND payload.claim_id=claims.id " <>
-           "LEFT JOIN #{relation(target, "ash_onetime_effect_outcomes")} outcome ON outcome.claim_id=claims.id AND outcome.attempt=claims.effect_attempt " <>
-           "AND (to_jsonb(outcome)->>'operation_hash' IS NULL OR (to_jsonb(outcome)->>'operation_hash')::bytea=claims.operation_hash) " <>
-           "AND (to_jsonb(outcome)->>'logical_partition' IS NULL OR to_jsonb(outcome)->>'logical_partition'=claims.logical_partition)",
+           outcome_join(target),
          ", payload.encoded_response, outcome.outcome"}
       else
         {"", ""}
@@ -1200,6 +1354,17 @@ defmodule AshOnetime.Store.Postgres do
     end
 
     # -- end-rule:load-after-claim-lock
+  end
+
+  defp outcome_join(target) do
+    """
+    LEFT JOIN #{relation(target, "ash_onetime_effect_outcomes")} outcome
+      ON outcome.claim_id=claims.id AND outcome.attempt=claims.effect_attempt
+      AND (to_jsonb(outcome)->>'operation_hash' IS NULL OR
+           (to_jsonb(outcome)->>'operation_hash')::bytea=claims.operation_hash)
+      AND (to_jsonb(outcome)->>'logical_partition' IS NULL OR
+           to_jsonb(outcome)->>'logical_partition'=claims.logical_partition)
+    """
   end
 
   defp select_claim_result(target, strategy, sql, parameters) do
@@ -1375,35 +1540,30 @@ defmodule AshOnetime.Store.Postgres do
     end
   end
 
-  defp resolve_claim_for_commit(target, request) do
+  defp resolve_claim_for_commit(target, %Claim{} = authorized) do
+    with :ok <- transaction_preconditions(target),
+         {:ok, locked} <-
+           select_claim(target, :idempotency, logical_key(authorized), authorized.id),
+         true <- same_recovery_binding?(locked, authorized) do
+      case locked do
+        %Claim{state: :processing} -> increment_attempt(target, locked, authorized)
+        %Claim{state: :complete} -> Result.success(:complete, claim: locked)
+      end
+    else
+      {:error, %Result{} = failure} -> target.repo_module.rollback(failure)
+      _missing -> target.repo_module.rollback(Result.failure(:claim_not_found, :sent, :open))
+    end
+  end
+
+  defp resolve_claim_for_commit(target, %Request{} = request) do
     # `:collision` is nonce-only by construction (collision_result/2 returns it only for
     # :one_time_nonce; idempotency collisions resolve to :processing/:complete via loaded_result/2),
     # so admitting it here introduces no idempotency-path change. It lets a committed nonce
     # retry (a reused proof whose marker already committed independently) reach decide/5's
     # :collision arm instead of being rolled back to :store_invariant. See ADR-0003.
     case claim(target, request) do
-      %Result{status: :processing, claim: %Claim{effect_local: false} = claim} ->
-        # rule:grant-attempt-increment
-        sql =
-          "UPDATE #{relation(target, "ash_onetime_idempotency_claims")} SET effect_attempt=effect_attempt+1 WHERE logical_partition=$1 AND operation_hash=$2 AND scope_hash=$3 AND key_hash=$4 AND id=$5::uuid AND state='processing' RETURNING #{Enum.join(@idempotency_columns, ", ")}"
-
-        case dispatched_query(
-               target,
-               sql,
-               Tuple.to_list(logical_key(claim)) ++ [dump_uuid(claim.id)]
-             ) do
-          {:ok, %{num_rows: 1, rows: [row]}} ->
-            Result.success(:processing,
-              claim: copy_retention(decode_claim(:idempotency, row), request),
-              previous_effect_state: claim.effect_state
-            )
-
-          {:error, %Result{} = failure} ->
-            target.repo_module.rollback(failure)
-
-          _ ->
-            target.repo_module.rollback(Result.failure(:store_invariant, :sent, :open))
-        end
+      %Result{claim: %Claim{strategy: :idempotency, effect_local: false} = claim} = result ->
+        keyed_grant(target, request, claim, result)
 
       %Result{status: :processing} ->
         target.repo_module.rollback(Result.failure(:request_in_progress, :sent, :open))
@@ -1414,6 +1574,42 @@ defmodule AshOnetime.Store.Postgres do
 
       %Result{} = result ->
         target.repo_module.rollback(result)
+    end
+  end
+
+  defp keyed_grant(target, request, claim, result) do
+    if claim.fingerprint == request.fingerprint do
+      case Binding.keyed_match(claim.recovery_binding, request.recovery_binding) do
+        :ok when result.status == :processing -> increment_attempt(target, claim, request)
+        :ok -> result
+        reason -> target.repo_module.rollback(Result.failure(reason, :sent, :open))
+      end
+    else
+      result
+    end
+  end
+
+  defp increment_attempt(target, claim, request) do
+    # rule:grant-attempt-increment
+    sql =
+      "UPDATE #{relation(target, "ash_onetime_idempotency_claims")} SET effect_attempt=effect_attempt+1 WHERE logical_partition=$1 AND operation_hash=$2 AND scope_hash=$3 AND key_hash=$4 AND id=$5::uuid AND state='processing' RETURNING #{Enum.join(@idempotency_columns, ", ")}"
+
+    case dispatched_query(
+           target,
+           sql,
+           Tuple.to_list(logical_key(claim)) ++ [dump_uuid(claim.id)]
+         ) do
+      {:ok, %{num_rows: 1, rows: [row]}} ->
+        Result.success(:processing,
+          claim: copy_retention(decode_claim(:idempotency, row), request),
+          previous_effect_state: claim.effect_state
+        )
+
+      {:error, %Result{} = failure} ->
+        target.repo_module.rollback(failure)
+
+      _ ->
+        target.repo_module.rollback(Result.failure(:store_invariant, :sent, :open))
     end
   end
 
@@ -1830,11 +2026,13 @@ defmodule AshOnetime.Store.Postgres do
 
   defp installed_external_state(target) do
     sql = """
-    SELECT count(*) = 5 AND to_regclass($2::text) IS NOT NULL
+    SELECT count(*) = 10 AND to_regclass($2::text) IS NOT NULL
     FROM pg_catalog.pg_attribute
     WHERE attrelid = to_regclass($1::text) AND NOT attisdropped
       AND attname IN ('hold_reference', 'effect_local', 'effect_attempt',
-                      'response_retain_until', 'response_expired_at')
+                      'response_retain_until', 'response_expired_at', 'recovery_context',
+                      'recovery_tenant', 'recovery_codec', 'recovery_response_digest',
+                      'recovery_binding_digest')
     """
 
     case dispatched_query(target, sql, [
@@ -1868,7 +2066,7 @@ defmodule AshOnetime.Store.Postgres do
     end
   end
 
-  defp with_dynamic_repo(target, callback) do
+  def with_dynamic_repo(target, callback) do
     previous_repo = target.repo_module.get_dynamic_repo()
     target.repo_module.put_dynamic_repo(target.dynamic_repo)
 
@@ -1992,6 +2190,7 @@ defmodule AshOnetime.Store.Postgres do
          effect_attempt,
          response_retain_until,
          response_expired_at
+         | binding
        ]) do
     claim = %Claim{
       strategy: :idempotency,
@@ -2014,7 +2213,8 @@ defmodule AshOnetime.Store.Postgres do
       # rule:pc_o4_response_deadline_copy
       response_retain_until: response_retain_until,
       # -- end-rule:pc_o4_response_deadline_copy
-      response_expired_at: response_expired_at
+      response_expired_at: response_expired_at,
+      recovery_binding: Binding.from_columns(binding)
     }
 
     %{claim | effect_state: effect_state(claim, nil)}
@@ -2096,7 +2296,7 @@ defmodule AshOnetime.Store.Postgres do
 
   defp quote_identifier(value), do: ~s("#{String.replace(value, "\"", "\"\"")}")
 
-  defp data_layer_repo(options) do
+  def data_layer_repo(options) do
     case Keyword.get(options, :data_layer_context, %{}) do
       %{repo: repo} when is_atom(repo) or is_pid(repo) -> repo
       %{data_layer: %{repo: repo}} when is_atom(repo) or is_pid(repo) -> repo

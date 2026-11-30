@@ -15,7 +15,23 @@ effect_local boolean NOT NULL DEFAULT false,
 effect_attempt bigint NOT NULL DEFAULT 0,
 response_retain_until timestamptz NOT NULL,
 response_expired_at timestamptz,
+recovery_context bytea,
+recovery_tenant bytea,
+recovery_codec text,
+recovery_response_digest bytea,
+recovery_binding_digest bytea,
 <% :checks -> %>
+-- rule:recovery-binding-shape
+CONSTRAINT ash_onetime_idempotency_claims_recovery_check CHECK (
+  num_nonnulls(recovery_context, recovery_tenant, recovery_codec,
+    recovery_response_digest, recovery_binding_digest) = 0
+  OR (NOT effect_local AND num_nonnulls(recovery_context, recovery_tenant, recovery_codec,
+    recovery_response_digest, recovery_binding_digest) = 5
+    AND octet_length(recovery_context) BETWEEN 1 AND 65536
+    AND octet_length(recovery_tenant) BETWEEN 1 AND 16389
+    AND octet_length(recovery_codec) BETWEEN 1 AND 128
+    AND octet_length(recovery_response_digest) = 32
+    AND octet_length(recovery_binding_digest) = 32)),
 -- rule:claims-check-effect
 CONSTRAINT ash_onetime_idempotency_claims_effect_check CHECK (NOT effect_local OR effect_attempt = 0),
 -- rule:claims-check-processing
@@ -67,6 +83,26 @@ BEGIN
   NEW.retain_until := GREATEST(OLD.retain_until, NEW.retain_until);
   -- rule:claim-trigger-response-retain-clamp
   NEW.response_retain_until := GREATEST(OLD.response_retain_until, NEW.response_retain_until);
+  -- rule:claim-trigger-identity-recovery_context
+  IF NEW.recovery_context IS DISTINCT FROM OLD.recovery_context THEN
+    RAISE EXCEPTION 'idempotency claim identity recovery_context is immutable' USING ERRCODE = '23514';
+  END IF;
+  -- rule:claim-trigger-identity-recovery_tenant
+  IF NEW.recovery_tenant IS DISTINCT FROM OLD.recovery_tenant THEN
+    RAISE EXCEPTION 'idempotency claim identity recovery_tenant is immutable' USING ERRCODE = '23514';
+  END IF;
+  -- rule:claim-trigger-identity-recovery_codec
+  IF NEW.recovery_codec IS DISTINCT FROM OLD.recovery_codec THEN
+    RAISE EXCEPTION 'idempotency claim identity recovery_codec is immutable' USING ERRCODE = '23514';
+  END IF;
+  -- rule:claim-trigger-identity-recovery_response_digest
+  IF NEW.recovery_response_digest IS DISTINCT FROM OLD.recovery_response_digest THEN
+    RAISE EXCEPTION 'idempotency claim identity recovery_response_digest is immutable' USING ERRCODE = '23514';
+  END IF;
+  -- rule:claim-trigger-identity-recovery_binding_digest
+  IF NEW.recovery_binding_digest IS DISTINCT FROM OLD.recovery_binding_digest THEN
+    RAISE EXCEPTION 'idempotency claim identity recovery_binding_digest is immutable' USING ERRCODE = '23514';
+  END IF;
   -- rule:claim-trigger-identity-id
   IF NEW.id IS DISTINCT FROM OLD.id THEN
     RAISE EXCEPTION 'idempotency claim identity id is immutable' USING ERRCODE = '23514';

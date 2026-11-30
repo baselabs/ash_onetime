@@ -463,7 +463,7 @@ defmodule AshOnetime.Admission do
       {:error,
        Error.new(:external_recovery_unavailable, "external effect recovery is unavailable")}
 
-  defp operation_hash(subject) do
+  def operation_hash(subject) do
     Fingerprint.compute(%{
       domain: :operation,
       # rule:pc_o2a_action_run
@@ -714,6 +714,34 @@ defmodule AshOnetime.Admission do
 
   # -- end-rule:pc_o2b_response_run
   # -- end-rule:pc_o2b_response_twin
+
+  def claim_recovery_state(resource, protection, target, tenant, claim) do
+    action = ResourceInfo.action(resource, protection.action)
+
+    with {:ok, contract} <-
+           response_contract(%{resource: resource, action: action, to_tenant: tenant}, protection) do
+      request =
+        struct!(
+          Claim.Request,
+          Map.take(claim, [:strategy, :id, :operation_hash, :key_hash, :scope_hash, :fingerprint])
+        )
+
+      {:ok,
+       %State{
+         class: :external_execute,
+         strategy: :idempotency,
+         resource: resource,
+         action: protection.action,
+         target: target,
+         request: request,
+         claim: claim,
+         contract: contract,
+         hold: protection.hold,
+         external_lock_timeout_ms: protection.external_lock_timeout_ms,
+         cache: Cache.config(protection.limits)
+       }}
+    end
+  end
 
   defp put_result_tenant(trusted, subject) do
     case Map.get(subject, :to_tenant) do

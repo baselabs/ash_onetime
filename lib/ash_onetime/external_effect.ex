@@ -11,7 +11,8 @@ defmodule AshOnetime.ExternalEffect do
   `{:ok, peer_result, values}`, where `values` is a map with exactly the declared names as
   keys, each a binary of at most 64 KiB. The package seals the map at once to the
   `AshOnetime.deliver/2` caller and never stores it; any other shape is an unknown outcome.
-  `recover/3` never returns values: a recovered execution delivers none.
+  `recover/3` receives an `AshOnetime.RecoveryInput` and never returns executing-only
+  values. It can identify the operation even when there is no current action subject.
   """
 
   @private_result :ash_onetime_external_result
@@ -27,7 +28,7 @@ defmodule AshOnetime.ExternalEffect do
               | {:ok, peer_result(), %{optional(atom()) => binary()}}
               | {:error, :outcome_unknown}
 
-  @callback recover(operation_key(), subject(), trusted_context()) ::
+  @callback recover(operation_key(), AshOnetime.RecoveryInput.t(), trusted_context()) ::
               {:ok, peer_result()} | :absent | :unknown
 
   @spec result(subject()) :: {:ok, peer_result()} | :error
