@@ -7663,7 +7663,7 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
     history = ConnectionHistory.build(pair.twin)
     assert history.errors == []
     side = Map.put(pair.twin, :connection_history, history)
-    indexed = Origins.build(side)
+    indexed = scheduled_allocation(side)
     proof = Allocation.check(side, indexed)
     errors = Diagnostics.safe(proof.errors)
     assert errors == []
@@ -7739,7 +7739,7 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
         history = ConnectionHistory.build(captured.twin)
         assert history.errors == []
         side = Map.put(captured.twin, :connection_history, history)
-        indexed = Origins.build(side)
+        indexed = scheduled_allocation(side)
         rejected = Allocation.check(side, indexed)
         assert Enum.map(rejected.errors, & &1.rule) == [rule]
         assert rejected.claimed == MapSet.new()
@@ -7776,11 +7776,18 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
     side = Map.put(restored.twin, :connection_history, history)
 
     errors =
-      Allocation.check(side, Origins.build(side)).errors
+      Allocation.check(side, scheduled_allocation(side)).errors
       |> Diagnostics.safe()
 
     assert errors == []
     assert_green(restored)
+  end
+
+  defp scheduled_allocation(side) do
+    indexed = Origins.build(side)
+    scheduled = Scheduling.build(indexed, side.connection_history.native)
+    assert Diagnostics.safe(scheduled.errors) == []
+    %{indexed | events: scheduled.events}
   end
 
   @tag connection_streams: :driver

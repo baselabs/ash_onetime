@@ -334,6 +334,10 @@ defmodule AshOnetime.Delivery.ComparatorMatrixTest do
   defp signal_kind({:result, _, _, :post_drain}), do: :observer_result
   defp signal_kind({:control_timer, _}), do: :control_timer
   defp signal_kind({:DOWN, _, :process, _, _}), do: :monitor_down
+  defp signal_kind({:"ETS-TRANSFER", _, _, _}), do: :ets_transfer
+  defp signal_kind({:timeout, _, _}), do: :timer_expiration
+  defp signal_kind({[:alias | ref], _}) when is_reference(ref), do: :alias_reply
+  defp signal_kind({ref, _}) when is_reference(ref), do: :reference_reply
   defp signal_kind(_message), do: :other
 
   defp rule3_errors(side) do
