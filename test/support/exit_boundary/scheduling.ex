@@ -131,9 +131,9 @@ defmodule AshOnetime.Test.ExitBoundary.Scheduling do
 
   defp schedule(_e, s, _events), do: s
 
-  # The receiver can admit a reply while the send BIF is still returning. Both
-  # native placements describe the same exchange. Keep its occurrence, payload
-  # and raw index, and put it after the completed send in the comparison view.
+  # The receiver can admit a reply while the send BIF is still returning. Place
+  # either native arrival just before the receive branch's demonitor. Moving a
+  # receipt forward preserves its earlier source for the origin reducers.
   defp checkout_reply(sent, caller, pool, lock, request, events, s) do
     [:reply_during_send, :reply_after_send] = Registry.scheduling(:checkout_reply, :request_reply)
 
@@ -162,7 +162,7 @@ defmodule AshOnetime.Test.ExitBoundary.Scheduling do
          %{} = demonitor <- demonitor_call(events, returned, caller, lock),
          true <- sent.index < receipt.index and receipt.index < demonitor.index,
          true <- demonitor.index < checkout.index do
-      after_send(s, receipt, returned)
+      before_demonitor(s, receipt, returned, demonitor)
     else
       _ -> s
     end
@@ -185,7 +185,7 @@ defmodule AshOnetime.Test.ExitBoundary.Scheduling do
            end),
          [receipt] <- select(events, &(&1.event === {caller, :receive, {tag, reply}})),
          true <- sent.index < receipt.index and receipt.index < demonitor.index do
-      after_send(s, receipt, returned)
+      before_demonitor(s, receipt, returned, demonitor)
     else
       _ -> s
     end
@@ -232,15 +232,15 @@ defmodule AshOnetime.Test.ExitBoundary.Scheduling do
 
   # The checkpoint program also validates the stack at this instruction. Check
   # it in its actual placement before projecting the stack after send returns.
-  defp after_send(s, receipt, %{stack: [{:erlang, :send, _} | stack]} = returned) do
+  defp before_demonitor(s, receipt, %{stack: [{:erlang, :send, _} | stack]} = returned, demonitor) do
     expected = if receipt.index < returned.index, do: returned.stack, else: stack
 
     if receipt.stack === expected,
-      do: move(s, %{receipt | stack: stack}, {:after, Capture.address(returned)}),
+      do: move(s, %{receipt | stack: stack}, {:before, Capture.address(demonitor)}),
       else: s
   end
 
-  defp after_send(s, _receipt, _returned), do: s
+  defp before_demonitor(s, _receipt, _returned, _demonitor), do: s
 
   defp demonitor_call(events, after_event, caller, ref) do
     following(events, after_event, fn
@@ -440,9 +440,11 @@ defmodule AshOnetime.Test.ExitBoundary.Scheduling do
            end),
          true <- sent.index < reply.index and reply.index < down.index,
          true <- down.index < returned.index do
+      # The worker may still be issuing SQL when the caller enters the join.
+      # Keep the wire row and worker send ahead of both receipts in this view.
       s
-      |> move(reply, {:after, Capture.address(join)})
-      |> move(down, {:after, Capture.address(join)})
+      |> move(reply, {:before, Capture.address(returned)})
+      |> move(down, {:before, Capture.address(returned)})
     else
       _ -> s
     end
