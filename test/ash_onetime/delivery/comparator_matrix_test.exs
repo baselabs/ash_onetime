@@ -127,6 +127,57 @@ defmodule AshOnetime.Delivery.ComparatorMatrixTest do
     assert Diagnostics.safe(Comparator.compare(pair).errors) == []
   end
 
+  @tag :full_matrix
+  @tag matrix_route: "retire_def"
+  test "C-pos: producer-contract checkout replies can arrive during send", context do
+    row = row!(:retire, :producer_failure, :producer_contract)
+    pair = observe(context, row, Values.set()[:ve])
+
+    pair = %{
+      pair
+      | run: place_checkout_reply(pair.run, :early),
+        twin: place_checkout_reply(pair.twin, :late)
+    }
+
+    assert Diagnostics.safe(Comparator.compare(pair).errors) == []
+  end
+
+  defp place_checkout_reply(side, arrival) do
+    caller = side.run.snapshot.root
+    pool = side.historical.repo_metadata.pid
+    events = side.run.events
+
+    %{event: {^caller, :send, {:db_connection, {^caller, lock}, _} = request, ^pool}} =
+      Enum.find(events, fn event ->
+        match?(
+          %{event: {^caller, :send, {:db_connection, {^caller, _}, {:checkout, _, _, _}}, ^pool}},
+          event
+        )
+      end)
+
+    [receipt] =
+      Enum.filter(events, fn event ->
+        match?(%{event: {^caller, :receive, {:"ETS-TRANSFER", _, ^pool, {^lock, _, _}}}}, event)
+      end)
+
+    {before, [returned | rest]} =
+      events
+      |> List.delete(receipt)
+      |> Enum.split_while(fn event ->
+        event.event !== {caller, :return_from, {:erlang, :send, 2}, request}
+      end)
+
+    # Replay the two native arrivals using the actual request, table, and lock.
+    # Only the receipt crosses the caller's return from sending the request.
+    reordered =
+      case arrival do
+        :early -> [%{receipt | stack: returned.stack}, returned | rest]
+        :late -> [returned, %{receipt | stack: tl(returned.stack)} | rest]
+      end
+
+    put_in(side.run.events, before ++ reordered)
+  end
+
   for partition <- @partitions do
     action = String.to_atom(partition["action"])
     labels = Enum.map(partition["values"], &String.to_atom/1)
