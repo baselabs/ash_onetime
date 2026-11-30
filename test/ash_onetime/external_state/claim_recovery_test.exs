@@ -21,7 +21,13 @@ defmodule AshOnetime.Test.ClaimRecovery do
     def describe(_opts), do: "the caller may recover effects"
 
     @impl true
-    def match?(actor, _context, _opts), do: match?(%{allowed?: true}, actor)
+    def match?(actor, _context, _opts) do
+      if observer = Process.get({__MODULE__, :observer}) do
+        send(observer, {:recovery_policy, AshOnetime.Test.Repo.in_transaction?()})
+      end
+
+      match?(%{allowed?: true}, actor)
+    end
   end
 
   defmodule Run do
@@ -49,6 +55,24 @@ defmodule AshOnetime.Test.ClaimRecovery do
     end
   end
 
+  defmodule Codec do
+    @moduledoc false
+    alias AshOnetime.Test.Support.ResponseCodec
+
+    defdelegate format_tag(), to: ResponseCodec
+    defdelegate encode(value, contract, opts), to: ResponseCodec
+
+    def decode(tag, payload, contract, opts) do
+      if observer = Process.get({__MODULE__, :decode_observer}), do: send(observer, :decoded)
+      ResponseCodec.decode(tag, payload, contract, opts)
+    end
+  end
+
+  defmodule ForeignRepo do
+    @moduledoc false
+    use AshPostgres.Repo, otp_app: :ash_onetime
+  end
+
   def version, do: Process.get({__MODULE__, :version}, 1)
 
   def capture(_subject, %{actor: %{owner: owner}}) do
@@ -63,7 +87,7 @@ defmodule AshOnetime.Test.ClaimRecovery do
     pause(:before_execute, id)
     value = ExternalPeer.execute(schema(subject.resource), id, 42)
     pause(:after_execute, id)
-    {:ok, value}
+    if mode() == :ambiguous_execute, do: {:error, :outcome_unknown}, else: {:ok, value}
   end
 
   def recover(id, input, _context) do
@@ -236,13 +260,13 @@ defmodule AshOnetime.Test.ClaimRecovery do
           key {:client, :request_key}
           fingerprint arguments: [:request_key], attributes: []
 
-          response AshOnetime.Test.Support.ResponseCodec,
+          response #{inspect(Codec)},
             classify: AshOnetime.Test.Support.ResponseClassifier,
             codec_opts: [revision: #{revision}]
 
           retention 3600
           external_effect #{inspect(__MODULE__)}
-          external_lock_timeout_ms 700
+          external_lock_timeout_ms 1500
 
           #{recovery}
         end
@@ -257,16 +281,22 @@ defmodule AshOnetime.ExternalState.ClaimRecoveryDeclarationTest do
 
   alias AshOnetime.Test.ClaimRecovery
 
-  for {from, to, message} <- [
-        {"action :reconcile\n", "action :missing\n", ~r/recovery action.*does not exist/},
-        {"action :reconcile\n", "action :lookup\n", ~r/recovery action.*generic/},
-        {"transaction? true\n  argument :claim_id", "transaction? false\n  argument :claim_id",
-         ~r/recovery action.*transaction/},
-        {"argument :claim_id, :uuid", "argument :claim_id, :string", ~r/claim_id.*uuid/},
-        {"instance_of: AshOnetime.Recovery.Result", "instance_of: Date", ~r/Recovery.Result/},
-        {"external_effect AshOnetime.Test.ClaimRecovery", "", ~r/requires external_effect/}
+  for {tag, from, to, message} <- [
+        {:recovery_action_exists, "action :reconcile\n", "action :missing\n",
+         ~r/recovery action.*does not exist/},
+        {:recovery_action_generic, "action :reconcile\n", "action :lookup\n",
+         ~r/recovery action.*generic/},
+        {:recovery_action_transaction, "transaction? true\n  argument :claim_id",
+         "transaction? false\n  argument :claim_id", ~r/recovery action.*transaction/},
+        {:recovery_action_arguments, "argument :claim_id, :uuid", "argument :claim_id, :string",
+         ~r/claim_id.*uuid/},
+        {:recovery_action_result, "instance_of: AshOnetime.Recovery.Result",
+         "instance_of: Date", ~r/Recovery.Result/},
+        {:recovery_external_only, "external_effect AshOnetime.Test.ClaimRecovery\n    external_lock_timeout_ms 1500",
+         "", ~r/requires external_effect/}
       ] do
-    test "recovery declaration refuses #{inspect(from)} changed to #{inspect(to)}" do
+    @tag tag
+    test "recovery declaration refuses #{tag}" do
       resource = Module.concat(__MODULE__, Fixture)
 
       on_exit(fn ->
@@ -336,6 +366,7 @@ for partitions <- [nil, 2] do
         StoreCase.start_monitored_worker(fn ->
           ClaimRecovery.mode({:after_recover, parent, reference})
           Process.put({ClaimRecovery, :observe}, parent)
+          Process.put({ClaimRecovery.Policy, :observer}, parent)
 
           result =
             runtime_transaction(c, fn ->
@@ -344,6 +375,8 @@ for partitions <- [nil, 2] do
 
           send(parent, {:done, self(), result})
         end)
+
+      assert_receive {:recovery_policy, true}, 5000
 
       assert_receive {:recovery_input,
                       %{
@@ -368,11 +401,12 @@ for partitions <- [nil, 2] do
       assert ExternalPeer.calls(c.schema) == [["execute", id], ["recover", id]]
     end
 
+    @tag :recovery_owner_authorize
     test "policy, ownership, tenant and foreign row locks cannot reveal or grant a claim", c do
       id = abandon(c, "foreign", :before_execute)
 
       assert {:error, %Ash.Error.Forbidden{}} = recover(c, id, actor: actor("owner", false))
-      assert_error(recover(c, id, actor: actor("other")), :claim_not_found)
+      assert recovery_error(recover(c, id, actor: actor("other"))) == :claim_not_found
       assert_error(recover(c, id, tenant: "tenant-b"), :claim_not_found)
       assert_error(state(c, id, tenant: "tenant-b"), :claim_not_found)
       assert attempt(c, id) == 1
@@ -399,7 +433,7 @@ for partitions <- [nil, 2] do
       now = System.monotonic_time(:millisecond)
       missing = error_leaf(recover(c, Ecto.UUID.generate(), actor: actor("other")))
       locked = error_leaf(recover(c, id, actor: actor("other")))
-      assert System.monotonic_time(:millisecond) - now < 600
+      assert System.monotonic_time(:millisecond) - now < 1000
       assert locked == missing
       assert locked.code == :claim_not_found
       assert attempt(c, id) == 1
@@ -407,11 +441,15 @@ for partitions <- [nil, 2] do
       assert_receive {:DOWN, ^monitor, :process, ^locker, :normal}, 5000
     end
 
+    @tag :recovery_foreign_repo
     test "foreign Repo module is refused before authorize or a claim read", c do
       id = abandon(c, "foreign-repo", :before_execute)
       previous = Repo.get_dynamic_repo()
 
-      assert_error(recover(c, id, repo: AshOnetime.Test.ClaimRecovery.ForeignRepo), :invalid_request)
+      _repo = connection!(c, :runtime, 2, name: ClaimRecovery.ForeignRepo)
+      Process.put({ClaimRecovery.Policy, :observer}, self())
+      assert recovery_error(recover(c, id, repo: ClaimRecovery.ForeignRepo)) == :invalid_request
+      refute_received {:recovery_policy, _}
       assert Repo.get_dynamic_repo() == previous
       assert attempt(c, id) == 1
       assert ExternalPeer.calls(c.schema) == []
@@ -439,62 +477,154 @@ for partitions <- [nil, 2] do
       assert {:ok, %{ids: []}} = pending(c)
       assert attempt(c, id) == 1
       Process.put({ClaimRecovery, :observe}, self())
+      Process.put({ClaimRecovery, :capture}, :legacy_caller_has_no_context)
       assert {:ok, 42} = original(c, "legacy")
       assert_receive {:recovery_input, %{claim_id: ^id, binding: nil, subject: %Ash.ActionInput{}}}
       assert [[nil, nil, nil, nil, nil]] = binding_columns(c, id)
       assert ExternalPeer.calls(c.schema) == [["execute", id], ["recover", id]]
     end
 
+    test "the original-key retry and ambiguous execute both supply the current subject", c do
+      id = abandon(c, "same-request", :after_execute)
+      assert_error(original(c, "same-request", actor("other")), :claim_not_found)
+      assert attempt(c, id) == 1
+      assert ExternalPeer.calls(c.schema) == [["execute", id]]
+
+      Process.put({ClaimRecovery, :observe}, self())
+      assert {:ok, 42} = original(c, "same-request")
+
+      assert_receive {:recovery_input,
+                      %{
+                        claim_id: ^id,
+                        attempt: 2,
+                        binding: %{"owner" => "owner"},
+                        subject: %Ash.ActionInput{}
+                      }}
+
+      ClaimRecovery.mode(:ambiguous_execute)
+      assert {:ok, 42} = original(c, "ambiguous")
+
+      assert_receive {:recovery_input,
+                      %{attempt: 1, binding: %{"owner" => "owner"}, subject: %Ash.ActionInput{}}}
+    end
+
+    @tag :recovery_pending_tenant
     test "pending uses SQL tenant scope, skips refused rows and advances the bounded cursor", c do
       refused = abandon(c, "refused", :before_execute, actor("other"))
       _other_tenant = abandon(c, "other-tenant", :before_execute, actor(), "tenant-b")
       owned = abandon(c, "owned", :before_execute)
 
       assert {:ok, %{ids: [], next: cursor}} = pending(c, limit: 1)
-      assert is_binary(cursor)
+      assert {:ok, <<digest::binary-size(32)>>} = Base.url_decode64(cursor, padding: false)
+      assert :binary.match(digest, Ecto.UUID.dump!(refused)) == :nomatch
       assert {:ok, %{ids: [^owned], next: nil}} = pending(c, limit: 1, after: cursor)
       assert attempt(c, refused) == 1
       assert attempt(c, owned) == 1
       assert ExternalPeer.calls(c.schema) == []
     end
 
-    test "context capture refuses new atoms and unsupported persisted versions precede the grant", c do
-      atom = String.to_atom("claim_recovery_#{System.unique_integer([:positive])}")
+    @tag :recovery_binding_vocabulary
+    test "context capture refuses new atoms before an external claim is admitted", c do
+      name = "claim_recovery_#{System.unique_integer([:positive])}"
+      atom = String.to_atom(name)
+      refute cold_atom?(name)
       Process.put({ClaimRecovery, :capture}, %{"bad" => [atom]})
-      assert_error(original(c, "bad-context"), :recovery_context_invalid)
+      assert recovery_error(original(c, "bad-context")) == :recovery_context_invalid
       assert scalar(c.runtime_repo, "SELECT count(*) FROM #{claims(c)}") == 0
-      Process.delete({ClaimRecovery, :capture})
+      assert ExternalPeer.calls(c.schema) == []
+    end
 
+    @tag :recovery_binding_version
+    test "an unsupported persisted context version is refused before the grant", c do
       id = abandon(c, "old-context", :before_execute)
       Process.put({ClaimRecovery, :version}, 2)
-      assert_error(recover(c, id), :claim_not_found)
+      assert recovery_error(recover(c, id)) == :claim_not_found
       assert attempt(c, id) == 1
       assert ExternalPeer.calls(c.schema) == []
     end
 
-    test "claim binding cannot change after admission", c do
-      id = abandon(c, "immutable", :before_execute)
-      assert [[context, tenant, tag, response, digest]] = binding_columns(c, id)
-      assert is_binary(context) and is_binary(tenant) and is_binary(tag)
-      assert byte_size(response) == 32 and byte_size(digest) == 32
+    @tag :recovery_binding_shape
+    test "the database refuses a partially populated admission binding", c do
+      id = abandon(c, "bound", :before_execute)
 
-      columns =
-        ~w(recovery_context recovery_tenant recovery_codec recovery_response_digest recovery_binding_digest)
+      assert {:error, %Postgrex.Error{postgres: %{code: :check_violation}}} =
+               SQL.query(
+                 c.runtime_repo,
+                 """
+                 INSERT INTO #{claims(c)} (
+                   id,logical_partition,operation_hash,scope_hash,key_hash,fingerprint,
+                   admitted_at,inserted_at,retain_until,response_retain_until,effect_local,
+                   effect_attempt,recovery_tenant,recovery_codec,recovery_response_digest,
+                   recovery_binding_digest
+                 )
+                 SELECT $2::uuid,logical_partition,operation_hash,scope_hash,sha256(uuid_send($2::uuid)),
+                   fingerprint,transaction_timestamp(),transaction_timestamp(),retain_until,
+                   response_retain_until,effect_local,effect_attempt,recovery_tenant,recovery_codec,
+                   recovery_response_digest,recovery_binding_digest
+                 FROM #{claims(c)} WHERE id=$1
+                 """,
+                 [Ecto.UUID.dump!(id), Ecto.UUID.dump!(Ecto.UUID.generate())]
+               )
+    end
 
-      for column <- columns do
+    for {column, changed} <- [
+          {"recovery_context", "decode('ff','hex')"},
+          {"recovery_tenant", "decode('ff','hex')"},
+          {"recovery_codec", "'changed'"},
+          {"recovery_response_digest", "sha256('changed'::bytea)"},
+          {"recovery_binding_digest", "sha256('changed'::bytea)"}
+        ] do
+      @tag String.to_atom("recovery_immutable_#{column}")
+      test "the admitted #{column} is immutable", c do
+        id = abandon(c, "immutable", :before_execute)
+        assert [[context, tenant, tag, response, digest]] = binding_columns(c, id)
+        assert is_binary(context) and is_binary(tenant) and is_binary(tag)
+        assert byte_size(response) == 32 and byte_size(digest) == 32
+
         assert {:error, %Postgrex.Error{postgres: %{code: :check_violation}}} =
                  SQL.query(
                    c.runtime_repo,
-                   "UPDATE #{claims(c)} SET #{column}=NULL WHERE id=$1",
+                   "UPDATE #{claims(c)} SET #{unquote(column)}=#{unquote(changed)} WHERE id=$1",
                    [Ecto.UUID.dump!(id)]
                  )
       end
     end
 
+    @tag :recovery_lock_binding
+    test "the caller rechecks the admitted binding after the committed grant", c do
+      id = abandon(c, "binding-race", :before_execute)
+      reference = pause_grant(c)
+      parent = self()
+
+      {caller, monitor} =
+        StoreCase.start_monitored_worker(fn ->
+          send(parent, {:done, self(), recover(c, id)})
+        end)
+
+      assert_receive {:grant_committed, ^reference, grant_worker}, 5000
+
+      {:ok, _} =
+        owner_replica(c, fn ->
+          SQL.query!(
+            c.owner_repo,
+            "UPDATE #{claims(c)} SET recovery_binding_digest=sha256('changed'::bytea) WHERE id=$1",
+            [Ecto.UUID.dump!(id)]
+          )
+        end)
+
+      send(grant_worker, {:resume_grant, reference})
+      assert_receive {:done, ^caller, returned}, 5000
+      assert recovery_error(returned) == :claim_not_found
+      assert_receive {:DOWN, ^monitor, :process, ^caller, :normal}, 5000
+      assert ExternalPeer.calls(c.schema) == []
+    end
+
+    @tag :recovery_peer_only
     test "absence is a new verdict on each recovery and never dispatches execute", c do
       id = abandon(c, "absent", :before_execute)
       assert {:ok, %{state: :unresolved, attempt: 1}} = state(c, id)
       assert {:ok, %{state: :absent_proven, attempt: 2}} = recover(c, id)
+      assert ExternalPeer.calls(c.schema) == [["recover", id]]
       assert {:ok, %{state: :absent_proven, attempt: 2}} = state(c, id)
       assert {:ok, %{state: :absent_proven, attempt: 3}} = recover(c, id)
       assert outcomes(c, id) == [[2, "absent_proven"], [3, "absent_proven"]]
@@ -519,10 +649,11 @@ for partitions <- [nil, 2] do
           {:encode, :response_value_invalid},
           {{:reenter, "finalize"}, :request_in_progress}
         ] do
+      @tag recovery_finalize_reentry: match?({:reenter, _}, mode)
       test "finalize #{inspect(mode)} rolls back local writes and holds the attempt", c do
         id = abandon(c, "finalize", :after_execute)
         ClaimRecovery.mode(unquote(Macro.escape(mode)))
-        assert_error(recover(c, id), unquote(code))
+        assert recovery_error(recover(c, id)) == unquote(code)
         assert outcomes(c, id) == [[2, "held"]]
         assert ExternalPeer.count(c.schema, "external_local_effects") == 0
         assert ExternalPeer.calls(c.schema) == [["execute", id], ["recover", id]]
@@ -543,6 +674,7 @@ for partitions <- [nil, 2] do
       end
     end
 
+    @tag :recovery_complete_without_grant
     test "a second same-key worker cannot dispatch while recovery owns the attempt", c do
       id = abandon(c, "race", :after_execute)
       {caller, monitor, reference} = paused_recovery(c, id, :after_recover)
@@ -556,31 +688,108 @@ for partitions <- [nil, 2] do
       assert_receive {:DOWN, ^monitor, :process, ^caller, :normal}, 5000
       assert outcomes(c, id) == [[2, "held"]]
       assert {:ok, %{state: :finalized, attempt: 2}} = state(c, id)
+      reference = observe_transactions()
       assert {:ok, %{state: :finalized, attempt: 2, response: 42}} = recover(c, id)
+      assert_receive {:begin_recovery_transaction, ^reference}
+      refute_received {:begin_recovery_transaction, ^reference}
       assert ExternalPeer.calls(c.schema) == [["execute", id], ["recover", id]]
     end
 
+    @tag :recovery_response_expiry
     test "an expired response is never decoded or reopened", c do
       assert {:ok, 42} = original(c, "expired")
       assert [["execute", id]] = ExternalPeer.calls(c.schema)
 
       age_claim(c, id, retain: "transaction_timestamp()+interval '1 day'")
+      Process.put({ClaimRecovery.Codec, :decode_observer}, self())
+      assert recovery_error(recover(c, id)) == :response_expired
+      refute_received :decoded
+      assert {:ok, %{rows: [[1]]}} = step(c, "ash_onetime_expire_responses", "100")
       assert_error(recover(c, id), :response_expired)
+      refute_received :decoded
       assert attempt(c, id) == 1
       assert ExternalPeer.calls(c.schema) == [["execute", id]]
     end
 
+    @tag :recovery_response_binding
     test "changed response declaration rolls back finalization and holds the attempt", c do
       id = abandon(c, "contract", :after_execute)
       compile_resource(c.resource, c.schema, 2)
 
       try do
-        assert_error(recover(c, id), :response_contract_mismatch)
+        assert recovery_error(recover(c, id)) == :response_contract_mismatch
         assert outcomes(c, id) == [[2, "held"]]
         assert ExternalPeer.count(c.schema, "external_local_effects") == 0
       after
         compile_resource(c.resource, c.schema)
       end
+    end
+
+    defp cold_atom?(name) do
+      code = """
+      try do
+        String.to_existing_atom(hd(System.argv()))
+        IO.write("present")
+      rescue
+        ArgumentError -> IO.write("missing")
+      end
+      """
+
+      {output, 0} = System.cmd("elixir", ["--erl", "+S 1", "-e", code, "--", name])
+      output == "present"
+    end
+
+    defp observe_transactions do
+      reference = make_ref()
+      parent = self()
+
+      :ok =
+        :telemetry.attach(
+          reference,
+          Repo.config()[:telemetry_prefix] ++ [:query],
+          fn _, _, metadata, _ ->
+            if String.downcase(to_string(metadata.query)) == "begin" do
+              send(parent, {:begin_recovery_transaction, reference})
+            end
+          end,
+          nil
+        )
+
+      on_exit(fn -> :telemetry.detach(reference) end)
+      reference
+    end
+
+    defp pause_grant(c) do
+      reference = make_ref()
+      parent = self()
+      relation = claims(c)
+
+      :ok =
+        :telemetry.attach(
+          reference,
+          Repo.config()[:telemetry_prefix] ++ [:query],
+          fn _, _, metadata, _ ->
+            query = metadata.query |> to_string() |> String.downcase()
+
+            if String.starts_with?(query, "update #{relation} set effect_attempt=") do
+              Process.put(reference, true)
+            end
+
+            if query == "commit" and Process.delete(reference) do
+              send(parent, {:grant_committed, reference, self()})
+
+              receive do
+                {:resume_grant, ^reference} -> :ok
+              after
+                5000 -> :ok
+              end
+            end
+          end,
+          nil
+        )
+
+      on_exit(fn -> :telemetry.detach(reference) end)
+      reference
     end
 
     defp compile_resource(resource, schema, revision \\ 1) do
@@ -694,7 +903,9 @@ for partitions <- [nil, 2] do
 
     defp claims(c), do: rel(c, "ash_onetime_idempotency_claims")
 
-    defp assert_error({:error, error}, code), do: assert(Error.code(error) == code)
+    defp assert_error(result, code), do: assert(recovery_error(result) == code)
+    defp recovery_error({:error, error}), do: Error.code(error)
+    defp recovery_error(_success), do: nil
     defp error_leaf({:error, %Error{} = error}), do: error
 
     defp error_leaf({:error, %{errors: errors}}),
