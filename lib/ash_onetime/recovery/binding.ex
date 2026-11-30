@@ -64,7 +64,11 @@ defmodule AshOnetime.Recovery.Binding do
 
   def authorize(_binding, _declaration, _tenant, _context), do: :forbidden
 
-  def unowned_context, do: Canonical.encode(envelope(0, nil))
+  # The partial indexes and lookup queries need the same constant expression.
+  def owned_context_predicate do
+    {:ok, bytes} = Canonical.encode(envelope(0, nil))
+    "recovery_context <> pg_catalog.decode('#{Base.encode16(bytes, case: :lower)}', 'hex')"
+  end
 
   def value(nil, _callback), do: {:ok, nil}
 

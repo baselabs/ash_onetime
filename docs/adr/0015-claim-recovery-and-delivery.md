@@ -24,6 +24,12 @@ the consumer's authorized local completion action. The response is stored under 
 admitted contract in that transaction. A failure during local completion rolls it back
 and the outcome worker records the held attempt on its own connection.
 
+The resource's declared Repo supplies the caller, grant, and outcome connections.
+Outside a caller transaction, recovery honors any trusted instance of that Repo.
+Inside a caller transaction, the selected instance must already hold the transaction.
+Selecting another instance or a different Repo module returns `:invalid_request`
+before recovery reads a claim.
+
 Pre-2.0 claims have no ownership binding. Recovery and state lookups by id return the usual
 claim-not-found error and pending pages omit them. Original-key retries retain the existing
 recover-first behavior with a nil binding. The stored columns remain NULL.

@@ -1021,6 +1021,7 @@ defmodule AshOnetime.Resource.Transformer do
     declared = Transformer.get_entities(dsl_state, [:onetime])
 
     with :ok <- verify_recovery_boundary(declaration, declared),
+         # rule:recovery-context-callbacks
          :ok <-
            ensure_callbacks(declaration.context, version: 0, capture: 2, authorize: 2, finalize: 3),
          :ok <- verify_recovery_action(actions, declaration.action, protection, :recover),
@@ -1032,6 +1033,7 @@ defmodule AshOnetime.Resource.Transformer do
   end
 
   defp verify_recovery_boundary(declaration, protections) do
+    # rule:recovery-boundary
     if Enum.any?(protections, &(&1.action in [declaration.action, declaration.pending])),
       do: {:error, "recovery actions cannot themselves be protected"},
       else: :ok
@@ -1080,6 +1082,7 @@ defmodule AshOnetime.Resource.Transformer do
       action.returns != Ash.Type.Struct or action.constraints[:instance_of] != result ->
         {:error, "recovery action #{inspect(name)} must return #{inspect(result)}"}
 
+      # rule:recovery-action-run
       action.run != {runner, [protection: protection.action]} ->
         {:error, "recovery action #{inspect(name)} must use #{inspect(runner)} for this protection"}
 

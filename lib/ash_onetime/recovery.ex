@@ -92,6 +92,7 @@ defmodule AshOnetime.Recovery do
   defp same_transaction_target?(target) do
     current = target.repo_module.get_dynamic_repo()
 
+    # rule:recovery-repo-transaction
     not target.repo_module.in_transaction?() or target.dynamic_repo == current or
       same_repo_process?(target.dynamic_repo, current)
   end

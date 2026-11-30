@@ -159,11 +159,12 @@ defmodule <%= inspect(module) %> do
       CREATE INDEX ash_onetime_idempotency_claims_pending_index
         ON #{q("ash_onetime_idempotency_claims")}
           (operation_hash, logical_partition, pg_catalog.sha256(recovery_tenant), admitted_at, id)
-        WHERE state='processing' AND NOT effect_local;
+        WHERE state='processing' AND NOT effect_local
+          AND <%= AshOnetime.Recovery.Binding.owned_context_predicate() %>;
       CREATE INDEX ash_onetime_idempotency_claims_recovery_cursor_index
         ON #{q("ash_onetime_idempotency_claims")}
           (operation_hash, logical_partition, recovery_binding_digest)
-        WHERE NOT effect_local AND recovery_binding_digest IS NOT NULL;
+        WHERE NOT effect_local AND <%= AshOnetime.Recovery.Binding.owned_context_predicate() %>;
       -- rule:external-up-restore-role
       PERFORM set_config('role',migrating_role,true);
     END

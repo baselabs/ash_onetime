@@ -93,7 +93,13 @@ library checks the stored ownership and trusted tenant before admitting an attem
 `AshOnetime.Recovery.state/4` reads the ledger without granting an attempt. Use
 `AshOnetime.Recovery.pending/3` with its opaque cursor to page the authorized work.
 A cursor is scoped to the operation and tenant. It can expire after retention removes
-its anchor. Use the declared Repo with its trusted dynamic instance selection.
+its anchor.
+
+Recovery uses the resource's declared Repo. Outside a caller transaction, recovery honors
+any trusted instance of that Repo. Inside a caller transaction, the selected instance
+must be the one holding that transaction. A different instance or a different Repo
+module returns `:invalid_request` before recovery reads a claim. The caller, grant, and
+outcome connections all use the selected instance.
 
 The adapter's `recover/3` receives `AshOnetime.RecoveryInput` with the admitted binding
 and current attempt. A proven result can complete through the application action that

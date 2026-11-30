@@ -8,6 +8,7 @@ defmodule AshOnetime.Store.Postgres do
   alias AshOnetime.Store.Claim.Request
   alias Ecto.Adapters.SQL
 
+  @owned_recovery_context Binding.owned_context_predicate()
   @idempotency_columns ~w(id logical_partition operation_hash scope_hash key_hash fingerprint state response_partition response_codec response_digest hold_reference admitted_at retain_until inserted_at effect_local effect_attempt response_retain_until response_expired_at recovery_context recovery_tenant recovery_codec recovery_response_digest recovery_binding_digest)
   @payload_ceiling 16_777_216
   @max_retention_seconds 2_147_483_647
@@ -637,8 +638,7 @@ defmodule AshOnetime.Store.Postgres do
   def pending_recovery(%Target{} = target, operation, tenant, cursor, limit) do
     with_checkout(target, fn ->
       with :ok <- transaction_preconditions(target),
-           {:ok, after_key} <- recovery_cursor(target, operation, tenant, cursor),
-           {:ok, unowned} <- Binding.unowned_context() do
+           {:ok, after_key} <- recovery_cursor(target, operation, tenant, cursor) do
         {after_clause, after_parameters} = pending_after(after_key)
 
         sql = """
@@ -649,13 +649,13 @@ defmodule AshOnetime.Store.Postgres do
           AND claims.recovery_tenant=$3
           AND pg_catalog.sha256(claims.recovery_tenant)=pg_catalog.sha256($3)
           AND NOT claims.effect_local
-          AND claims.state='processing' AND claims.recovery_context <> $5#{after_clause}
+          AND claims.state='processing' AND #{@owned_recovery_context}#{after_clause}
         ORDER BY claims.admitted_at, claims.id
         LIMIT $4
         """
 
         parameters =
-          [target.logical_partition, operation, tenant, limit, unowned] ++ after_parameters
+          [target.logical_partition, operation, tenant, limit] ++ after_parameters
 
         with {:ok, %{rows: rows}} <- dispatched_query(target, sql, parameters) do
           {:ok, Enum.map(rows, &decode_selected_claim(:idempotency, &1))}
@@ -667,7 +667,7 @@ defmodule AshOnetime.Store.Postgres do
   defp pending_after(nil), do: {"", []}
 
   defp pending_after({time, id}),
-    do: {" AND (claims.admitted_at, claims.id) > ($6::timestamptz, $7::uuid)", [time, id]}
+    do: {" AND (claims.admitted_at, claims.id) > ($5::timestamptz, $6::uuid)", [time, id]}
 
   defp recovery_cursor(_target, _operation, _tenant, nil), do: {:ok, nil}
 
@@ -677,6 +677,10 @@ defmodule AshOnetime.Store.Postgres do
     FROM #{relation(target, "ash_onetime_idempotency_claims")}
     WHERE logical_partition=$1 AND operation_hash=$2 AND recovery_tenant=$3
       AND recovery_binding_digest=$4 AND NOT effect_local
+      -- rule:recovery-unowned-cursor
+      AND #{@owned_recovery_context}
+    -- rule:recovery-cursor-limit
+    LIMIT 2
     """
 
     case dispatched_query(target, sql, [target.logical_partition, operation, tenant, digest]) do
