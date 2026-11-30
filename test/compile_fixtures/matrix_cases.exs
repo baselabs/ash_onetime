@@ -197,12 +197,24 @@ defmodule AshOnetime.CompileFixture.MatrixCases do
     {[actions: :executing_only], executing_only_generic(:issue, executing_only: [:label])}
   end
 
+  defp definition(:executing_only_record_array_attribute) do
+    executing_only_return({:array, :struct}, items: [instance_of: CompileFixture.Returned])
+  end
+
+  defp definition(:executing_only_uncompiled_return) do
+    executing_only_return(:struct, instance_of: CompileFixture.UncompiledReturn)
+  end
+
   defp definition(:executing_only_embedded_attribute) do
     {[actions: :executing_only], executing_only_generic(:stamp, executing_only: [:token])}
   end
 
   defp definition(:executing_only_embedded_struct_attribute) do
     {[actions: :executing_only], executing_only_generic(:stamp_struct, executing_only: [:token])}
+  end
+
+  defp definition(:executing_only_embedded_array_attribute) do
+    executing_only_return({:array, CompileFixture.Stamp}, [])
   end
 
   defp definition(:executing_only_atomic_update) do
@@ -497,6 +509,11 @@ defmodule AshOnetime.CompileFixture.MatrixCases do
       [action: action, key: {:client, :proof}, fingerprint: [arguments: [:proof], attributes: []]] ++
         overrides
     )
+  end
+
+  defp executing_only_return(type, constraints) do
+    {[actions: {:executing_only_return, {type, constraints}}],
+     executing_only_generic(:issue, executing_only: [:token])}
   end
 
   defp returned(action, fields) do

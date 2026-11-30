@@ -1,5 +1,5 @@
 name: Delivery comparator
-description: Run one declared comparator partition on the job's declared disposable PostgreSQL engine
+description: Run declared comparator partitions on one disposable PostgreSQL engine
 inputs:
   elixir:
     description: Exact Elixir build
@@ -26,10 +26,10 @@ inputs:
     description: Restore qualified caches, or none for upstream drift
     default: restore
   lane:
-    description: matrix, scheduling, native or controls
+    description: batch, matrix, scheduling, native or controls
     required: true
   selector:
-    description: Native, route, scheduling or controls shard name
+    description: Comparator batch number or individual partition name
     required: true
 runs:
   using: composite
@@ -74,7 +74,7 @@ runs:
       run: mix deps.get --check-locked
     - shell: bash
       run: MIX_ENV=test mix compile --warnings-as-errors
-    - name: Run the declared comparator partition
+    - name: Run the declared comparator proofs
       shell: bash
       env:
         LANE: ${{ inputs.lane }}
