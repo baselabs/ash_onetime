@@ -281,22 +281,70 @@ defmodule AshOnetime.ExternalState.ClaimRecoveryDeclarationTest do
 
   alias AshOnetime.Test.ClaimRecovery
 
-  for {tag, from, to, message} <- [
-        {:recovery_action_exists, "action :reconcile\n", "action :missing\n",
+  @protected_reads """
+    onetime do
+      protect :reconcile do
+        strategy :idempotency
+        scope [{:tenant, AshOnetime.Test.ClaimRecovery}]
+        key {:client, :claim_id}
+        response AshOnetime.Test.ClaimRecovery.Codec,
+          classify: AshOnetime.Test.Support.ResponseClassifier
+        retention 3600
+      end
+  """
+
+  @protected_pending String.replace(@protected_reads, ":reconcile", ":open_claims")
+                     |> String.replace(":claim_id", ":after")
+
+  for {tag, name, from, to, message} <- [
+        {:recovery_action_exists, :recovery_action_exists, "action :reconcile\n",
+         "action :missing\n", ~r/recovery action.*does not exist/},
+        {:recovery_action_exists, :pending_missing, "pending :open_claims", "pending :missing",
          ~r/recovery action.*does not exist/},
-        {:recovery_action_generic, "action :reconcile\n", "action :lookup\n",
+        {:recovery_action_generic, :recovery_action_generic, "action :reconcile\n",
+         "action :lookup\n", ~r/recovery action.*generic/},
+        {:recovery_action_generic, :pending_not_generic, "pending :open_claims", "pending :lookup",
          ~r/recovery action.*generic/},
-        {:recovery_action_transaction, "transaction? true\n  argument :claim_id",
-         "transaction? false\n  argument :claim_id", ~r/recovery action.*transaction/},
-        {:recovery_action_arguments, "argument :claim_id, :uuid", "argument :claim_id, :string",
-         ~r/claim_id.*uuid/},
-        {:recovery_action_result, "instance_of: AshOnetime.Recovery.Result",
-         "instance_of: Date", ~r/Recovery.Result/},
-        {:recovery_external_only, "external_effect AshOnetime.Test.ClaimRecovery\n    external_lock_timeout_ms 1500",
-         "", ~r/requires external_effect/}
+        {:recovery_action_transaction, :recovery_action_transaction,
+         "transaction? true\n  argument :claim_id", "transaction? false\n  argument :claim_id",
+         ~r/recovery action.*transaction/},
+        {:recovery_action_transaction, :pending_without_transaction,
+         "transaction? true\n  argument :limit", "transaction? false\n  argument :limit",
+         ~r/recovery action.*transaction/},
+        {:recovery_action_arguments, :recovery_action_arguments, "argument :claim_id, :uuid",
+         "argument :claim_id, :string", ~r/claim_id.*uuid/},
+        {:recovery_action_arguments, :pending_wrong_limit,
+         "argument :limit, :integer, allow_nil?: false, constraints: [min: 1, max: 100]",
+         "argument :limit, :string, allow_nil?: false", ~r/pending action requires limit/},
+        {:recovery_action_arguments, :pending_wrong_cursor,
+         "argument :after, :string, constraints: [max_length: 100]", "argument :after, :integer",
+         ~r/pending action requires limit.*after/},
+        {:recovery_action_result, :recovery_action_result,
+         "instance_of: AshOnetime.Recovery.Result", "instance_of: Date", ~r/Recovery.Result/},
+        {:recovery_action_result, :pending_wrong_return,
+         "instance_of: AshOnetime.Recovery.Page", "instance_of: Date", ~r/Recovery.Page/},
+        {:recovery_action_run, :recovery_action_run,
+         "run {AshOnetime.Recovery.Run, protection: :perform}",
+         "run AshOnetime.Test.ClaimRecovery.Local", ~r/must use AshOnetime.Recovery.Run/},
+        {:recovery_action_run, :pending_wrong_run,
+         "run {AshOnetime.Recovery.Pending, protection: :perform}",
+         "run AshOnetime.Test.ClaimRecovery.Local", ~r/must use AshOnetime.Recovery.Pending/},
+        {:recovery_action_run, :recovery_run_wrong_protection,
+         "run {AshOnetime.Recovery.Run, protection: :perform}",
+         "run {AshOnetime.Recovery.Run, protection: :other}", ~r/for this protection/},
+        {:recovery_boundary, :protected_recovery, "  onetime do\n", @protected_reads,
+         ~r/recovery actions cannot themselves be protected/},
+        {:recovery_boundary, :protected_pending, "  onetime do\n", @protected_pending,
+         ~r/recovery actions cannot themselves be protected/},
+        {:recovery_context_callbacks, :recovery_context_callbacks,
+         "context AshOnetime.Test.ClaimRecovery", "context AshOnetime.Test.ClaimRecovery.Codec",
+         ~r/missing callbacks.*version: 0.*capture: 2.*authorize: 2.*finalize: 3/},
+        {:recovery_external_only, :recovery_external_only,
+         "external_effect AshOnetime.Test.ClaimRecovery\n    external_lock_timeout_ms 1500", "",
+         ~r/requires external_effect/}
       ] do
     @tag tag
-    test "recovery declaration refuses #{tag}" do
+    test "recovery declaration refuses #{name}" do
       resource = Module.concat(__MODULE__, Fixture)
 
       on_exit(fn ->
@@ -307,6 +355,7 @@ defmodule AshOnetime.ExternalState.ClaimRecoveryDeclarationTest do
       source = ClaimRecovery.source(resource, "public", 1, true)
       modified = String.replace(source, unquote(from), unquote(to))
       refute modified == source
+
       assert_raise Spark.Error.DslError, unquote(Macro.escape(message)), fn ->
         Code.compile_string(modified)
       end
@@ -455,6 +504,48 @@ for partitions <- [nil, 2] do
       assert ExternalPeer.calls(c.schema) == []
     end
 
+    @tag :recovery_repo_transaction
+    test "a different dynamic repo inside the caller transaction is refused before a claim read",
+         c do
+      id = abandon(c, "different-instance", :before_execute)
+      reference = observe_recovery_queries(c)
+      Process.put({ClaimRecovery.Policy, :observer}, self())
+      assert Repo.get_dynamic_repo() == Repo
+
+      assert {:ok, refusal} =
+               Repo.transaction(fn ->
+                 assert Repo.get_dynamic_repo() == Repo
+                 assert Repo.in_transaction?()
+                 recover(c, id)
+               end)
+
+      assert recovery_error(refusal) == :invalid_request
+      refute_received {:recovery_policy, _}
+      refute_received {:recovery_query, ^reference, _, _, _, _}
+      assert Repo.get_dynamic_repo() == Repo
+      assert attempt(c, id) == 1
+      assert ExternalPeer.calls(c.schema) == []
+    end
+
+    test "a PID override outside a transaction routes the caller, grant, and outcome", c do
+      id = abandon(c, "explicit-instance", :before_execute)
+      reference = observe_recovery_queries(c)
+      runtime_repo = c.runtime_repo
+      ClaimRecovery.mode(:unknown)
+      refute Repo.in_transaction?()
+      assert Repo.get_dynamic_repo() == Repo
+
+      assert_error(recover(c, id, repo: runtime_repo), :outcome_unknown)
+
+      assert_receive {:recovery_query, ^reference, :grant, ^runtime_repo, _, _}
+      assert_receive {:recovery_query, ^reference, :caller, ^runtime_repo, _, _}
+      assert_receive {:recovery_query, ^reference, :outcome, ^runtime_repo, _, _}
+      assert Repo.get_dynamic_repo() == Repo
+      assert attempt(c, id) == 2
+      assert outcomes(c, id) == [[2, "held"]]
+      assert ExternalPeer.calls(c.schema) == [["recover", id]]
+    end
+
     test "NULL ownership is invisible by id but the original key can recover without backfill", c do
       id = abandon(c, "legacy", :after_execute)
 
@@ -521,6 +612,47 @@ for partitions <- [nil, 2] do
       assert attempt(c, refused) == 1
       assert attempt(c, owned) == 1
       assert ExternalPeer.calls(c.schema) == []
+    end
+
+    @tag :recovery_unowned_cursor
+    @tag :recovery_cursor_limit
+    @tag :recovery_owned_indexes
+    test "pending skips unowned claims and the cursor lookup returns no unowned rows", c do
+      compile_resource(c.resource, c.schema, 1, false)
+
+      unowned =
+        try do
+          abandon(c, "unowned-page", :before_execute)
+        after
+          compile_resource(c.resource, c.schema)
+        end
+
+      owned = abandon(c, "owned-page", :before_execute)
+      assert [[context, _tenant, _codec, _response, digest]] = binding_columns(c, unowned)
+      assert {:ok, %{"version" => 0}} = AshOnetime.Canonical.decode(context)
+
+      reference = observe_recovery_queries(c)
+      cursor = Base.url_encode64(digest, padding: false)
+      result = pending(c, after: cursor)
+
+      assert_receive {:recovery_query, ^reference, :cursor, _, sql, {:ok, cursor_result}}
+      assert cursor_result.rows == []
+      assert sql =~ "LIMIT 2"
+      assert recovery_error(result) == :invalid_request
+      refute_received {:recovery_query, ^reference, :page, _, _, _}
+
+      assert {:ok, %{ids: [^owned], next: nil}} = pending(c, limit: 1)
+      assert_receive {:recovery_query, ^reference, :page, _, _, {:ok, page_result}}
+      assert page_result.num_rows == 1
+
+      context_hex = Base.encode16(context, case: :lower)
+
+      predicates = recovery_index_predicates(c)
+      assert length(predicates) == 2
+
+      for predicate <- predicates do
+        assert predicate =~ "recovery_context <>" and predicate =~ context_hex
+      end
     end
 
     @tag :recovery_binding_vocabulary
@@ -739,6 +871,67 @@ for partitions <- [nil, 2] do
       output == "present"
     end
 
+    defp observe_recovery_queries(c) do
+      reference = make_ref()
+      observer = self()
+      claims = claims(c)
+      ledger = rel(c, "ash_onetime_effect_outcomes")
+
+      :ok =
+        :telemetry.attach(
+          reference,
+          Repo.config()[:telemetry_prefix] ++ [:query],
+          fn _, _, metadata, _ ->
+            query = to_string(metadata.query)
+
+            case recovery_query_kind(query, claims, ledger) do
+              nil ->
+                :ok
+
+              kind ->
+                send(
+                  observer,
+                  {:recovery_query, reference, kind, Repo.get_dynamic_repo(), query,
+                   metadata.result}
+                )
+            end
+          end,
+          nil
+        )
+
+      on_exit(fn -> :telemetry.detach(reference) end)
+      reference
+    end
+
+    defp recovery_query_kind(query, claims, ledger) do
+      cond do
+        String.starts_with?(query, "UPDATE #{claims} SET effect_attempt=") -> :grant
+        String.starts_with?(query, "INSERT INTO #{ledger}") -> :outcome
+        String.contains?(query, "FOR NO KEY UPDATE OF claims") -> :caller
+        String.starts_with?(query, "SELECT admitted_at,id") -> :cursor
+        String.contains?(query, "ORDER BY claims.admitted_at, claims.id") -> :page
+        String.contains?(query, "FROM #{claims} claims") -> :read
+        true -> nil
+      end
+    end
+
+    defp recovery_index_predicates(c) do
+      SQL.query!(
+        c.runtime_repo,
+        """
+        SELECT pg_get_expr(i.indpred, i.indrelid)
+        FROM pg_index i
+        JOIN pg_class idx ON idx.oid=i.indexrelid
+        WHERE i.indrelid=$1::text::regclass AND idx.relname IN (
+          'ash_onetime_idempotency_claims_pending_index',
+          'ash_onetime_idempotency_claims_recovery_cursor_index'
+        )
+        """,
+        [claims(c)]
+      ).rows
+      |> List.flatten()
+    end
+
     defp observe_transactions do
       reference = make_ref()
       parent = self()
@@ -792,7 +985,12 @@ for partitions <- [nil, 2] do
       reference
     end
 
-    defp compile_resource(resource, schema, revision \\ 1) do
+    defp compile_resource(
+           resource,
+           schema,
+           revision \\ 1,
+           recovery? \\ Code.ensure_loaded?(AshOnetime.Recovery.Run)
+         ) do
       if Code.ensure_loaded?(resource) do
         :code.purge(resource)
         :code.delete(resource)
@@ -800,7 +998,7 @@ for partitions <- [nil, 2] do
 
       [{^resource, _binary}] =
         resource
-        |> ClaimRecovery.source(schema, revision, Code.ensure_loaded?(AshOnetime.Recovery.Run))
+        |> ClaimRecovery.source(schema, revision, recovery?)
         |> Code.compile_string()
     end
 
