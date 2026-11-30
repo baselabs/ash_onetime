@@ -22,7 +22,7 @@
   ["scheduling:10", "scheduling:28", "matrix:external_retire_e_first"],
   ["scheduling:1", "matrix:mint_def"],
   ["scheduling:6", "scheduling:35", "matrix:rotate_def"],
-  ["scheduling:3", "scheduling:60", "matrix:external_retire_e_first_tail"],
+  ["scheduling:3", "matrix:external_retire_e_first_tail"],
   ["scheduling:22", "scheduling:25"],
   ["scheduling:57", "matrix:retire_abc"],
   ["scheduling:29", "scheduling:58b"],
@@ -43,5 +43,6 @@
   ["scheduling:52", "matrix:external_revoke_abc_first"],
   ["scheduling:51", "matrix:issue_abc"],
   ["matrix:external_issue_df", "matrix:external_mint_df"],
-  ["scheduling:34", "matrix:external_revoke_abc_last"]
+  ["scheduling:34", "matrix:external_revoke_abc_last"],
+  ["scheduling:60"]
 ]

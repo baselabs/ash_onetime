@@ -185,7 +185,9 @@ jobs:
     # The short gates release runner slots. Their individual results still gate the verdict.
     if: ${{ !cancelled() && needs.toolchain.result == 'success' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90 # new comparator batches have no green run yet
+    # Slowest green: 44 min (comparator batch 30, PostgreSQL 17), run 46304482910; about
+    # twice that. Batch 24 took 45 min there and was split.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       max-parallel: 24
