@@ -5,5 +5,5 @@
 defmodule AshOnetime.CompileFixtures.TicketReactor do
   use Reactor, extensions: [Ash.Reactor]
 
-  action :mark, AshOnetime.CompileFixtures.ReactorTicket
+  action :mark, AshOnetime.CompileFixtures.ReactorTicket, :mark
 end
