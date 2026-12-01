@@ -344,8 +344,7 @@ defmodule AshOnetime.Test.ExitBoundary.TraceProgram do
   defp expected_return({Delivery, :cell, 1}, _, _, b), do: {:value, {:ok, b.cell}}
 
   defp expected_return({Delivery, :put_private, 3}, [subject, name, value], _, _) do
-    context = Map.update(subject.context, :private, %{name => value}, &Map.put(&1, name, value))
-    {:value, %{subject | context: context}}
+    {:value, Ash.Subject.set_context(subject, %{private: %{name => value}})}
   end
 
   defp expected_return({Delivery, :put_reference, 2}, [subject, ref], side, b),

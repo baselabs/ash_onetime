@@ -251,15 +251,8 @@ defmodule AshOnetime.Delivery do
     {put_private(subject, @cell, cell), cell}
   end
 
-  defp put_private(%{context: context} = subject, name, value) do
-    private =
-      case Map.get(context, :private) do
-        %{} = private -> Map.put(private, name, value)
-        _other -> %{name => value}
-      end
-
-    %{subject | context: Map.put(context, :private, private)}
-  end
+  defp put_private(subject, name, value),
+    do: Ash.Subject.set_context(subject, %{private: %{name => value}})
 
   @doc false
   @spec key(binary()) :: {module(), binary()}

@@ -5,9 +5,9 @@
 defmodule AshOnetime.Resource.VerifierTest do
   use ExUnit.Case, async: true
 
+  import Spark.Test
+
   alias AshOnetime.Resource.Info
-  alias AshOnetime.Resource.Protection
-  alias AshOnetime.Resource.Verifier
   alias AshOnetime.Test.Support.Resource
   alias Spark.Error.DslError
 
@@ -26,81 +26,56 @@ defmodule AshOnetime.Resource.VerifierTest do
     assert opts[:protection] == protection
   end
 
-  # The verifier independently requires a supported strategy, scope, and key.
-  # Malformed protections must fail even if a transformer check regresses.
-  # Drive verify_required_shape/2 directly so the transformer cannot short-circuit it.
-  # Each rejected shape must retain its specific diagnostic.
-  describe "verify_required_shape/2 (M4 defense-in-depth)" do
-    # A minimal dsl_state satisfying verifier_error/2's get_persisted(:module) read; the
-    # module is real (the test support resource) so the DslError carries a usable module.
-    @verifier_dsl %{persist: %{module: AshOnetime.Test.Support.Resource}}
+  defmodule DropIndex do
+    use Spark.Dsl.Transformer
 
-    @tag verifier_required_shape: true
-    test "accepts a well-formed idempotency protection" do
-      protection = %Protection{strategy: :idempotency, scope: [:s], key: [:k]}
+    @impl true
+    def after?(transformer), do: transformer == AshOnetime.Resource.Transformer
 
-      assert :ok = Verifier.verify_required_shape(@verifier_dsl, [protection])
+    @impl true
+    def transform(dsl_state) do
+      {:ok, persist(dsl_state, :ash_onetime_protections, %{ordered: [], by_action: %{}})}
     end
+  end
 
-    @tag verifier_required_shape: true
-    test "accepts a well-formed one_time_nonce protection" do
-      protection = %Protection{strategy: :one_time_nonce, scope: [:s], key: [:k]}
+  defmodule InvalidIndex do
+    use Spark.Dsl.Extension, transformers: [DropIndex]
+  end
 
-      assert :ok = Verifier.verify_required_shape(@verifier_dsl, [protection])
-    end
+  test "verifier rejects a resource missing its persisted protection index" do
+    assert_dsl_error %DslError{path: [:onetime]} do
+      defmodule MissingIndexResource do
+        use Ash.Resource,
+          domain: nil,
+          data_layer: AshPostgres.DataLayer,
+          extensions: [AshOnetime.Resource, InvalidIndex]
 
-    @tag verifier_required_shape: true
-    test "rejects a nil strategy (no default)" do
-      protection = %Protection{strategy: nil, scope: [:s], key: [:k]}
+        postgres do
+          table "ash_onetime_dsl_examples"
+          repo AshOnetime.TestRepo
+        end
 
-      assert {:error, %DslError{message: "strategy is required and has no default"}} =
-               Verifier.verify_required_shape(@verifier_dsl, [protection])
-    end
+        attributes do
+          uuid_primary_key :id
+        end
 
-    @tag verifier_required_shape: true
-    test "rejects a strategy outside the allowed set" do
-      protection = %Protection{strategy: :bogus, scope: [:s], key: [:k]}
+        actions do
+          action :redeem, :atom do
+            argument :proof, :string
+            transaction? true
+            run AshOnetime.Test.Support.GenericRun
+          end
+        end
 
-      assert {:error, %DslError{message: "strategy must be :idempotency or :one_time_nonce"}} =
-               Verifier.verify_required_shape(@verifier_dsl, [protection])
-    end
-
-    @tag verifier_required_shape: true
-    test "rejects a nil scope (no global fallback)" do
-      protection = %Protection{strategy: :idempotency, scope: nil, key: [:k]}
-
-      assert {:error, %DslError{message: "scope is required and has no global fallback"}} =
-               Verifier.verify_required_shape(@verifier_dsl, [protection])
-    end
-
-    @tag verifier_required_shape: true
-    test "rejects a nil key" do
-      protection = %Protection{strategy: :idempotency, scope: [:s], key: nil}
-
-      assert {:error, %DslError{message: "key is required"}} =
-               Verifier.verify_required_shape(@verifier_dsl, [protection])
-    end
-
-    @tag verifier_required_shape: true
-    test "checks strategy before scope (a nil-strategy + nil-scope reports strategy first)" do
-      # Pins the cond order: strategy is asserted before scope, so a malformed protection
-      # carrying BOTH nils surfaces the strategy error, not the scope error.
-      protection = %Protection{strategy: nil, scope: nil, key: nil}
-
-      assert {:error, %DslError{message: "strategy is required and has no default"}} =
-               Verifier.verify_required_shape(@verifier_dsl, [protection])
-    end
-
-    @tag verifier_required_shape: true
-    test "halts at the first malformed protection in the list" do
-      malformed = %Protection{strategy: :bogus, scope: [:s], key: [:k]}
-      well_formed = %Protection{strategy: :idempotency, scope: [:s], key: [:k]}
-
-      assert {:error, %DslError{message: "strategy must be :idempotency or :one_time_nonce"}} =
-               Verifier.verify_required_shape(@verifier_dsl, [malformed, well_formed])
-
-      assert {:error, %DslError{message: "strategy must be :idempotency or :one_time_nonce"}} =
-               Verifier.verify_required_shape(@verifier_dsl, [well_formed, malformed])
+        onetime do
+          protect :redeem do
+            strategy :one_time_nonce
+            scope([{:static, "tenant"}])
+            key({:verified, :proof, AshOnetime.Test.Support.Verifier})
+            window(max_age: 60, clock_skew: 5)
+          end
+        end
+      end
     end
   end
 end

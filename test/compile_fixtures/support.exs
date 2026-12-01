@@ -1,3 +1,14 @@
+defmodule AshOnetime.CompileFixture.ReactorRun do
+  use Reactor
+
+  input(:missing_reactor_argument)
+
+  step :read_argument do
+    argument :value, input(:missing_reactor_argument)
+    run fn %{value: value}, _context -> {:ok, value} end
+  end
+end
+
 defmodule AshOnetime.CompileFixture.Tenant do
   def resolve(_subject, _context), do: {:ok, "tenant"}
 end
@@ -568,6 +579,18 @@ defmodule AshOnetime.CompileFixture do
           argument :proof, :string
           transaction? true
           run Reactor
+        end
+      end
+    end
+  end
+
+  defp actions_ast(:inferred_reactor) do
+    quote do
+      actions do
+        action :redeem, :atom do
+          argument :proof, :string
+          transaction? true
+          run AshOnetime.CompileFixture.ReactorRun
         end
       end
     end

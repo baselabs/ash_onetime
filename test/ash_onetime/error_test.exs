@@ -53,6 +53,20 @@ defmodule AshOnetime.ErrorTest do
     end
   end
 
+  test "Ash preserves the class and package code of validation, refusal and fault leaves" do
+    for {code, class} <- [
+          invalid_token: :invalid,
+          verification_failed: :forbidden,
+          store_invariant: :framework,
+          verification_timeout: :unknown
+        ] do
+      assert %Error{class: ^class} = error = Error.new(code, "fixed message")
+      assert %Error{class: ^class} = Error.exception(code: code, message: "fixed message")
+      assert %{class: ^class} = wrapped = Ash.Error.to_error_class(error)
+      assert Error.code(wrapped) == code
+    end
+  end
+
   describe "Error.code/1 accessor" do
     test "returns the code from a leaf AshOnetime.Error" do
       error = Error.new(:request_in_progress, "request is already processing", %{claim_id: "abc"})
@@ -105,10 +119,10 @@ defmodule AshOnetime.ErrorTest do
       assert result == :matched
     end
 
-    test "class field is :invalid (leaf error, not a class wrapper)" do
+    test "a framework error is still a Splode leaf" do
       error = Error.new(:store_invariant, "invariant violated")
 
-      assert error.class == :invalid
+      assert error.class == :framework
       assert Error.splode_error?() == true
       assert Error.error_class?() == false
     end

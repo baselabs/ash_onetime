@@ -3656,7 +3656,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "the cap under concurrent writers concurrent puts never leave more entries than the cap",
       assertion: "assert entry_count() == 1",
-      assertion_line: 119
+      assertion_line: 126
     },
     "cleanup-partition-limit-guard" => %{
       path: "lib/ash_onetime/store/postgres.ex",
@@ -3772,7 +3772,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "dsl_idempotency_mutation",
       test_name: "idempotency requires replay contracts",
       assertion: "assert status != 0, output",
-      assertion_line: 753,
+      assertion_line: 810,
       probe: {"excessive_bounds.exs", "AshOnetime.CompileFixtures.ExcessiveBounds"}
     },
     "dsl-nonce" => %{
@@ -3781,7 +3781,7 @@ defmodule AshOnetime.MutationCheck do
         "  defp verify_nonce(protection, context), do: verify_nonce_details(protection, context)",
       mutated: "  defp verify_nonce(protection, _context), do: {:ok, protection}",
       test: "test/compile_fixtures_test.exs",
-      assertion_line: 753,
+      assertion_line: 810,
       tag: "dsl_nonce_mutation",
       test_name: "nonce rejects replay response configuration",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3793,7 +3793,7 @@ defmodule AshOnetime.MutationCheck do
         "  defp verify_nonce_key(protection, context), do: verify_nonce_key_details(protection, context)",
       mutated: "  defp verify_nonce_key(_protection, _context), do: :ok",
       test: "test/compile_fixtures_test.exs",
-      assertion_line: 753,
+      assertion_line: 810,
       tag: "dsl_nonce_key_mutation",
       test_name: "nonce requires trusted key sources",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3805,7 +3805,7 @@ defmodule AshOnetime.MutationCheck do
         "  defp verify_lifecycle(protection, context), do: verify_lifecycle_details(protection, context)",
       mutated: "  defp verify_lifecycle(_protection, _context), do: :ok",
       test: "test/compile_fixtures_test.exs",
-      assertion_line: 753,
+      assertion_line: 810,
       tag: "dsl_lifecycle_mutation",
       test_name: "idempotency rejects replay-unsafe lifecycle callbacks",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3817,11 +3817,10 @@ defmodule AshOnetime.MutationCheck do
         "  defp reject_duplicates(protections, dsl_state),\n    do: reject_duplicate_details(protections, dsl_state)",
       mutated: "  defp reject_duplicates(_protections, _dsl_state), do: :ok",
       test: "test/compile_fixtures_test.exs",
-      assertion_line: 753,
       tag: "dsl_duplicate_mutation",
       test_name: "duplicate protection is transformer-owned",
-      assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
-      probe: {"duplicate_protection.exs", "AshOnetime.CompileFixtures.DuplicateProtection"}
+      assertion:
+        ~s|assert fixture_fact(output, "MESSAGE") == "action :redeem can be protected only once"|
     },
     "dsl-references" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
@@ -3832,7 +3831,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "dsl_references_mutation",
       test_name: "key sources must reference declared action inputs",
       assertion: "assert status != 0, output",
-      assertion_line: 753,
+      assertion_line: 810,
       probe: {"missing_key_reference.exs", "AshOnetime.CompileFixtures.MissingKeyReference"}
     },
     "dsl-builtin-options" => %{
@@ -3841,7 +3840,7 @@ defmodule AshOnetime.MutationCheck do
         "  defp verify_replay_ref(ref, allowlist), do: verify_replay_ref_details(ref, allowlist)",
       mutated: "  defp verify_replay_ref(_ref, _allowlist), do: :ok",
       test: "test/compile_fixtures_test.exs",
-      assertion_line: 753,
+      assertion_line: 810,
       tag: "dsl_builtin_options_mutation",
       test_name: "replay-safe built-ins require literal options",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3853,7 +3852,7 @@ defmodule AshOnetime.MutationCheck do
         "  defp verify_replay_validation(validation), do: verify_replay_validation_details(validation)",
       mutated: "  defp verify_replay_validation(_validation), do: :ok",
       test: "test/compile_fixtures_test.exs",
-      assertion_line: 753,
+      assertion_line: 810,
       tag: "dsl_validations_mutation",
       test_name: "idempotency rejects replay-unsafe validations",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3865,7 +3864,7 @@ defmodule AshOnetime.MutationCheck do
         "  defp verify_tenant_scope(scope, protection, context),\n    do: verify_tenant_scope_details(scope, protection, context)",
       mutated: "  defp verify_tenant_scope(_scope, _protection, _context), do: :ok",
       test: "test/compile_fixtures_test.exs",
-      assertion_line: 753,
+      assertion_line: 810,
       tag: "dsl_attribute_tenant_scope_mutation",
       test_name: "attribute multitenancy requires the tenant discriminator in scope",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3878,7 +3877,7 @@ defmodule AshOnetime.MutationCheck do
       original: "not is_nil(tenant_attribute) and attribute == tenant_attribute",
       mutated: "not is_nil(tenant_attribute) and is_atom(attribute)",
       test: "test/compile_fixtures_test.exs",
-      assertion_line: 753,
+      assertion_line: 810,
       tag: "dsl_attribute_tenant_scope_equality_mutation",
       test_name: "attribute multitenancy rejects a non-tenant attribute in scope",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3893,7 +3892,7 @@ defmodule AshOnetime.MutationCheck do
       mutated:
         "      field: [\n        type: {:list, :atom},\n        default: [],\n        doc: \"mutant alias that accepts the typo the guard rejects.\"\n      ],\n      fields: [\n        type: {:list, :atom},\n        default: [],\n        doc:\n          \"The stored response's field allowlist. The first tracked caller receives this \" <>\n            \"projection too: an attribute not named here is unavailable to it (returned as \" <>\n            \"`Ash.NotLoaded`), not only to replays. Untracked execution returns the action's \" <>\n            \"own result. A value only the executing caller may receive is declared with \" <>\n            \"`executing_only`, delivered only through `AshOnetime.deliver/2`, and never stored.\"\n      ],",
       test: "test/compile_fixtures_test.exs",
-      assertion_line: 712,
+      assertion_line: 723,
       tag: "response_unknown_opt_mutation",
       test_name: "response rejects unknown options (no silent drop)",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -4370,7 +4369,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "replay_execution_mutation",
       test_name: "generic original runs once and its typed stored result replays",
       assertion: "refute_receive {:generic_run, _arguments}",
-      assertion_line: 304
+      assertion_line: 350
     },
     "corrupt-replay-execution" => %{
       path: "lib/ash_onetime/admission.ex",
@@ -4382,7 +4381,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "corrupt_replay_mutation",
       test_name: "corrupt authoritative replay is terminal and never repairs by executing again",
       assertion: "assert_terminal_replay(prefix, input)",
-      assertion_line: 522
+      assertion_line: 568
     },
     "completion" => %{
       path: "lib/ash_onetime/generic_action.ex",
@@ -4402,7 +4401,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "CRUD execution, claim, response completion, and replay share one tenant transaction",
       assertion: "|> Ash.create()",
-      assertion_line: 214
+      assertion_line: 260
     },
     "crud-completion" => %{
       path: "lib/ash_onetime/change.ex",
@@ -4618,7 +4617,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "notifier_guard_mutation",
       test_name: "protected CRUD actions reject notifier delivery at compile time",
       assertion: "assert status != 0, output",
-      assertion_line: 600
+      assertion_line: 607
     },
     "around-capability" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
@@ -4636,7 +4635,7 @@ defmodule AshOnetime.MutationCheck do
         {"rejects matrix case global_around_action at its semantic option",
          "assert status != 0, output"}
       ],
-      assertion_line: 573
+      assertion_line: 580
     },
     "nonce-around-capability" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
@@ -4654,7 +4653,7 @@ defmodule AshOnetime.MutationCheck do
         {"rejects matrix case nonce_global_around_action at its semantic option",
          "assert status != 0, output"}
       ],
-      assertion_line: 573
+      assertion_line: 580
     },
     "pure-producer-capability" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
@@ -4672,7 +4671,7 @@ defmodule AshOnetime.MutationCheck do
         {"rejects matrix case global_pure_notification_producer at its semantic option",
          "assert status != 0, output"}
       ],
-      assertion_line: 573
+      assertion_line: 580
     },
     "marker-consumption-capability" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
@@ -4687,7 +4686,7 @@ defmodule AshOnetime.MutationCheck do
         {"rejects matrix case marker_blind_notification_producer at its semantic option",
          "assert status != 0, output"}
       ],
-      assertion_line: 573
+      assertion_line: 580
     },
     "wrapper-protection" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
@@ -4942,7 +4941,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "nonce_minted_composite_mutation",
       test_name: "a fresh minted nonce source cannot join a verified key",
       assertion: "assert status != 0, output",
-      assertion_line: 592
+      assertion_line: 599
     },
     "canonical-domain-tag" => %{
       path: "lib/ash_onetime/canonical.ex",
@@ -5025,7 +5024,7 @@ defmodule AshOnetime.MutationCheck do
     "verified-key-validation" => %{
       path: "lib/ash_onetime/verified.ex",
       original:
-        "      key when is_binary(key) and byte_size(key) > 0 -> {:ok, key}\n      _other -> {:error, \"key must be a non-empty binary\"}",
+        "      key when byte_size(key) > 0 -> {:ok, key}\n      _other -> invalid_field(:key)",
       mutated: "      key -> {:ok, key}",
       test: "test/ash_onetime/verified_test.exs",
       tag: "verified_key_validation_mutation",
@@ -5038,20 +5037,14 @@ defmodule AshOnetime.MutationCheck do
       mutated: "    if true do",
       test: "test/ash_onetime/verified_test.exs",
       tag: "verified_issued_at_validation_mutation",
-      test_name: "rejects an issued_at that is not a DateTime",
-      assertion: "Verified.new(key: \"nonce-1\", issued_at: issued_at, verifier_id: @verifier_id)"
+      test_name: "rejects forged datetimes and never raises",
+      assertion:
+        "Verified.new(key: \"nonce-1\", issued_at: forged_issued_at, verifier_id: @verifier_id)"
     },
     "verified-verifier-id-bound" => %{
       path: "lib/ash_onetime/verified.ex",
       original:
-        "      verifier_id\n" <>
-          "      when is_binary(verifier_id) and byte_size(verifier_id) > 0 and\n" <>
-          "             byte_size(verifier_id) <= @max_verifier_id_bytes ->\n" <>
-          "        {:ok, verifier_id}\n" <>
-          "\n" <>
-          "      _other ->\n" <>
-          "        {:error,\n" <>
-          "         \"verifier_id must be a non-empty binary of at most \#{@max_verifier_id_bytes} bytes\"}",
+        "      verifier_id when byte_size(verifier_id) in 1..@max_verifier_id_bytes ->\n        {:ok, verifier_id}\n\n      _other ->\n        invalid_field(:verifier_id)",
       mutated: "      verifier_id ->\n        {:ok, verifier_id}",
       test: "test/ash_onetime/verified_test.exs",
       tag: "verified_verifier_id_bound_mutation",
@@ -5069,8 +5062,9 @@ defmodule AshOnetime.MutationCheck do
     },
     "verified-unknown-keys" => %{
       path: "lib/ash_onetime/verified.ex",
-      original: "    unknown = Enum.uniq(keys -- @known_keys)",
-      mutated: "    unknown = []",
+      original: "    case Spark.Options.validate(fields, @options) do",
+      mutated:
+        "    case Spark.Options.validate(Keyword.take(fields, @enforce_keys ++ [:expires_at]), @options) do",
       test: "test/ash_onetime/verified_test.exs",
       tag: "verified_unknown_keys_mutation",
       test_name: "rejects unknown keys",
@@ -5093,7 +5087,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "executing_only_verifier_mutation",
       test_name: "rejects matrix case executing_only_nonce at its semantic option",
       assertion: "assert status != 0, output",
-      assertion_line: 573
+      assertion_line: 580
     },
     "executing-only-require-atomic" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
@@ -5103,7 +5097,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "executing_only_verifier_mutation",
       test_name: "rejects matrix case executing_only_atomic_update at its semantic option",
       assertion: "assert status != 0, output",
-      assertion_line: 573,
+      assertion_line: 580,
       required_failures: [
         {"rejects matrix case executing_only_atomic_update at its semantic option",
          "assert status != 0, output"},
@@ -5149,17 +5143,17 @@ defmodule AshOnetime.MutationCheck do
       tag: "returned_record_validation_mutation",
       test_name: "accepts matrix case returned_fields",
       assertion: "assert status == 0, output",
-      assertion_line: 623,
+      assertion_line: 630,
       required_failures: [
         %{
           test_name: "accepts matrix case returned_fields",
           assertion: "assert status == 0, output",
-          assertion_line: 623
+          assertion_line: 630
         },
         %{
           test_name: "rejects matrix case returned_action_field at its semantic option",
           assertion: "assert status != 0, output",
-          assertion_line: 573
+          assertion_line: 580
         }
       ]
     },
@@ -5182,7 +5176,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "returned_record_embedded_mutation",
       test_name: "rejects matrix case returned_embedded_struct_field at its semantic option",
       assertion: "assert status != 0, output",
-      assertion_line: 573
+      assertion_line: 580
     },
     "executing-only-embedded-return" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
@@ -5193,7 +5187,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "returned_record_embedded_mutation",
       test_name: "rejects matrix case executing_only_embedded_attribute at its semantic option",
       assertion: "assert status != 0, output",
-      assertion_line: 573,
+      assertion_line: 580,
       required_failures: [
         {"rejects matrix case executing_only_embedded_attribute at its semantic option",
          "assert status != 0, output"},
@@ -5215,7 +5209,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "rejects matrix case executing_only_record_array_attribute at its semantic option",
       assertion: "assert status != 0, output",
-      assertion_line: 573
+      assertion_line: 580
     },
     "executing-only-compiled-return" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
@@ -5225,7 +5219,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "matrix_case:executing_only_uncompiled_return",
       test_name: "rejects matrix case executing_only_uncompiled_return at its semantic option",
       assertion: "assert status != 0, output",
-      assertion_line: 573
+      assertion_line: 580
     },
     "delivery-entry-cell" => %{
       path: "lib/ash_onetime/delivery.ex",
@@ -5480,11 +5474,11 @@ defmodule AshOnetime.MutationCheck do
     },
     "verified-expires-at-validation" => %{
       path: "lib/ash_onetime/verified.ex",
-      original: "      true -> {:error, \"expires_at must be a DateTime or nil\"}",
+      original: "      true -> invalid_field(:expires_at)",
       mutated: "      true -> {:ok, nil}",
       test: "test/ash_onetime/verified_test.exs",
       tag: "verified_expires_at_validation_mutation",
-      test_name: "rejects an expires_at that is neither nil nor a DateTime",
+      test_name: "rejects forged datetimes and never raises",
       assertion: "assert {:error, \"expires_at must be a DateTime or nil\"}"
     },
     "verified-duplicate-keys" => %{
@@ -5498,8 +5492,8 @@ defmodule AshOnetime.MutationCheck do
     },
     "verified-missing-required" => %{
       path: "lib/ash_onetime/verified.ex",
-      original: "    missing = Enum.uniq(@required_keys -- keys)",
-      mutated: "    missing = []",
+      original: "             key: [type: :string, required: true],",
+      mutated: "             key: [type: :string],",
       test: "test/ash_onetime/verified_test.exs",
       tag: "verified_missing_required_mutation",
       test_name: "rejects a missing required key",

@@ -31,6 +31,33 @@ defmodule AshOnetime.Resource.TransformerTest do
     assert opts[:original] == {AshOnetime.Test.Support.GenericRun, []}
   end
 
+  test "Spark reports the unknown key in a fingerprint declaration" do
+    [%{entities: [protect]} | _] = AshOnetime.Resource.sections()
+
+    assert {:error, %Spark.Options.ValidationError{} = error} =
+             Spark.Options.validate(
+               [
+                 action: :charge,
+                 strategy: :idempotency,
+                 scope: [{:static, "global"}],
+                 key: {:client, :idempotency_key},
+                 fingerprint: [argumnts: [:amount]]
+               ],
+               protect.schema
+             )
+
+    assert error.keys_path == [:fingerprint]
+    assert Exception.message(error) =~ "argumnts"
+  end
+
+  test "the package exports its DSL locals for downstream formatting" do
+    {formatter, _binding} = Code.eval_file(".formatter.exs")
+    locals = get_in(formatter, [:export, :locals_without_parens])
+
+    assert {:protect, 2} in locals
+    assert {:fact_table, 1} in locals
+  end
+
   test "landed response declaration executes the exact codec boundary" do
     protection = Info.protection(Resource, :charge)
 

@@ -29,37 +29,57 @@ defmodule AshOnetime.Changes.ReleaseHold do
   alias AshOnetime.Resource.Info
   alias AshOnetime.Store.{Postgres, Result}
 
+  @opt_schema [
+    reference: [type: {:or, [:atom, {:fun, 1}]}, required: true],
+    resource: [type: :module],
+    action: [type: :atom]
+  ]
+
+  @doc false
+  def opt_schema, do: @opt_schema
+
+  opt_schema = @opt_schema
+
+  defmodule Opts do
+    @moduledoc false
+    use Spark.Options.Validator, schema: opt_schema
+  end
+
   @impl true
   def init(options) do
-    if valid_options?(options) and valid_source?(options[:reference]) and
-         valid_name?(options, :resource) and valid_name?(options, :action) do
-      {:ok, options}
+    if Keyword.keyword?(options) and map_size(Map.new(options)) == length(options) do
+      case Opts.validate(options) do
+        {:ok, %Opts{reference: nil}} ->
+          {:error, "reference must be an attribute or function"}
+
+        {:ok, validated} ->
+          options = Opts.to_options(validated)
+
+          cond do
+            Keyword.fetch(options, :resource) == {:ok, nil} ->
+              {:error, "resource must be a module"}
+
+            Keyword.fetch(options, :action) == {:ok, nil} ->
+              {:error, "action must be an atom"}
+
+            true ->
+              {:ok, options}
+          end
+
+        {:error, error} ->
+          {:error, Exception.message(error)}
+      end
     else
-      {:error,
-       "ReleaseHold requires reference: attribute_or_function and accepts resource: module and action: atom"}
+      {:error, "ReleaseHold options must be a keyword list with unique keys"}
     end
   end
-
-  defp valid_options?(options) do
-    Keyword.keyword?(options) and
-      length(Keyword.keys(options)) == length(Enum.uniq(Keyword.keys(options))) and
-      Enum.all?(Keyword.keys(options), &(&1 in [:reference, :resource, :action]))
-  end
-
-  defp valid_source?(source),
-    do: (is_atom(source) and not is_nil(source)) or is_function(source, 1)
-
-  defp valid_name?(options, key),
-    do:
-      not Keyword.has_key?(options, key) or
-        (is_atom(options[key]) and not is_nil(options[key]))
 
   @impl true
   def change(changeset, options, _context) do
     Ash.Changeset.after_action(changeset, fn pending, record ->
       with {:ok, target} <- target(pending, options),
            {:ok, reference} <- reference(record, options[:reference]),
-           {:ok, _count} <- release(target, reference) do
+           {:ok, _count} <- release(%{target | query_timeout: pending.timeout}, reference) do
         {:ok, record}
       end
     end)

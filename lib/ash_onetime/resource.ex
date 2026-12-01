@@ -66,6 +66,7 @@ defmodule AshOnetime.Resource.Protection do
     commit: :with_action,
     limits: [],
     executing_only: [],
+    __identifier__: nil,
     __spark_metadata__: nil
   ]
 
@@ -88,6 +89,7 @@ defmodule AshOnetime.Resource.Protection do
           limits: Keyword.t(),
           executing_only: [atom()],
           produce: module() | nil,
+          __identifier__: atom(),
           __spark_metadata__: Spark.Dsl.Entity.spark_meta()
         }
 end
@@ -103,6 +105,42 @@ defmodule AshOnetime.Resource do
   (`retain_for`, defaulting to `max_age`). Retention must be at least the acceptance
   duration; both include `clock_skew` under the same bounded duration rule.
   """
+
+  @key_source {:or,
+               [
+                 {:tuple, [{:in, [:client, :argument, :attribute, :external]}, :atom]},
+                 {:tuple, [{:literal, :verified}, :atom, :module]},
+                 {:tuple, [{:literal, :minted}, :module]}
+               ]}
+  @scope_component {:or,
+                    [
+                      {:tuple, [{:in, [:argument, :attribute]}, :atom]},
+                      {:tuple, [{:literal, :tenant}, :module]},
+                      {:tuple, [{:literal, :static}, :string]}
+                    ]}
+  @duration_unit {:in, [:second, :minute, :hour, :day]}
+  @retention_type {:or, [:pos_integer, {:tuple, [:pos_integer, @duration_unit]}]}
+  @window_duration_type {:or, [:non_neg_integer, {:tuple, [:non_neg_integer, @duration_unit]}]}
+  @fingerprint_options [
+    arguments: [type: {:list, :atom}, default: []],
+    attributes: [type: {:list, :atom}, default: []]
+  ]
+  @window_options [
+    max_age: [type: @window_duration_type, required: true],
+    clock_skew: [type: @window_duration_type, required: true],
+    retain_for: [type: @window_duration_type]
+  ]
+  @limit_options Enum.map(
+                   AshOnetime.Codec.protect_only_ceilings() ++
+                     Keyword.new(AshOnetime.Codec.hard_limits()),
+                   fn
+                     {:verifier_timeout_ms, _ceiling} ->
+                       {:verifier_timeout_ms, [type: :pos_integer]}
+
+                     {name, ceiling} ->
+                       {name, [type: :pos_integer, default: ceiling]}
+                   end
+                 )
 
   @response %Spark.Dsl.Entity{
     name: :response,
@@ -160,6 +198,7 @@ defmodule AshOnetime.Resource do
     describe: "Protects one effectful action with explicit keyed-effect semantics.",
     target: AshOnetime.Resource.Protection,
     args: [:action],
+    identifier: :action,
     entities: [response: [@response], recovery: [@recovery]],
     singleton_entity_keys: [:response, :recovery],
     schema: [
@@ -169,42 +208,47 @@ defmodule AshOnetime.Resource do
         doc: "The name of the Ash action to protect (a create, update, destroy, or action)."
       ],
       strategy: [
-        type: :atom,
+        type: {:in, [:idempotency, :one_time_nonce]},
+        required: true,
         doc:
           "The keyed-effect strategy: `:idempotency` (replay-safe, stores a response) or " <>
             "`:one_time_nonce` (single-use, no stored response). Every protection must declare one."
       ],
       scope: [
-        type: {:list, :any},
+        type: {:list, @scope_component},
+        required: true,
         doc:
           "The nonempty identity scope that partitions keyed effects. Components are static " <>
             "strings, tenant/attribute references, or resolver modules; missing scope is an error."
       ],
       key: [
-        type: :any,
+        type: {:or, [@key_source, {:list, @key_source}]},
+        required: true,
         doc:
           "The key source that names a single keyed effect within the scope: a client " <>
             "idempotency argument, a verified proof, or a minted token."
       ],
       fingerprint: [
         type: :keyword_list,
+        keys: @fingerprint_options,
         doc:
           "Optional content fingerprint (`arguments:` / `attributes:` lists) that " <>
             "distinguishes distinct effects under the same key."
       ],
       retention: [
-        type: :any,
+        type: @retention_type,
         doc:
           "How long a stored idempotent response is retained before it may be re-executed, " <>
             "as a `{count, unit}` tuple (e.g. `{24, :hour}`)."
       ],
       response_retention: [
-        type: :any,
+        type: @retention_type,
         doc:
           "Replay-response lifetime as a `{count, unit}` tuple. Defaults to `retention` and cannot exceed it. Expiry preserves the claim and returns `:response_expired`."
       ],
       window: [
         type: :keyword_list,
+        keys: @window_options,
         doc:
           "Nonce acceptance bounds: `max_age:` and `clock_skew:` as `{count, unit}` tuples. " <>
             "Optional `retain_for:` uses the same duration syntax, defaults to `max_age`, " <>
@@ -269,7 +313,7 @@ defmodule AshOnetime.Resource do
             "`:fail_closed` (reject) or `:execute_untracked` (run once with telemetry, no replay safety)."
       ],
       limits: [
-        type: :keyword_list,
+        type: {:keyword_list, @limit_options},
         default: [],
         doc:
           "The single, unified vocabulary of size bounds for this protection. Valid keys: " <>

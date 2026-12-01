@@ -43,6 +43,20 @@ defmodule AshOnetime.Test.Support.BoundaryResource do
       argument :context_tenant, :string, allow_nil?: false
 
       change {AshOnetime.Boundary.Change,
+              query: {:all, [tag: {:attribute, :context_tag}, type: "record"]},
+              cutoff: {:argument, :context_cutoff},
+              facts: {:argument, :context_facts},
+              tenant: {:argument, :context_tenant}}
+    end
+
+    create :record_with_missing_tag do
+      accept [:context_tag]
+
+      argument :context_cutoff, :integer, allow_nil?: false
+      argument :context_facts, {:array, :map}, allow_nil?: false
+      argument :context_tenant, :string, allow_nil?: false
+
+      change {AshOnetime.Boundary.Change,
               query: {:all, [tag: {:argument, :context_tag}, type: "record"]},
               cutoff: {:argument, :context_cutoff},
               facts: {:argument, :context_facts},

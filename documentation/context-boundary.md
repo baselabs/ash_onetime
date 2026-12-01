@@ -92,13 +92,15 @@ and decides again.
 
 ## On a create action
 
-`AshOnetime.Boundary.Change` places the same append on a create action. The query,
-cutoff, facts, and tenant resolve from literals or `{:argument, name}` /
-`{:attribute, name}` references, so the caller's read results ride in as action input:
+`AshOnetime.Boundary.Change` places the same append on a create action. Query leaves
+and tenant can be literals or `{:argument, name}` and `{:attribute, name}` references.
+Cutoff and facts use references. Each reference reads its declared source. A missing
+value refuses the action.
 
 ```elixir
 create :refund do
   accept [:capture_id, :amount]
+  argument :context_tag, :string, allow_nil?: false
   argument :context_cutoff, :integer, allow_nil?: false
   argument :context_facts, {:array, :map}, allow_nil?: false
 
