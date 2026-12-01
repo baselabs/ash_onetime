@@ -57,6 +57,18 @@ defmodule AshOnetime.Test.ActionExamples.GenericRun do
   end
 end
 
+defmodule AshOnetime.Test.ActionExamples.EchoReactor do
+  @moduledoc false
+  use Reactor
+
+  input :value
+
+  step :echo do
+    argument :value, input(:value)
+    run fn %{value: value}, _context -> {:ok, value} end
+  end
+end
+
 defmodule AshOnetime.Test.ActionExamples.Notifier do
   @moduledoc false
   use Ash.Notifier
@@ -341,6 +353,13 @@ defmodule AshOnetime.Test.ActionExamples.Resource do
       run {AshOnetime.Test.ActionExamples.GenericRun, []}
     end
 
+    action :redeem_reactor, :integer do
+      transaction? true
+      argument :value, :integer, allow_nil?: false
+      argument :request_key, :string, allow_nil?: false
+      run AshOnetime.Test.ActionExamples.EchoReactor
+    end
+
     action :redeem_other, :integer do
       transaction? true
       argument :value, :integer, allow_nil?: false
@@ -471,6 +490,20 @@ defmodule AshOnetime.Test.ActionExamples.Resource do
     end
 
     protect :redeem do
+      strategy :idempotency
+      scope([{:static, "redeem"}])
+      key({:client, :request_key})
+      fingerprint(arguments: [:value], attributes: [])
+
+      response(AshOnetime.Test.Support.ResponseCodec,
+        fields: [],
+        classify: AshOnetime.Test.Support.ResponseClassifier
+      )
+
+      retention(3_600)
+    end
+
+    protect :redeem_reactor do
       strategy :idempotency
       scope([{:static, "redeem"}])
       key({:client, :request_key})

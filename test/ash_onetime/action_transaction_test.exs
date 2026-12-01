@@ -155,6 +155,16 @@ defmodule AshOnetime.ActionTransactionTest do
     end
   end
 
+  test "an inferred Reactor executes through Ash and the protected result replays", %{
+    prefix: prefix
+  } do
+    arguments = %{value: 19, request_key: "reactor-once"}
+
+    assert {:ok, 19} = run_generic(prefix, :redeem_reactor, arguments)
+    assert {:ok, 19} = run_generic(prefix, :redeem_reactor, arguments)
+    assert table_count(prefix, "ash_onetime_idempotency_claims") == 1
+  end
+
   @tag actual_telemetry_mutation: true
   test "actual admission paths emit every closed telemetry family", %{prefix: prefix} do
     events = [
