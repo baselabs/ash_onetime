@@ -164,16 +164,18 @@ defmodule AshOnetime.OperationHoldTest do
 
   test "hold placement and release reject malformed references and exact-option violations",
        ctx do
+    message = "hold reference must be a valid 1..255-byte UTF-8 binary without NUL"
+
     for ref <- [nil, "", <<255>>, <<0>>, String.duplicate("x", 256), :invalid, 123] do
       assert {:ok, :ok} =
                Repo.transaction(fn ->
                  assert {:execute, admission} =
                           Transaction.idempotency(Repo, options(ctx.prefix, inspect(ref)))
 
-                 assert {:error, %Error{code: :invalid_request}} =
+                 assert {:error, %Error{code: :invalid_request, message: ^message}} =
                           Transaction.complete(admission, "response", hold: ref)
 
-                 assert {:error, %Error{code: :invalid_request}} =
+                 assert {:error, %Error{code: :invalid_request, message: ^message}} =
                           Transaction.release(Repo,
                             prefix: ctx.prefix,
                             partition: "global",

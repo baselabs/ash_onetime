@@ -793,4 +793,27 @@ defmodule AshOnetime.CompileFixturesTest do
       facts -> flunk("expected exactly one #{prefix} marker, got #{inspect(facts)}\n#{output}")
     end
   end
+  test "protected actions compile with a Reactor that calls the same resource" do
+    files =
+      Enum.map(["reactor_ticket.exs", "ticket_reactor.exs"], fn name ->
+        Path.join([__DIR__, "compile_fixtures", name])
+      end)
+
+    ticket = AshOnetime.CompileFixtures.ReactorTicket
+    reactor = AshOnetime.CompileFixtures.TicketReactor
+    assert {:ok, modules, _warnings} = Kernel.ParallelCompiler.compile(files)
+    assert ticket in modules
+    assert reactor in modules
+
+    assert %{run: {AshOnetime.GenericAction, inferred}} =
+             Ash.Resource.Info.action(ticket, :redeem_inferred)
+
+    assert inferred[:original] == {reactor, []}
+
+    assert %{run: {AshOnetime.GenericAction, explicit}} =
+             Ash.Resource.Info.action(ticket, :redeem_explicit)
+
+    assert explicit[:original] == Ash.Resource.Actions.Implementation.Builtins.reactor(reactor)
+  end
+
 end

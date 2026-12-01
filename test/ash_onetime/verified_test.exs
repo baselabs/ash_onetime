@@ -101,6 +101,24 @@ defmodule AshOnetime.VerifiedTest do
     end
   end
 
+  test "diagnostics list all missing or unexpected option names" do
+    assert {:error, "verified facts require [:key, :issued_at, :verifier_id]"} =
+             Verified.new([])
+
+    assert {:error, "verified facts require [:issued_at, :verifier_id]"} =
+             Verified.new(verifier: "untrusted", key: "nonce-1")
+
+    assert {:error,
+            "verified facts accept only [:key, :issued_at, :verifier_id, :expires_at]; got [:verifier, :expiry]"} =
+             Verified.new(
+               key: "nonce-1",
+               issued_at: @issued_at,
+               verifier_id: @verifier_id,
+               verifier: "untrusted",
+               expiry: "untrusted"
+             )
+  end
+
   @tag :verified_key_validation_mutation
   test "rejects a key that is not a non-empty binary" do
     for key <- [:nonce, "", 123, nil] do
