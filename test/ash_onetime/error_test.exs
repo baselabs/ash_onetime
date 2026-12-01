@@ -115,10 +115,10 @@ defmodule AshOnetime.ErrorTest do
       assert result == :matched
     end
 
-    test "class field is :invalid (leaf error, not a class wrapper)" do
+    test "a framework error is still a Splode leaf" do
       error = Error.new(:store_invariant, "invariant violated")
 
-      assert error.class == :invalid
+      assert error.class == :framework
       assert Error.splode_error?() == true
       assert Error.error_class?() == false
     end
