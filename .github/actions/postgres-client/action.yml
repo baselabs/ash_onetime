@@ -14,7 +14,8 @@ runs:
   using: composite
   steps:
     # The runner image ships PostgreSQL 16 client tools and removes the PGDG source it
-    # installed them from. Dump-restore proofs need the server's major version.
+    # installed them from; its postgresql-client-common keeps the PGDG signing key.
+    # Dump-restore proofs need the server's major version.
     - name: Install the pinned PostgreSQL client
       shell: bash
       env:
@@ -23,15 +24,13 @@ runs:
         PGDG_KEY: ${{ inputs.pgdg-key }}
       run: |
         major="${VERSION%%.*}"
-        key="$RUNNER_TEMP/pgdg.asc"
-        curl -fsSLo "$key" https://www.postgresql.org/media/keys/ACCC4CF8.asc
+        key=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
         actual=$(gpg --show-keys --with-colons "$key" | awk -F: '$1 == "fpr" { print $10; exit }')
         if [ "$actual" != "$PGDG_KEY" ]; then
           echo "PGDG signing key $actual is not the pinned $PGDG_KEY" >&2
           exit 1
         fi
         sudo gpg --dearmor --yes -o /usr/share/keyrings/pgdg.gpg "$key"
-        rm -f "$key"
         echo "deb [signed-by=/usr/share/keyrings/pgdg.gpg] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
           | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
         sudo apt-get update -q

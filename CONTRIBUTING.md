@@ -12,9 +12,8 @@ per-job containers do.
 Every database job uses [the shared PostgreSQL action](.github/actions/postgres/action.yml).
 Qualification and all other database lanes use the single checked-in
 [engine reference](.github/postgres.ref), which currently selects PostgreSQL
-18.6. Before pulling or starting it, the action anonymously resolves the public
-`ghcr.io/baselabs/postgres:current` digest, refuses a mismatch, and pulls the checked reference
-by digest. It never pulls the moving tag or reads private infra or runner configuration.
+18.6. The action pulls that reference by digest. It never pulls a moving tag or reads
+private infra or runner configuration.
 
 The action starts the engine with `--entrypoint baselabs-test-postgres`, the shape infra
 qualifies; that command runs as the image's PostgreSQL user. The action
