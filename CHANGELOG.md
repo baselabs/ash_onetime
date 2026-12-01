@@ -4,6 +4,19 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased — 2.0.0
 
+- A context-boundary change reads each reference from its declared Ash argument or attribute.
+  Missing references refuse the action. Boundary appends, admission, completion and hold release
+  forward the changeset timeout to caller-owned SQL. Direct boundary appends accept `:timeout`.
+- Protected generic Reactor actions retain Ash's runner and input checks. Resource declarations
+  validate option shapes through Spark and report the fact-table declaration's source location.
+  The formatter exports the extension's DSL calls for consumers.
+- Error leaves carry Ash's invalid, forbidden, framework or unknown class according to the
+  failure. Package codes and fixed messages remain stable. The HTTP guide maps unavailable
+  outcomes to 503 and persisted-response and signing faults to 500.
+- The ETS cache requires a positive entry cap. Cache startup returns Spark option errors. Token
+  verification, Plug initialization and action changes reject unknown options. Malformed
+  boundary option lists return `:invalid_request`.
+
 - Raise the Ash security floor to `>= 3.38.1 and < 4.0.0` for
   [EEF-CVE-2026-120299](https://cna.erlef.org/osv/EEF-CVE-2026-120299.html),
   an input validation bypass in `Ash.Type.Keyword`. This floor also includes the keyset pagination

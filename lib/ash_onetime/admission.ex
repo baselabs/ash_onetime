@@ -415,7 +415,7 @@ defmodule AshOnetime.Admission do
          resource: subject.resource,
          action: subject.action.name,
          request: request,
-         target: target,
+         target: %{target | query_timeout: Map.get(subject, :timeout)},
          contract: contract,
          external_lock_timeout_ms: protection.external_lock_timeout_ms,
          hold: protection.hold,
@@ -1442,11 +1442,8 @@ defmodule AshOnetime.Admission do
     _kind, _reason -> {:error, :callback_failed}
   end
 
-  defp put_private(%Ash.ActionInput{} = subject, key, value),
-    do: Ash.ActionInput.set_context(subject, %{private: %{key => value}})
-
-  defp put_private(%Ash.Changeset{} = subject, key, value),
-    do: Ash.Changeset.set_context(subject, %{private: %{key => value}})
+  defp put_private(subject, key, value),
+    do: Ash.Subject.set_context(subject, %{private: %{key => value}})
 
   if @allow_admission_override do
     defp store, do: Process.get({__MODULE__, :test_store}) || AshOnetime.Store

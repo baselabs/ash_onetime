@@ -3,7 +3,6 @@ defmodule AshOnetime.Resource.Verifier do
   use Spark.Dsl.Verifier
 
   alias Ash.Resource.Info, as: ResourceInfo
-  alias AshOnetime.Resource.ContextBoundary
   alias Spark.Dsl.Verifier
   alias Spark.Error.DslError
 
@@ -18,76 +17,9 @@ defmodule AshOnetime.Resource.Verifier do
         %{ordered: [], by_action: %{}}
       )
 
-    case verify_index_count(dsl_state, raw, index) do
-      :ok ->
-        with :ok <- verify_required_shape(dsl_state, index.ordered),
-             :ok <- verify_context_boundary(dsl_state) do
-          verify_wrappers(dsl_state, index.ordered)
-        end
-
-      error ->
-        error
+    with :ok <- verify_index_count(dsl_state, raw, index) do
+      verify_wrappers(dsl_state, index.ordered)
     end
-  end
-
-  # The fact table lives in the resource's own PostgreSQL schema, resolved the
-  # same way the claims store resolves its target — a non-Postgres resource
-  # cannot back one, and the table name must be a valid unreserved identifier
-  # (the same rules the migration generator enforces).
-  defp verify_context_boundary(dsl_state) do
-    case Verifier.get_option(dsl_state, [:context_boundary], :fact_table, nil) do
-      nil ->
-        :ok
-
-      fact_table ->
-        postgres? = Verifier.get_persisted(dsl_state, :data_layer) == AshPostgres.DataLayer
-
-        case {postgres?, ContextBoundary.validate_fact_table(fact_table)} do
-          {false, _} ->
-            {:error,
-             context_boundary_error(dsl_state, "context_boundary requires AshPostgres.DataLayer")}
-
-          {_, {:ok, _validated}} ->
-            :ok
-
-          {_, {:error, message}} ->
-            {:error, context_boundary_error(dsl_state, message)}
-        end
-    end
-  end
-
-  defp context_boundary_error(dsl_state, message) do
-    DslError.exception(
-      module: Verifier.get_persisted(dsl_state, :module),
-      path: [:context_boundary],
-      message: message
-    )
-  end
-
-  # Recheck explicit strategy, nonempty scope, and key after transformation.
-  # Malformed protections must fail compilation even if a transformer check regresses.
-  # This pure validator returns :ok or a DslError.
-  # It cannot grant admission or supply trusted runtime facts.
-  @doc false
-  def verify_required_shape(dsl_state, protections) do
-    Enum.reduce_while(protections, :ok, fn protection, :ok ->
-      cond do
-        is_nil(protection.strategy) ->
-          {:halt, verifier_error(dsl_state, "strategy is required and has no default")}
-
-        protection.strategy not in [:idempotency, :one_time_nonce] ->
-          {:halt, verifier_error(dsl_state, "strategy must be :idempotency or :one_time_nonce")}
-
-        is_nil(protection.scope) ->
-          {:halt, verifier_error(dsl_state, "scope is required and has no global fallback")}
-
-        is_nil(protection.key) ->
-          {:halt, verifier_error(dsl_state, "key is required")}
-
-        true ->
-          {:cont, :ok}
-      end
-    end)
   end
 
   defp verify_index_count(dsl_state, raw, index) do
@@ -172,6 +104,7 @@ defmodule AshOnetime.Resource.Verifier do
      DslError.exception(
        module: Verifier.get_persisted(dsl_state, :module),
        path: [:onetime],
+       location: Spark.Dsl.Transformer.get_section_anno(dsl_state, [:onetime]),
        message: message
      )}
   end

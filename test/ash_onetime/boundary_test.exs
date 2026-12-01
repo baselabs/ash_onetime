@@ -513,7 +513,9 @@ defmodule AshOnetime.BoundaryTest do
 
     assert {:error, error} = result
     assert Error.code(error) == :invalid_request
-    assert {:ok, %{facts: []}} = Boundary.read(BoundaryResource, {:tag, "context"}, tenant: tenant)
+
+    assert {:ok, %{facts: []}} =
+             Boundary.read(BoundaryResource, {:tag, "context"}, tenant: tenant)
   end
 
   describe "Ash change surface" do

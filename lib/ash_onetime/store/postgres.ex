@@ -35,6 +35,7 @@ defmodule AshOnetime.Store.Postgres do
       :dynamic_repo,
       :prefix,
       :logical_partition,
+      :query_timeout,
       context_multitenant?: false
     ]
 
@@ -43,6 +44,7 @@ defmodule AshOnetime.Store.Postgres do
             dynamic_repo: atom() | pid(),
             prefix: binary() | nil,
             logical_partition: binary(),
+            query_timeout: timeout() | nil,
             context_multitenant?: boolean()
           }
   end
@@ -224,6 +226,8 @@ defmodule AshOnetime.Store.Postgres do
     do: Result.failure(:invalid_request, :not_started, :not_applicable)
 
   defp committed_outcome_transaction(target, claim, outcome, lock_timeout_ms) do
+    target = %{target | query_timeout: nil}
+
     with_dynamic_repo(target, fn ->
       target.repo_module.transaction(
         fn -> insert_outcome(target, claim, outcome, lock_timeout_ms) end,
@@ -705,7 +709,7 @@ defmodule AshOnetime.Store.Postgres do
       if target.repo_module.in_transaction?() do
         Result.failure(:in_transaction, :not_started, :open)
       else
-        select_committed_state(target, claim)
+        select_committed_state(%{target | query_timeout: nil}, claim)
       end
     end)
   end
@@ -1497,6 +1501,8 @@ defmodule AshOnetime.Store.Postgres do
   end
 
   defp committed_claim_transaction(target, request, lock_timeout_ms) do
+    target = %{target | query_timeout: nil}
+
     with_dynamic_repo(target, fn ->
       run_committed_claim_transaction(target, request, lock_timeout_ms)
     end)
@@ -2084,8 +2090,10 @@ defmodule AshOnetime.Store.Postgres do
   defp dispatched_query(target, sql, parameters) do
     Process.put(@phase_key, :sent)
 
+    options = if is_nil(target.query_timeout), do: [], else: [timeout: target.query_timeout]
+
     # rule:r_iso_backend_copy
-    case SQL.query(target.dynamic_repo, sql, parameters) do
+    case SQL.query(target.dynamic_repo, sql, parameters, options) do
       {:ok, result} ->
         {:ok, result}
 

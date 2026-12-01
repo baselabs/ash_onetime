@@ -50,6 +50,9 @@ defmodule MyAppWeb.OnetimeErrors do
   @moduledoc false
 
   @client_statuses %{
+    context_changed: :conflict,
+    claim_not_found: :not_found,
+    invalid_request: :bad_request,
     nonce_already_used: :conflict,
     response_expired: :gone,
     key_reused_with_different_request: :conflict,
@@ -61,10 +64,6 @@ defmodule MyAppWeb.OnetimeErrors do
     key_unavailable: :unprocessable_entity,
     key_unusable: :unprocessable_entity,
     outside_window: :unprocessable_entity,
-    custody_unavailable: :service_unavailable,
-    custody_timeout: :service_unavailable,
-    custody_contract_violation: :internal_server_error,
-    verifier_contract_violation: :internal_server_error,
     key_not_found: :not_found,
     scope_unavailable: :unprocessable_entity,
     invalid_key: :unprocessable_entity,
@@ -82,7 +81,6 @@ defmodule MyAppWeb.OnetimeErrors do
     noncanonical_encoding: :unprocessable_entity,
     noncanonical_envelope: :unprocessable_entity,
     invalid_signature: :unprocessable_entity,
-    signing_failed: :unprocessable_entity,
     invalid_message: :unprocessable_entity,
     algorithm_mismatch: :unprocessable_entity,
     unsupported_algorithm: :unprocessable_entity,
@@ -98,18 +96,18 @@ defmodule MyAppWeb.OnetimeErrors do
     reserved_verification_input: :unprocessable_entity,
     response_rejected: :unprocessable_entity,
     response_rollback: :unprocessable_entity,
-    response_fields_invalid: :unprocessable_entity,
-    response_value_invalid: :unprocessable_entity,
-    response_codec_mismatch: :unprocessable_entity,
-    response_contract_mismatch: :unprocessable_entity,
-    external_effect_unavailable: :unprocessable_entity,
-    external_recovery_unavailable: :unprocessable_entity,
     executing_only_in_transaction: :unprocessable_entity,
     executing_only_refused: :unprocessable_entity,
     executing_only_requires_call: :unprocessable_entity
   }
 
   @retryable_codes [
+    :boundary_unavailable,
+    :outcome_unrecorded,
+    :custody_unavailable,
+    :custody_timeout,
+    :external_recovery_unavailable,
+    :external_effect_unavailable,
     :verification_timeout,
     :outcome_unknown,
     :admission_unavailable,
@@ -124,6 +122,14 @@ defmodule MyAppWeb.OnetimeErrors do
   ]
 
   @server_codes [
+    :recovery_context_invalid,
+    :custody_contract_violation,
+    :verifier_contract_violation,
+    :response_contract_mismatch,
+    :response_codec_mismatch,
+    :response_value_invalid,
+    :response_fields_invalid,
+    :signing_failed,
     :install_mismatch,
     :store_invariant,
     :replay_relationship_change,
@@ -145,8 +151,7 @@ defmodule MyAppWeb.OnetimeErrors do
     :not_in_transaction,
     :in_transaction,
     :unsupported_isolation,
-    :corrupt_payload,
-    :invalid_request
+    :corrupt_payload
   ]
 
   @known_codes Map.keys(@client_statuses) ++ @retryable_codes ++ @server_codes

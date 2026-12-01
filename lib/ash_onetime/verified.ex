@@ -20,8 +20,13 @@ defmodule AshOnetime.Verified do
   # byte cap exists because the key bound is per-action configuration in
   # admission, not a property of the type.
   @max_verifier_id_bytes 128
-  @required_keys @enforce_keys
-  @known_keys @enforce_keys ++ [:expires_at]
+  @options Spark.Options.new!(
+             # rule:verified-missing-required
+             key: [type: :string, required: true],
+             issued_at: [type: {:struct, DateTime}, required: true],
+             verifier_id: [type: :string, required: true],
+             expires_at: [type: {:or, [{:struct, DateTime}, {:literal, nil}]}, default: nil]
+           )
 
   @opaque t :: %__MODULE__{
             key: binary(),
@@ -50,6 +55,7 @@ defmodule AshOnetime.Verified do
   @spec new(keyword()) :: {:ok, t()} | {:error, String.t()}
   def new(fields) when is_list(fields) do
     with :ok <- well_formed(fields),
+         {:ok, fields} <- validate_options(fields),
          {:ok, key} <- mint_key(fields),
          {:ok, issued_at} <- mint_issued_at(fields),
          {:ok, verifier_id} <- mint_verifier_id(fields),
@@ -77,33 +83,43 @@ defmodule AshOnetime.Verified do
         {:error, "verified facts must contain unique keys"}
 
       true ->
-        check_keys(Keyword.keys(fields))
-    end
-  end
-
-  defp check_keys(keys) do
-    # rule:verified-missing-required
-    missing = Enum.uniq(@required_keys -- keys)
-    # rule:verified-unknown-keys
-    unknown = Enum.uniq(keys -- @known_keys)
-
-    cond do
-      missing != [] ->
-        {:error, "verified facts require #{inspect(missing)}"}
-
-      unknown != [] ->
-        {:error, "verified facts accept only #{inspect(@known_keys)}; got #{inspect(unknown)}"}
-
-      true ->
         :ok
     end
   end
 
+  defp validate_options(fields) do
+    # rule:verified-unknown-keys
+    case Spark.Options.validate(fields, @options) do
+      {:ok, validated} -> {:ok, validated}
+      {:error, %Spark.Options.ValidationError{key: key}} -> option_error(key, fields)
+    end
+  end
+
+  defp option_error(key, fields) when key in @enforce_keys do
+    if Keyword.has_key?(fields, key),
+      do: invalid_field(key),
+      else: {:error, "verified facts require #{inspect([key])}"}
+  end
+
+  defp option_error(:expires_at, _fields), do: invalid_field(:expires_at)
+
+  defp option_error(_key, _fields),
+    do: {:error, "verified facts accept only :key, :issued_at, :verifier_id and :expires_at"}
+
+  defp invalid_field(:key), do: {:error, "key must be a non-empty binary"}
+  defp invalid_field(:issued_at), do: {:error, "issued_at must be a DateTime"}
+  defp invalid_field(:expires_at), do: {:error, "expires_at must be a DateTime or nil"}
+
+  defp invalid_field(:verifier_id),
+    do:
+      {:error,
+       "verifier_id must be a non-empty binary of at most #{@max_verifier_id_bytes} bytes"}
+
   defp mint_key(fields) do
     case Keyword.fetch!(fields, :key) do
       # rule:verified-key-validation
-      key when is_binary(key) and byte_size(key) > 0 -> {:ok, key}
-      _other -> {:error, "key must be a non-empty binary"}
+      key when byte_size(key) > 0 -> {:ok, key}
+      _other -> invalid_field(:key)
     end
   end
 
@@ -114,21 +130,18 @@ defmodule AshOnetime.Verified do
     if representable_datetime?(issued_at) do
       {:ok, issued_at}
     else
-      {:error, "issued_at must be a DateTime"}
+      invalid_field(:issued_at)
     end
   end
 
   defp mint_verifier_id(fields) do
     case Keyword.fetch!(fields, :verifier_id) do
       # rule:verified-verifier-id-bound
-      verifier_id
-      when is_binary(verifier_id) and byte_size(verifier_id) > 0 and
-             byte_size(verifier_id) <= @max_verifier_id_bytes ->
+      verifier_id when byte_size(verifier_id) in 1..@max_verifier_id_bytes ->
         {:ok, verifier_id}
 
       _other ->
-        {:error,
-         "verifier_id must be a non-empty binary of at most #{@max_verifier_id_bytes} bytes"}
+        invalid_field(:verifier_id)
     end
   end
 
@@ -139,7 +152,7 @@ defmodule AshOnetime.Verified do
       is_nil(expires_at) -> {:ok, nil}
       representable_datetime?(expires_at) -> mint_expiry_order(expires_at, issued_at)
       # rule:verified-expires-at-validation
-      true -> {:error, "expires_at must be a DateTime or nil"}
+      true -> invalid_field(:expires_at)
     end
   end
 

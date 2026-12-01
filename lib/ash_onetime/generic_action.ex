@@ -5,12 +5,23 @@ defmodule AshOnetime.GenericAction do
 
   alias Ash.Resource.Actions.Implementation
 
+  @opt_schema [protection: [type: {:struct, AshOnetime.Resource.Protection}, required: true]]
+
+  @doc false
+  def opt_schema, do: @opt_schema
+
+  opt_schema = @opt_schema
+
+  defmodule Opts do
+    @moduledoc false
+    use Spark.Options.Validator, schema: opt_schema
+  end
+
   @impl Ash.Resource.Preparation
   def init(opts) do
-    if match?(%AshOnetime.Resource.Protection{}, opts[:protection]) do
-      {:ok, opts}
-    else
-      {:error, "missing normalized protection"}
+    case Opts.validate(opts) do
+      {:ok, options} -> {:ok, Opts.to_options(options)}
+      {:error, error} -> {:error, Exception.message(error)}
     end
   end
 

@@ -99,6 +99,21 @@ defmodule AshOnetime.PhoenixDocumentationTest do
     refute rendered =~ "provider returned a classified reason"
   end
 
+  test "the error guide records the class of each documented package code" do
+    rows =
+      Regex.scan(
+        ~r/^\| `:(\w+)` \| [^|]+ \| `:(\w+)` \|/m,
+        File.read!(@errors_guide)
+      )
+
+    assert length(rows) == map_size(documented_statuses!())
+
+    for [_row, code, class] <- rows do
+      error = Error.new(String.to_atom(code), "fixed message")
+      assert Atom.to_string(error.class) == class
+    end
+  end
+
   defp compile_guide_helper! do
     source = File.read!(@phoenix_guide)
 
@@ -137,6 +152,7 @@ defmodule AshOnetime.PhoenixDocumentationTest do
     rows
   end
 
+  defp status_number!(:bad_request), do: 400
   defp status_number!(:unauthorized), do: 401
   defp status_number!(:not_found), do: 404
   defp status_number!(:conflict), do: 409

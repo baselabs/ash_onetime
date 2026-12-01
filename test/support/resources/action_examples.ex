@@ -61,7 +61,7 @@ defmodule AshOnetime.Test.ActionExamples.EchoReactor do
   @moduledoc false
   use Reactor
 
-  input :value
+  input(:value)
 
   step :echo do
     argument :value, input(:value)

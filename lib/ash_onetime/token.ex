@@ -49,6 +49,14 @@ defmodule AshOnetime.Token do
 
   @body_fields ~w(algorithm expires_at issued_at key key_id namespace)
   @envelope_fields ~w(body signature)
+  @verify_options Spark.Options.new!(
+                    algorithm: [type: {:in, [:hmac_sha256, :ed25519]}, required: true],
+                    namespace: [type: :string, required: true],
+                    max_age: [type: :non_neg_integer, required: true],
+                    skew: [type: :non_neg_integer, default: 0],
+                    custody_context: [type: :any],
+                    clock: [type: :module]
+                  )
 
   @type result(value) :: {:ok, value} | {:error, Error.t()}
 
@@ -120,6 +128,7 @@ defmodule AshOnetime.Token do
   Options must supply `:algorithm`, `:namespace` and `:max_age`, and may supply
   `:skew` (default 0) and `:custody_context`. Body validation, expectation binding,
   window validation and exact signature length checks happen before custody runs.
+  Unknown options return a fixed error.
   Only custody's exact `:ok` accepts the signature. Custody failures have fixed
   package messages and empty details; holder diagnostics never escape.
   """
@@ -127,13 +136,13 @@ defmodule AshOnetime.Token do
   def verify(encoded, custody, options)
       when is_binary(encoded) and is_atom(custody) and is_list(options) do
     with :ok <- check_token_size(encoded),
-         true <- Keyword.keyword?(options),
-         {:ok, expected_algorithm} <- fetch_algorithm(options),
-         {:ok, expected_namespace} <- fetch_identifier(options, :namespace, :invalid_namespace),
+         {:ok, options} <- verification_options(options),
+         expected_namespace = options[:namespace],
+         :ok <- validate_identifier(expected_namespace, :invalid_namespace, :namespace),
          {:ok, raw} <- decode_wire(encoded),
          {:ok, body, signature} <- decode_envelope(raw),
          {:ok, token} <- token_from_body(body),
-         :ok <- bind_expected(token, expected_algorithm, expected_namespace),
+         :ok <- bind_expected(token, options[:algorithm], expected_namespace),
          :ok <- validate_window(token, options),
          :ok <- signature_length(token.algorithm, signature, :invalid_signature),
          {:ok, body_bytes} <- Canonical.encode(body),
@@ -146,12 +155,6 @@ defmodule AshOnetime.Token do
              Keyword.get(options, :custody_context)
            ) do
       {:ok, token}
-    else
-      false ->
-        {:error, Error.new(:invalid_options, "verification options must be a keyword list")}
-
-      {:error, %Error{} = error} ->
-        {:error, error}
     end
   end
 
@@ -274,11 +277,58 @@ defmodule AshOnetime.Token do
     end
   end
 
+  defp verification_options(options) do
+    if Keyword.keyword?(options) do
+      case Spark.Options.validate(options, @verify_options) do
+        {:ok, validated} ->
+          {:ok, validated}
+
+        {:error, %Spark.Options.ValidationError{key: key}} ->
+          verification_option_error(key, options)
+      end
+    else
+      {:error, Error.new(:invalid_options, "verification options must be a keyword list")}
+    end
+  end
+
+  defp verification_option_error(key, options) when key in [:algorithm, :namespace, :max_age] do
+    if Keyword.has_key?(options, key),
+      do: invalid_verification_option(key),
+      else: {:error, missing_option(key)}
+  end
+
+  defp verification_option_error(key, _options), do: invalid_verification_option(key)
+
+  defp invalid_verification_option(:algorithm), do: validate_algorithm(nil)
+
+  defp invalid_verification_option(:namespace),
+    do: validate_identifier(nil, :invalid_namespace, :namespace)
+
+  defp invalid_verification_option(key) when key in [:max_age, :skew],
+    do: {:error, Error.new(:invalid_option, "option must be non-negative", %{option: key})}
+
+  defp invalid_verification_option([:evaluated_at]),
+    do:
+      {:error, Error.new(:invalid_options, "verification evaluation time is library-controlled")}
+
+  if @allow_clock_override do
+    defp invalid_verification_option(:clock),
+      do: {:error, Error.new(:invalid_evaluated_at, "trusted clock module is invalid")}
+  end
+
+  defp invalid_verification_option(_key),
+    do: {:error, Error.new(:invalid_options, "verification options are invalid")}
+
   defp validate_window(token, options) do
-    with {:ok, max_age} <- fetch_non_negative_integer(options, :max_age),
-         {:ok, skew} <- optional_non_negative_integer(options, :skew, 0),
-         {:ok, evaluated_at} <- evaluated_at(options),
-         :ok <- Window.validate(token.issued_at, token.expires_at, evaluated_at, max_age, skew) do
+    with {:ok, evaluated_at} <- verification_clock(options),
+         :ok <-
+           Window.validate(
+             token.issued_at,
+             token.expires_at,
+             evaluated_at,
+             options[:max_age],
+             options[:skew]
+           ) do
       :ok
     else
       {:error, %Error{} = error} -> {:error, error}
@@ -290,14 +340,6 @@ defmodule AshOnetime.Token do
     case Keyword.fetch(options, :issued_at) do
       {:ok, value} -> validate_datetime(value, :invalid_issued_at)
       :error -> trusted_now(Keyword.get(options, :clock, Clock), :invalid_issued_at)
-    end
-  end
-
-  defp evaluated_at(options) do
-    if Keyword.has_key?(options, :evaluated_at) do
-      {:error, Error.new(:invalid_options, "verification evaluation time is library-controlled")}
-    else
-      verification_clock(options)
     end
   end
 
@@ -442,29 +484,6 @@ defmodule AshOnetime.Token do
 
   defp optional_unix_to_datetime(nil), do: {:ok, nil}
   defp optional_unix_to_datetime(unix), do: unix_to_datetime(unix, :invalid_expires_at)
-
-  defp fetch_non_negative_integer(options, name) do
-    case Keyword.fetch(options, name) do
-      {:ok, value} when is_integer(value) and value >= 0 ->
-        {:ok, value}
-
-      {:ok, _value} ->
-        {:error, Error.new(:invalid_option, "option must be non-negative", %{option: name})}
-
-      :error ->
-        {:error, missing_option(name)}
-    end
-  end
-
-  defp optional_non_negative_integer(options, name, default) do
-    case Keyword.get(options, name, default) do
-      value when is_integer(value) and value >= 0 ->
-        {:ok, value}
-
-      _value ->
-        {:error, Error.new(:invalid_option, "option must be non-negative", %{option: name})}
-    end
-  end
 
   defp custody_sign(custody, token, bytes, context) do
     case custody_call(custody, :sign, token.algorithm, [

@@ -45,8 +45,18 @@ defmodule AshOnetime.Boundary do
   @default_read_limit 256
   @max_read_limit 1_000
 
-  @read_options ~w(tenant limit prefix)a
-  @append_options ~w(tenant prefix)a
+  @target_options [
+    tenant: [type: :string, required: true],
+    prefix: [type: {:or, [:string, {:literal, nil}]}]
+  ]
+
+  @read_options Spark.Options.new!(
+                  @target_options ++ [limit: [type: :pos_integer, default: @default_read_limit]]
+                )
+  @append_options Spark.Options.new!(
+                    @target_options ++
+                      [timeout: [type: {:or, [:timeout, {:literal, nil}]}]]
+                  )
 
   @typedoc "A fact row as read or appended: its seq, type, tags, and insert timestamp."
   @type fact :: %{
@@ -75,10 +85,10 @@ defmodule AshOnetime.Boundary do
   def read(resource, query, options \\ [])
 
   def read(resource, query, options) when is_atom(resource) and is_list(options) do
-    with :ok <- exact_options(options, @read_options),
+    with {:ok, options} <- validate_options(options, @read_options),
          {:ok, validated} <- Query.validate(query),
          {:ok, tenant} <- tenant(options),
-         {:ok, limit} <- read_limit(options),
+         limit when limit <= @max_read_limit <- options[:limit],
          {:ok, target, table} <- resolve(resource, options) do
       read_facts(target, table, tenant, validated, limit)
     else
@@ -104,7 +114,8 @@ defmodule AshOnetime.Boundary do
   refused with `{:error, {:context_changed, max_seq}}` — re-read and decide again.
   On success returns the appended facts with their assigned `seq` values.
 
-  `:tenant` is required; lock keys include it.
+  `:tenant` is required; lock keys include it. Optional `:timeout` is forwarded to
+  each SQL statement. The Ash change uses the changeset's timeout.
   """
   @spec append_if(Ash.Resource.t(), Query.expr(), cutoff(), [fact_input()], keyword()) ::
           {:ok, [fact()]} | {:error, {:context_changed, pos_integer()}} | {:error, Error.t()}
@@ -112,13 +123,14 @@ defmodule AshOnetime.Boundary do
 
   def append_if(resource, query, cutoff, facts, options)
       when is_atom(resource) and is_list(options) do
-    with :ok <- exact_options(options, @append_options),
+    with {:ok, options} <- validate_options(options, @append_options),
          {:ok, validated} <- Query.validate(query),
          {:ok, tenant} <- tenant(options),
          {:ok, cutoff} <- bounded_cutoff(cutoff),
          {:ok, normalized} <- normalize_facts(facts),
          :ok <- lock_ceiling(validated, normalized),
          {:ok, target, table} <- resolve(resource, options),
+         target = %{target | query_timeout: options[:timeout]},
          :ok <- transaction_preconditions(target) do
       append_under_locks(target, table, tenant, validated, cutoff, normalized)
     else
@@ -278,35 +290,22 @@ defmodule AshOnetime.Boundary do
     end
   end
 
-  defp exact_options(options, allowed) do
-    keys = Keyword.keys(options)
-
-    if length(keys) == length(Enum.uniq(keys)) and Enum.all?(keys, &(&1 in allowed)) do
-      :ok
+  defp validate_options(options, schema) do
+    if Keyword.keyword?(options) and map_size(Map.new(options)) == length(options) do
+      Spark.Options.validate(options, schema)
     else
       invalid_request()
     end
   end
 
   defp tenant(options) do
-    case Keyword.get(options, :tenant) do
-      tenant when is_binary(tenant) ->
-        if byte_size(tenant) in 1..@max_tenant_bytes and String.valid?(tenant) and
-             not String.contains?(tenant, <<0>>) do
-          {:ok, tenant}
-        else
-          invalid_request()
-        end
+    tenant = options[:tenant]
 
-      _other ->
-        invalid_request()
-    end
-  end
-
-  defp read_limit(options) do
-    case Keyword.get(options, :limit, @default_read_limit) do
-      limit when is_integer(limit) and limit in 1..@max_read_limit -> {:ok, limit}
-      _other -> invalid_request()
+    if byte_size(tenant) in 1..@max_tenant_bytes and String.valid?(tenant) and
+         not String.contains?(tenant, <<0>>) do
+      {:ok, tenant}
+    else
+      invalid_request()
     end
   end
 
@@ -388,7 +387,9 @@ defmodule AshOnetime.Boundary do
   end
 
   defp dispatched(target, sql, params) do
-    case SQL.query(target.dynamic_repo, sql, params) do
+    options = if is_nil(target.query_timeout), do: [], else: [timeout: target.query_timeout]
+
+    case SQL.query(target.dynamic_repo, sql, params, options) do
       {:ok, %{rows: rows}} when is_list(rows) -> {:ok, rows}
       {:ok, _other} -> {:error, :unexpected_result}
       {:error, _error} -> {:error, :query_failed}

@@ -122,6 +122,7 @@ defmodule AshOnetime.ActionTransactionTest do
 
   test "caller-owned admission SQL receives the Ash changeset timeout", %{prefix: prefix} do
     parent = self()
+
     tracer =
       spawn_link(fn ->
         receive do

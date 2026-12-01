@@ -1,5 +1,38 @@
+spark_locals_without_parens = [
+  action: 1,
+  classify: 1,
+  codec_opts: 1,
+  commit: 1,
+  context: 1,
+  executing_only: 1,
+  external_effect: 1,
+  external_lock_timeout_ms: 1,
+  fact_table: 1,
+  fields: 1,
+  fingerprint: 1,
+  hold: 1,
+  key: 1,
+  limits: 1,
+  on_definite_store_failure: 1,
+  pending: 1,
+  produce: 1,
+  protect: 1,
+  protect: 2,
+  recovery: 0,
+  recovery: 1,
+  response: 1,
+  response: 2,
+  response_retention: 1,
+  retention: 1,
+  scope: 1,
+  strategy: 1,
+  window: 1
+]
+
 [
   import_deps: [:ash, :ash_postgres, :spark],
   inputs: ["{mix,.formatter}.exs", "{config,lib,scripts,test}/**/*.{ex,exs}"],
+  export: [locals_without_parens: spark_locals_without_parens],
+  locals_without_parens: spark_locals_without_parens,
   plugins: [Spark.Formatter]
 ]

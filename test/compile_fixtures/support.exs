@@ -1,7 +1,12 @@
 defmodule AshOnetime.CompileFixture.ReactorRun do
   use Reactor
 
-  input :missing_reactor_argument
+  input(:missing_reactor_argument)
+
+  step :read_argument do
+    argument :value, input(:missing_reactor_argument)
+    run fn %{value: value}, _context -> {:ok, value} end
+  end
 end
 
 defmodule AshOnetime.CompileFixture.Tenant do

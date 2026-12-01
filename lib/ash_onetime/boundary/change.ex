@@ -19,13 +19,36 @@ defmodule AshOnetime.Boundary.Change do
 
   alias AshOnetime.{Boundary, Error}
 
+  @reference {:tuple, [{:in, [:argument, :attribute]}, :atom]}
+  @opt_schema [
+    query: [type: :any, required: true],
+    cutoff: [type: @reference, required: true],
+    facts: [type: @reference, required: true],
+    tenant: [type: {:or, [:string, @reference, {:literal, nil}]}]
+  ]
+
+  @doc false
+  def opt_schema, do: @opt_schema
+
+  opt_schema = @opt_schema
+
+  defmodule Opts do
+    @moduledoc false
+    use Spark.Options.Validator, schema: opt_schema
+  end
+
   @impl true
   def init(opts) do
-    with :ok <- query_shape(opts[:query]),
-         :ok <- reference_shape(opts[:cutoff]),
-         :ok <- reference_shape(opts[:facts]),
-         :ok <- tenant_shape(opts[:tenant]) do
-      {:ok, opts}
+    if Keyword.keyword?(opts) do
+      with {:ok, validated} <- Opts.validate(opts),
+           :ok <- query_shape(validated.query) do
+        {:ok, Opts.to_options(validated)}
+      else
+        {:error, %Spark.Options.ValidationError{} = error} -> {:error, Exception.message(error)}
+        {:error, message} -> {:error, message}
+      end
+    else
+      {:error, "context_boundary change options must be a keyword list"}
     end
   end
 
@@ -52,10 +75,12 @@ defmodule AshOnetime.Boundary.Change do
 
   defp append(changeset, opts) do
     with {:ok, query} <- resolve_query(opts[:query], changeset),
-         {:ok, cutoff} <- resolve_reference(opts[:cutoff], changeset),
-         {:ok, facts} <- resolve_reference(opts[:facts], changeset),
+         {:ok, cutoff} <- fetch_reference(changeset, opts[:cutoff]),
+         {:ok, facts} <- fetch_reference(changeset, opts[:facts]),
          {:ok, tenant} <- resolve_tenant(opts[:tenant], changeset) do
-      case Boundary.append_if(changeset.resource, query, cutoff, facts, tenant: tenant) do
+      options = [tenant: tenant, timeout: changeset.timeout]
+
+      case Boundary.append_if(changeset.resource, query, cutoff, facts, options) do
         {:ok, appended} ->
           Ash.Changeset.put_context(changeset, :ash_onetime_boundary, %{
             seqs: Enum.map(appended, & &1.seq)
@@ -68,6 +93,7 @@ defmodule AshOnetime.Boundary.Change do
           error
       end
     else
+      :error -> {:error, Error.new(:invalid_request, "context boundary reference is missing")}
       {:error, %Error{}} = error -> error
     end
   end
@@ -100,42 +126,36 @@ defmodule AshOnetime.Boundary.Change do
 
   defp leaf_shape(value) when is_binary(value), do: :ok
 
-  defp leaf_shape({source, _name}) when source in [:argument, :attribute], do: :ok
+  defp leaf_shape({source, name}) when source in [:argument, :attribute] and is_atom(name),
+    do: :ok
+
   defp leaf_shape(_other), do: {:error, "context_boundary query shape is invalid"}
 
-  defp reference_shape({source, _name}) when source in [:argument, :attribute], do: :ok
-  defp reference_shape(_other), do: {:error, "context_boundary reference shape is invalid"}
-
-  defp tenant_shape(value) when is_binary(value), do: :ok
-
-  defp tenant_shape({source, _name}) when source in [:argument, :attribute], do: :ok
-  defp tenant_shape(nil), do: :ok
-  defp tenant_shape(_other), do: {:error, "context_boundary tenant shape is invalid"}
-
-  # Runtime resolution: references read arguments first, then set attributes.
-  defp resolve_query(expr, changeset), do: {:ok, resolve_leaves(expr, changeset)}
-
-  defp resolve_leaves({:tag, leaf}, changeset), do: {:tag, resolve_leaf(leaf, changeset)}
-  defp resolve_leaves({:type, leaf}, changeset), do: {:type, resolve_leaf(leaf, changeset)}
-
-  defp resolve_leaves({kind, branches}, changeset) when kind in [:any, :all],
-    do: {kind, Enum.map(branches, &resolve_leaves(&1, changeset))}
-
-  defp resolve_leaves({:not, inner}, changeset), do: {:not, resolve_leaves(inner, changeset)}
-
-  defp resolve_leaf(value, _changeset) when is_binary(value), do: value
-
-  defp resolve_leaf({source, name}, changeset) when source in [:argument, :attribute] do
-    changeset
-    |> fetch_reference(source, name)
-    |> stringify()
+  defp resolve_query({kind, leaf}, changeset) when kind in [:tag, :type] do
+    with {:ok, value} <- resolve_leaf(leaf, changeset), do: {:ok, {kind, value}}
   end
 
-  defp resolve_reference({source, name}, changeset) when source in [:argument, :attribute] do
-    case fetch_reference(changeset, source, name) do
-      :error -> {:error, Error.new(:invalid_request, "context boundary reference is missing")}
-      value -> {:ok, value}
+  defp resolve_query({kind, branches}, changeset) when kind in [:any, :all] do
+    Enum.reduce_while(branches, {:ok, []}, fn branch, {:ok, acc} ->
+      case resolve_query(branch, changeset) do
+        {:ok, resolved} -> {:cont, {:ok, [resolved | acc]}}
+        :error -> {:halt, :error}
+      end
+    end)
+    |> case do
+      {:ok, resolved} -> {:ok, {kind, Enum.reverse(resolved)}}
+      :error -> :error
     end
+  end
+
+  defp resolve_query({:not, inner}, changeset) do
+    with {:ok, resolved} <- resolve_query(inner, changeset), do: {:ok, {:not, resolved}}
+  end
+
+  defp resolve_leaf(value, _changeset) when is_binary(value), do: {:ok, value}
+
+  defp resolve_leaf(reference, changeset) do
+    with {:ok, value} <- fetch_reference(changeset, reference), do: stringify(value)
   end
 
   defp resolve_tenant(nil, changeset) do
@@ -145,38 +165,23 @@ defmodule AshOnetime.Boundary.Change do
     end
   end
 
-  defp resolve_tenant({source, name}, changeset) when source in [:argument, :attribute] do
-    case fetch_reference(changeset, source, name) do
-      :error -> {:error, Error.new(:invalid_request, "context boundary tenant is missing")}
-      value -> {:ok, stringify(value)}
-    end
-  end
-
   defp resolve_tenant(tenant, _changeset) when is_binary(tenant), do: {:ok, tenant}
 
-  defp fetch_reference(changeset, :argument, name) do
-    case Ash.Changeset.fetch_argument(changeset, name) do
-      {:ok, value} -> value
-      :error -> fetch_attribute(changeset, name)
+  defp resolve_tenant(reference, changeset) do
+    case fetch_reference(changeset, reference) do
+      {:ok, value} -> stringify(value)
+      :error -> {:error, Error.new(:invalid_request, "context boundary tenant is missing")}
     end
   end
 
-  defp fetch_reference(changeset, :attribute, name), do: fetch_attribute(changeset, name)
+  defp fetch_reference(changeset, {:argument, name}),
+    do: Ash.Changeset.fetch_argument(changeset, name)
 
-  defp fetch_attribute(changeset, name) do
-    case Ash.Changeset.fetch_change(changeset, name) do
-      {:ok, value} ->
-        value
+  defp fetch_reference(changeset, {:attribute, name}),
+    do: Ash.Changeset.fetch_attribute(changeset, name)
 
-      :error ->
-        case Ash.Changeset.get_attribute(changeset, name) do
-          nil -> :error
-          value -> value
-        end
-    end
-  end
-
-  defp stringify(value) when is_binary(value), do: value
-  defp stringify(value) when is_atom(value) or is_integer(value), do: to_string(value)
+  defp stringify(nil), do: :error
+  defp stringify(value) when is_binary(value), do: {:ok, value}
+  defp stringify(value) when is_atom(value) or is_integer(value), do: {:ok, to_string(value)}
   defp stringify(_other), do: :error
 end
