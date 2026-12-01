@@ -84,19 +84,13 @@ action, never by starting a replacement server elsewhere.
 Develop on macOS, Linux, or WSL2. In WSL2, clone inside the Linux filesystem,
 not under `/mnt/c`. CI runs on Linux.
 
-CI runs these checks:
+This project follows the [shared Ash contribution guide](https://github.com/ash-project/.github/blob/main/CONTRIBUTING.md).
+Run `mix check` with the dedicated PostgreSQL fixture and `pipx` available before submitting
+a change. It runs both compile and Dialyzer environments, ExUnit, formatting, strict Credo,
+DSL documentation checks, dependency audits, Sobelow, and REUSE. The hosted quality job
+runs the same checks with ExUnit in its own PostgreSQL job.
 
-```sh
-mix format --check-formatted
-mix compile --warnings-as-errors
-mix test --exclude exit_boundary
-mix credo --strict
-mix dialyzer
-MIX_ENV=test mix dialyzer
-mix deps.audit
-mix hex.audit
-mix hex.build
-```
+The Ash compatibility jobs also build the Hex archive with `mix hex.build`.
 
 Work and qualification run the same Ash floor/latest, additional BEAM, security,
 release-gates and mutation job definitions. Every work-branch push exercises the local

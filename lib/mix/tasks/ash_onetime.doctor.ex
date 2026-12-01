@@ -578,6 +578,8 @@ defmodule Mix.Tasks.AshOnetime.Doctor do
     end
   end
 
+  # The live doctor supplies SQL module constants and binds every input as a parameter.
+  # sobelow_skip ["SQL.Query"]
   defp query(repo, sql, params) do
     case SQL.query(repo.get_dynamic_repo(), sql, params) do
       {:ok, result} -> {:ok, result}
