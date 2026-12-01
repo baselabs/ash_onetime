@@ -29,6 +29,35 @@ defmodule AshOnetime.BoundaryTest do
     %{tenant: @tenant <> "-" <> Integer.to_string(System.unique_integer([:positive]))}
   end
 
+  test "malformed read and append option lists are invalid requests" do
+    query = {:tag, "context"}
+    options = [{:tenant, "tenant"}, :malformed]
+
+    assert {:error, %Error{code: :invalid_request}} =
+             Boundary.read(BoundaryResource, query, options)
+
+    assert {:error, %Error{code: :invalid_request}} =
+             Boundary.append_if(BoundaryResource, query, 0, [], options)
+  end
+
+  test "the Ash changes reject unknown options and identify wrong callback arity" do
+    options = [
+      query: {:tag, "context"},
+      cutoff: {:argument, :cutoff},
+      facts: {:argument, :facts},
+      tennat: "tenant"
+    ]
+
+    assert {:error, message} = AshOnetime.Boundary.Change.init(options)
+    assert message =~ "tennat"
+
+    assert {:error, message} =
+             AshOnetime.Changes.ReleaseHold.init(reference: fn -> "reference" end)
+
+    assert message =~ "reference"
+    assert message =~ "arity"
+  end
+
   describe "read/3" do
     test "an empty context reads as no facts and cutoff 0", %{tenant: tenant} do
       assert {:ok, %{facts: [], cutoff: 0}} =
@@ -467,6 +496,24 @@ defmodule AshOnetime.BoundaryTest do
     test "the advisory lock set is sorted and deduplicated" do
       assert Boundary.sorted_lock_tags(["b", "a", "c", "a", "b"]) == ["a", "b", "c"]
     end
+  end
+
+  test "a missing argument reference cannot read the attribute of the same name", %{
+    tenant: tenant
+  } do
+    result =
+      BoundaryResource
+      |> Ash.Changeset.for_create(:record_with_missing_tag, %{
+        context_tag: "context",
+        context_cutoff: 0,
+        context_facts: [%{type: "record", tags: ["context"]}],
+        context_tenant: tenant
+      })
+      |> Ash.create()
+
+    assert {:error, error} = result
+    assert Error.code(error) == :invalid_request
+    assert {:ok, %{facts: []}} = Boundary.read(BoundaryResource, {:tag, "context"}, tenant: tenant)
   end
 
   describe "Ash change surface" do

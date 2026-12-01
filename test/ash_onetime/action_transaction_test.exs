@@ -120,6 +120,41 @@ defmodule AshOnetime.ActionTransactionTest do
     :ok
   end
 
+  test "caller-owned admission SQL receives the Ash changeset timeout", %{prefix: prefix} do
+    parent = self()
+    tracer =
+      spawn_link(fn ->
+        receive do
+          {:trace, ^parent, :call, {SQL, :query, [_repo, _sql, _params, options]}} ->
+            send(parent, {:admission_sql, options})
+
+          :stop ->
+            :ok
+        end
+      end)
+
+    mfa = {SQL, :query, 4}
+
+    try do
+      :erlang.trace_pattern(mfa, [{[:_, "SHOW transaction_isolation", :_, :_], [], []}], [:local])
+      :erlang.trace(parent, true, [:call, {:tracer, tracer}])
+
+      input = charge_input(Ecto.UUID.generate(), 10, "charge-timeout")
+
+      assert {:ok, _record} =
+               Resource
+               |> Ash.Changeset.for_create(:charge, input, tenant: prefix, timeout: 9_876)
+               |> Ash.create()
+
+      assert_receive {:admission_sql, options}, 1_000
+      assert options[:timeout] == 9_876
+    after
+      :erlang.trace(parent, false, [:call])
+      :erlang.trace_pattern(mfa, false, [:local])
+      send(tracer, :stop)
+    end
+  end
+
   @tag actual_telemetry_mutation: true
   test "actual admission paths emit every closed telemetry family", %{prefix: prefix} do
     events = [

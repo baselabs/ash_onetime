@@ -13,6 +13,14 @@ defmodule AshOnetime.Delivery.RouteRefusalTest do
   alias AshOnetime.Test.DeliveryGuarded.Hooks
   alias AshOnetime.Test.DeliveryGuarded.Resource, as: Guarded
 
+  test "delivery records private context changes on pending Ash changesets" do
+    changeset = %Ash.Changeset{phase: :pending, context: %{private: %{kept: true}}}
+    {updated, cell} = AshOnetime.Delivery.put_cell(changeset)
+
+    assert updated.context.private.kept
+    assert Map.values(updated.context_changes.private) == [cell]
+  end
+
   setup_all do
     installation = install_store!()
     {:ok, prefix: installation.schema}

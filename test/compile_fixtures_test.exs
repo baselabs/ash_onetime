@@ -504,6 +504,23 @@ defmodule AshOnetime.CompileFixturesTest do
   end
   """
 
+  test "protected inferred Reactor actions retain Ash's input verification" do
+    {output, status} = run_matrix_case(:inferred_reactor)
+
+    assert status != 0, output
+    assert fixture_fact(output, "PATH") == "actions -> action -> redeem"
+    assert fixture_fact(output, "MESSAGE") =~ "missing_reactor_argument"
+  end
+
+  test "invalid fact tables report their option location" do
+    fixture = "fact_table_invalid.exs"
+    {output, status} = run_fixture(fixture, AshOnetime.CompileFixtures.FactTableInvalid)
+
+    assert status != 0, output
+    assert fixture_fact(output, "PATH") == "context_boundary -> fact_table"
+    assert fixture_fact(output, "LOCATION") == "test/compile_fixtures/#{fixture}:6"
+  end
+
   for {fixture, expected} <- @fixtures do
     @tag fixture: fixture
     test "rejects #{fixture} before the resource module loads" do

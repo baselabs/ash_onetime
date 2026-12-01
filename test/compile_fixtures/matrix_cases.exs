@@ -429,6 +429,10 @@ defmodule AshOnetime.CompileFixture.MatrixCases do
     {[], nonce(window: [max_age: 2_147_483_647, clock_skew: 1])}
   end
 
+  defp definition(:inferred_reactor) do
+    {[actions: :inferred_reactor], nonce()}
+  end
+
   defp definition(:reactor_generic) do
     {[actions: :reactor_generic], nonce()}
   end

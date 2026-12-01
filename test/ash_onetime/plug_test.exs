@@ -30,6 +30,12 @@ defmodule AshOnetime.PlugTest do
     refute contains_verified?(result.private)
   end
 
+  test "rejects a misspelled byte limit" do
+    assert_raise ArgumentError, "invalid AshOnetime.Plug configuration", fn ->
+      OnetimePlug.init(headers: [proof: "x-onetime-proof"], max_value_byte: 32)
+    end
+  end
+
   test "missing configured headers are omitted" do
     assert %{private: %{ash_onetime: %{untrusted: %{}}}} =
              conn(:get, "/") |> OnetimePlug.call(@options)
