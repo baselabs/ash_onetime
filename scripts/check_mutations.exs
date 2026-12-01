@@ -3393,7 +3393,7 @@ defmodule AshOnetime.MutationCheck do
       assertion: "assert {:ok, :ok} = spend(options)"
     },
     "getting-started-error-fallback" => %{
-      path: "documentation/getting-started.md",
+      path: "documentation/tutorials/get-started-with-ash-onetime.md",
       original: "      _code -> {:error, error}",
       mutated: "      nil -> {:internal_server_error, \"unexpected error\"}",
       test: "test/ash_onetime/phoenix_documentation_test.exs",
@@ -3403,7 +3403,7 @@ defmodule AshOnetime.MutationCheck do
       assertion_line: 37
     },
     "errors-guide-error-fallback" => %{
-      path: "documentation/errors.md",
+      path: "documentation/reference/errors.md",
       original: "      _code -> {:error, error}",
       mutated: "      nil -> {:internal_server_error, \"unexpected error\"}",
       test: "test/ash_onetime/phoenix_documentation_test.exs",
@@ -3413,7 +3413,7 @@ defmodule AshOnetime.MutationCheck do
       assertion_line: 37
     },
     "charge-recipe-error-fallback" => %{
-      path: "documentation/recipes.md",
+      path: "documentation/how-to/integration-recipes.md",
       original:
         "      :request_in_progress -> {:conflict, \"a request for this key is already processing\"}\n" <>
           "      _code -> {:error, error}",
@@ -3427,7 +3427,7 @@ defmodule AshOnetime.MutationCheck do
       assertion_line: 37
     },
     "redemption-recipe-error-fallback" => %{
-      path: "documentation/recipes.md",
+      path: "documentation/how-to/integration-recipes.md",
       original:
         "      :request_in_progress -> {:conflict, \"a redemption for this proof is already processing\"}\n" <>
           "      _code -> {:error, error}",

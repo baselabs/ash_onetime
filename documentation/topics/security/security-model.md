@@ -40,7 +40,7 @@ bounds execution, but cannot detect a custody that falsely returns `:ok`. The co
 suite checks known answers, cross-verification and rejection cases; it cannot prove a
 constant-time comparison at an external holder. That is the implementer's obligation.
 Secrets must remain in the consumer's secret store and must not be logged or committed.
-See [Tokens and key custody](tokens.md).
+See [Tokens and key custody](../strategies/tokens.md).
 
 ## Named misuses
 
@@ -84,7 +84,7 @@ Running a historical `down` out of order is owner DDL outside that guarantee.
 Telemetry is deliberately value-free to avoid exporting keys, tokens, signatures, payloads,
 or verifier identities.
 
-Report suspected vulnerabilities through the private process in [SECURITY](../SECURITY.md).
+Report suspected vulnerabilities through the private process in [SECURITY](../../../SECURITY.md).
 
 Completed idempotency claims may carry an operation hold. The caller must release a hold in
 its settling transaction; an unreleased hold retains the claim and payload forever by design.
@@ -95,7 +95,7 @@ The DELETE guards fire ALWAYS and refuse held claims in origin mode even for an 
 or superuser. In replica mode they admit only a writer that can SET ROLE to the relation
 owner; other writers face the full origin rules. Fact triggers still refuse mutations.
 The guards do not stop TRUNCATE, DROP, or a privileged role disabling them. See
-[Operation holds](idempotency.md#keep-an-open-operations-record) for the complete contract.
+[Operation holds](../strategies/idempotency.md#keep-an-open-operations-record) for the complete contract.
 
 External completion arms the protection's `external_lock_timeout_ms` for each package
 payload INSERT and claims UPDATE. A `55P03` lock timeout rolls completion back and returns
@@ -145,7 +145,7 @@ during maintenance writes and therefore belong to its attack surface.
 Column defaults (`pg_attrdef`) are not containment roots because shape authentication pins
 every package column's normalized default expression before owner code runs. This covers
 every package root and partition, including outcomes, the maintenance ledger and the
-owner-only external-state rollback journal; a consumer-added or changed default is refused. See [shape.sql](../priv/templates/migrations/maintenance/shape.sql)
+owner-only external-state rollback journal; a consumer-added or changed default is refused. See [shape.sql](../../../priv/templates/migrations/maintenance/shape.sql)
 and the `maintenance-shape-default` mutation's “Table 1 row 6: default refuses before owner
 code runs” regression. Maintenance does INSERT: its runtime ledger upserts supply every
 defaulted column (`installed_at` has no default), and roll's relocation uses `SELECT *` into

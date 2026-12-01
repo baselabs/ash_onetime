@@ -30,7 +30,7 @@ defmodule AshOnetime do
   with `return_destroyed?`), the signal is `true`/`false`. For primitive returns and
   untracked executions it is `nil` — use a record-returning action, or observe replay inside
   the action via an `after_action` hook reading the admission state, if you need replay
-  observability on a primitive return. See `documentation/replay.md`.
+  observability on a primitive return. See `documentation/topics/strategies/replay.md`.
   """
   @spec replayed?(term()) :: boolean() | nil
   def replayed?(%{__metadata__: metadata}) when is_map(metadata) do

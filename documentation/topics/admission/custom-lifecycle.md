@@ -17,7 +17,7 @@ compilation with `must export replay_safety/1`.
 This guide is for authors of custom `Ash.Resource.Change`, `Ash.Resource.Validation`, and
 `Ash.Resource.Preparation` modules that will sit on a protected action. For the *caller-facing*
 replay signal (how to tell fresh execution from a stored replay in your HTTP layer), see
-[Replay](replay.md).
+[Replay](../strategies/replay.md).
 
 ## Caller hooks and relationships
 

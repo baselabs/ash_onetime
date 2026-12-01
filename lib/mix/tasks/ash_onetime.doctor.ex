@@ -170,7 +170,7 @@ defmodule Mix.Tasks.AshOnetime.Doctor do
       "[WARN] Oban is loaded but no queues found in Application config. " <>
         "If you configure Oban programmatically, verify these three queues exist: " <>
         "#{inspect(@required_oban_queues)}. " <>
-        "See documentation/operations.md#upgrade-check for the stuck-available SQL."
+        "See documentation/topics/operations/operations.md#upgrade-check for the stuck-available SQL."
     )
 
     :ok
@@ -193,7 +193,7 @@ defmodule Mix.Tasks.AshOnetime.Doctor do
     end
 
     Mix.shell().info(
-      "      See documentation/operations.md#upgrade-check for the stuck-available SQL " <>
+      "      See documentation/topics/operations/operations.md#upgrade-check for the stuck-available SQL " <>
         "to detect an unconfigured queue."
     )
 
@@ -618,7 +618,7 @@ defmodule Mix.Tasks.AshOnetime.Doctor do
     if Enum.any?(verdicts, &match?({:fail, _}, &1)) do
       Mix.shell().error(
         "      The schema is not current for this package version — run the outstanding " <>
-          "ash_onetime migrations (see documentation/upgrading.md)."
+          "ash_onetime migrations (see documentation/topics/operations/upgrading.md)."
       )
 
       :fail

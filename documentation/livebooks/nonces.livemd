@@ -395,7 +395,7 @@ AshOnetime.Error.code(retry)
 ```
 
 See ADR-0003 (Independent-commit nonce) for the contract and the
-[operations guide](../operations.md#dpop-replay-fence-operational-characteristics) for
+[operations guide](../topics/operations/operations.md#dpop-replay-fence-operational-characteristics) for
 pool-sizing notes.
 
 ## Clean up

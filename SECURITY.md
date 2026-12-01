@@ -51,5 +51,5 @@ caches, Plug extraction, and Oban scheduling cannot grant admission.
 
 Do not include production keys, tokens, signatures, response payloads, tenant data, or database
 credentials in a report. Use synthetic evidence and coordinate encrypted transfer if a secret
-is essential to reproduction. See [the security model](documentation/security.md) for trust
+is essential to reproduction. See [the security model](documentation/topics/security/security-model.md) for trust
 boundaries and named misuses.

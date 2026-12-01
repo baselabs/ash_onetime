@@ -9,7 +9,7 @@ SPDX-License-Identifier: MIT
 - Use Ash `>= 3.38.1 and < 4.0.0`, AshPostgres `~> 2.15 and >= 2.15.2`, AshSql
   `~> 0.8 and >= 0.8.6`, DBConnection `~> 2.10 and >= 2.10.3`, and Postgrex `~> 0.22 and >= 0.22.4`.
   Hosts using `AshOnetime.Plug` need Plug `~> 1.20 and >= 1.20.4`. Consumers locked below those
-  floors must update before adopting ash_onetime 2.0.0. See [Upgrading](documentation/upgrading.md).
+  floors must update before adopting ash_onetime 2.0.0. See [Upgrading](documentation/topics/operations/upgrading.md).
 - Choose exactly one strategy for every protected action. Idempotency replays a classified
   stored result; one-time nonce protection rejects reuse. They are not interchangeable.
 - Give equal weight to the two dangerous misuses: never use idempotency response replay as
@@ -58,16 +58,16 @@ SPDX-License-Identifier: MIT
   with `AshOnetime.Error.code/1` to drive HTTP status; do not assume a blanket class→status
   mapping, because a family of server-fault and transport codes (e.g. `:store_invariant`,
   `:outcome_unknown`, `:checkout_unavailable`, `:lock_timeout`) are 500/503, not client input.
-  See [Errors and HTTP mapping](documentation/errors.md) for the full code→status table.
+  See [Errors and HTTP mapping](documentation/reference/errors.md) for the full code→status table.
 - A protected action's success carries a replayed-vs-fresh signal. `AshOnetime.replayed?/1`
   returns `true` (stored replay), `false` (fresh execution), or `nil` (untracked execution,
   primitive-return action, or unprotected). Treat `nil` as "cannot tell," not as "fresh." See
-  [Replay](documentation/replay.md).
+  [Replay](documentation/topics/strategies/replay.md).
 
 - Apply the maintenance upgrade and call its owner-owned routines through the declared
   maintenance role. Keep runtime roles separate from the owner and scope non-package policies
   to runtime roles. The prune proves unfiltered emptiness inside a per-child subtransaction;
-  trust or policy failures refuse maintenance. See [Operations](documentation/operations.md#row-level-security).
+  trust or policy failures refuse maintenance. See [Operations](documentation/topics/operations/operations.md#row-level-security).
 - Treat `:context_changed` as a retry signal, not an error: re-read the context with
   `AshOnetime.Boundary.read/3`, decide again, and append with the fresh cutoff. Map it
   like other client-input-family failures (409-class), never as a 500.
@@ -79,9 +79,9 @@ SPDX-License-Identifier: MIT
   anchoring is what makes the advisory-lock set cover the context.
 - Prefer a counter row for hot numeric totals; prefer a context boundary for
   "nothing relevant changed since I looked" rules across records. See
-  [Context boundaries](documentation/context-boundary.md).
+  [Context boundaries](documentation/topics/admission/context-boundary.md).
 
-See [the DSL guide](documentation/dsl.md), [idempotency guide](documentation/idempotency.md),
-[nonce guide](documentation/one-time-nonces.md), [errors guide](documentation/errors.md),
-[replay guide](documentation/replay.md), and [security model](documentation/security.md)
+See [the DSL guide](documentation/reference/resource-dsl.md), [idempotency guide](documentation/topics/strategies/idempotency.md),
+[nonce guide](documentation/topics/strategies/one-time-nonces.md), [errors guide](documentation/reference/errors.md),
+[replay guide](documentation/topics/strategies/replay.md), and [security model](documentation/topics/security/security-model.md)
 for examples and the complete contract.

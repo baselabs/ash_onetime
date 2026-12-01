@@ -49,7 +49,7 @@ context_boundary do
 end
 ```
 
-See [Context boundaries](context-boundary.md) for the query language, the correctness
+See [Context boundaries](../topics/admission/context-boundary.md) for the query language, the correctness
 argument, and when to use a boundary instead of a counter row.
 
 ## Closed component types
@@ -86,7 +86,7 @@ or failure-direction option. Its optional `window retain_for:` duration extends 
 without changing `max_age` acceptance; it defaults to `max_age` and cannot be smaller.
 `hold MyApp.OperationHold` is idempotency-only and requires `reference/2`, returning
 `{:hold, reference}` or `:none` from the action outcome. Release the reference in the settling
-transaction with `AshOnetime.Changes.ReleaseHold`; see [Idempotency](idempotency.md#keep-an-open-operations-record).
+transaction with `AshOnetime.Changes.ReleaseHold`; see [Idempotency](../topics/strategies/idempotency.md#keep-an-open-operations-record).
 `external_effect` is idempotency-only and requires a recoverable
 adapter; its pre-peer claim lock serializes concurrent same-key retries
 (`external_lock_timeout_ms`, default 2000 — ADR-0010).
@@ -97,5 +97,5 @@ excessive bounds, and every strategy-incompatible option before the resource loa
 Use `AshOnetime.Resource.Info.protection/2` and `protections/1` for normalized read-only
 introspection.
 
-The generated [Spark DSL reference](dsls/DSL-AshOnetime.Resource.md) is the exact option
+The generated [Spark DSL reference](../dsls/DSL-AshOnetime.Resource.md) is the exact option
 shape.

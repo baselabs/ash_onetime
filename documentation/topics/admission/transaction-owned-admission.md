@@ -91,7 +91,7 @@ It must be at least `max_age`; `retain_for + clock_skew` is bounded by 2,147,483
 Omitting it preserves 1.5.0 behavior. Read the stored deadline with
 `Transaction.nonce_retention_deadline/2` using operation, partition, scope, key, and optional
 prefix. The read returns `{:ok, datetime}`, `:not_found`, or a typed error and needs no
-transaction. See the [executable retention example](one-time-nonces.md#retain-claims-longer-than-proof-acceptance).
+transaction. See the [executable retention example](../strategies/one-time-nonces.md#retain-claims-longer-than-proof-acceptance).
 
 ## Authority identity
 
@@ -117,7 +117,7 @@ mix ecto.migrate
 
 The upgrade backfills existing rows to `global`. Its down migration refuses while non-global
 claims or payloads exist, preventing a rollback from merging distinct authorities. See
-[Upgrading](upgrading.md) and [Operations](operations.md).
+[Upgrading](../operations/upgrading.md) and [Operations](../operations/operations.md).
 
 ## Operation holds
 
@@ -134,6 +134,6 @@ transaction cannot release an uncommitted hold on another connection; coordinate
 ordering with admission's commit.
 
 If the caller never releases, records remain forever by design. Monitor `Store.held_backlog/1`
-and the live doctor. See [Idempotency](idempotency.md#keep-an-open-operations-record) for the
+and the live doctor. See [Idempotency](../strategies/idempotency.md#keep-an-open-operations-record) for the
 Ash-native change and the DELETE guard's administrative boundary, and
-[Upgrading](upgrading.md#v1100--operation-holds-november-13-2026) for existing installations.
+[Upgrading](../operations/upgrading.md#v1100--operation-holds-november-13-2026) for existing installations.

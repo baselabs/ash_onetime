@@ -16,7 +16,7 @@ defmodule AshOnetime.Telemetry do
   downstream `[:ash_onetime, event, :metric]` event carrying the same atoms-only metadata and
   a normalized `:count` or `:duration` measurement. It does NOT depend on `telemetry_metrics`;
   attach your own `Telemetry.Metrics` reporter or custom aggregator to the `:metric` stream —
-  `documentation/telemetry.md` carries the runnable example.
+  `documentation/topics/operations/telemetry.md` carries the runnable example.
 
       # in your application startup, once per VM
       AshOnetime.Telemetry.attach()
@@ -369,7 +369,7 @@ defmodule AshOnetime.Telemetry do
   The handler is a pure router — it adds no state and emits nothing the upstream validator did
   not already permit, so the value-free guarantee is preserved. It does NOT depend on
   `telemetry_metrics`; a consumer running a `Telemetry.Metrics` reporter declares the metric
-  definitions in their own `MyApp.Telemetry` (see the `documentation/telemetry.md` runnable
+  definitions in their own `MyApp.Telemetry` (see the `documentation/topics/operations/telemetry.md` runnable
   example for the canonical counter/summary definitions).
 
   Idempotent per `name` — safe to call once at boot; a second attach with the same name

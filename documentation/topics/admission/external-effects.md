@@ -83,8 +83,8 @@ the existing peer effect with no value. A missing or uncertain local completion 
 prove peer absence. Revoke the lost grant at the peer and reissue under a new key.
 When recovery proves absence and the effect executes, the
 new execution delivers `:executed` with its values. See
-[Idempotency](idempotency.md#values-only-the-executing-caller-receives) for the call and
-[Security](security.md#executing-only-values) for the guarantees.
+[Idempotency](../strategies/idempotency.md#values-only-the-executing-caller-receives) for the call and
+[Security](../security/security-model.md#executing-only-values) for the guarantees.
 
 ## Recover an admitted claim by id
 
@@ -124,7 +124,7 @@ finalizes the effect. An absent peer result records `:absent_proven`. An unknown
 or a failed finalization leaves the claim open. Only an original-key retry can proceed
 from proven absence to execution.
 
-[Run the reconciliation example](livebooks/external-recovery.livemd).
+[Run the reconciliation example](../../livebooks/external-recovery.livemd).
 
 ## Concurrent retries: the pre-peer claim lock (normative)
 
@@ -374,5 +374,5 @@ An idempotency protection's `hold` callback also runs when an external effect co
 The hold and response become authoritative together in the local completing transaction;
 a processing recovery point cannot carry a hold. The caller must release an open operation's
 reference in its settling transaction. See
-[Idempotency](idempotency.md#keep-an-open-operations-record) for reference uniqueness,
+[Idempotency](../strategies/idempotency.md#keep-an-open-operations-record) for reference uniqueness,
 retention after release, row security, and the race with an uncommitted completion.

@@ -153,7 +153,7 @@ defmodule AshOnetime.Resource.NonceRetentionTest do
   end
 
   test "the nonce guide DSL example compiles with separate retention" do
-    path = "documentation/one-time-nonces.md"
+    path = "documentation/topics/strategies/one-time-nonces.md"
 
     [_, source] =
       Regex.run(

@@ -16,12 +16,12 @@ defmodule AshOnetime.PackageCheck do
     "CONTRIBUTING.md",
     "SECURITY.md",
     "usage-rules.md",
-    "documentation/dsl.md",
-    "documentation/idempotency.md",
-    "documentation/one-time-nonces.md",
-    "documentation/external-effects.md",
-    "documentation/operations.md",
-    "documentation/security.md",
+    "documentation/reference/resource-dsl.md",
+    "documentation/topics/strategies/idempotency.md",
+    "documentation/topics/strategies/one-time-nonces.md",
+    "documentation/topics/admission/external-effects.md",
+    "documentation/topics/operations/operations.md",
+    "documentation/topics/security/security-model.md",
     "documentation/dsls/DSL-AshOnetime.Resource.md"
   ]
   @secret_literal ~r/\b(?:api[_-]?key|password|private[_-]?key|secret)\s*[:=]\s*["'][^"']+["']/i

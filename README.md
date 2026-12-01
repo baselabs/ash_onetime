@@ -31,7 +31,7 @@ concurrent races. There is no admission pre-read.
 - **Operation holds** (idempotency, opt-in) — retain a completed claim while the caller's
   operation stays open, then release it in the settling transaction. Unreleased holds remain
   forever by design; monitor the held backlog and the doctor. See
-  [Idempotency](documentation/idempotency.md#keep-an-open-operations-record).
+  [Idempotency](documentation/topics/strategies/idempotency.md#keep-an-open-operations-record).
 - **Context boundaries** (v1.8.0, opt-in) — the second admission shape: a resource that
   declares `context_boundary` is backed by an append-only fact table, and
   `AshOnetime.Boundary.append_if/5` admits an append only when no fact matching the query
@@ -39,7 +39,7 @@ concurrent races. There is no admission pre-read.
   advisory locks per tag (so overlapping contexts cannot deadlock and disjoint ones never
   block); a changed context answers `{:error, {:context_changed, max_seq}}`. It enforces
   "nothing relevant changed since I looked" rules across records without designing a lock row
-  per rule. See [Context boundaries](documentation/context-boundary.md).
+  per rule. See [Context boundaries](documentation/topics/admission/context-boundary.md).
 
 Optional, non-admitting surfaces: a response cache, a Plug, Oban workers for cleanup and
 forward partition creation, and an external-effect execute/recover protocol for peers that
@@ -51,7 +51,7 @@ Hosts that already own one authoritative Ecto transaction can use the public
 and nonce authority inside the caller's existing `READ COMMITTED` transaction, so the claim,
 the host effect, and the exact replay bytes commit or roll back together. Logical partitions
 isolate tenants or authority planes without importing the host's actor types. See
-[Transaction-owned admission](documentation/transaction-owned-admission.md).
+[Transaction-owned admission](documentation/topics/admission/transaction-owned-admission.md).
 
 ## When to use this vs. hand-rolled idempotency
 
@@ -72,7 +72,7 @@ not want to re-derive the failure modes a hand-rolled table-plus-flag approach s
   resources without AshPostgres (PostgreSQL is the authoritative store; there is no
   fallback), and workloads that need end-to-end exactly-once *delivery* rather than
   once-per-key *local admission* (delivery is a separate concern — see
-  [External effects](documentation/external-effects.md)). If you have no effectful action to
+  [External effects](documentation/topics/admission/external-effects.md)). If you have no effectful action to
   protect, there is nothing to admit.
 
 ## Quick start
@@ -136,7 +136,7 @@ end
 
 Install with `mix ash_onetime.install` (Igniter-powered) — it wires the repo, generates the
 migration, and sets up the schema. See the
-[Getting started guide](documentation/getting-started.md) for the full walkthrough.
+[Getting started guide](documentation/tutorials/get-started-with-ash-onetime.md) for the full walkthrough.
 
 ## Try it
 
@@ -147,16 +147,16 @@ PostgreSQL. Open them in [Livebook](https://livebook.dev), set `DATABASE_URL`, a
 - [One-time nonces](documentation/livebooks/nonces.livemd) — spend, reuse rejection, and the `commit: :independent` replay fence.
 - [External effects and recovery](documentation/livebooks/external-recovery.livemd) — the execute/recover protocol.
 
-See [Security model](documentation/security.md) for the authority and fail-closed contract,
-and [Recipes](documentation/recipes.md) for end-to-end payment, webhook, redemption, and
+See [Security model](documentation/topics/security/security-model.md) for the authority and fail-closed contract,
+and [Recipes](documentation/how-to/integration-recipes.md) for end-to-end payment, webhook, redemption, and
 transactional-outbox patterns.
 
 ## Status
 
-This guide targets [v2.0.0](CHANGELOG.md). [Context boundaries](documentation/context-boundary.md)
+This guide targets [v2.0.0](CHANGELOG.md). [Context boundaries](documentation/topics/admission/context-boundary.md)
 admit an append only when nothing matching changed since read. Partition pruning checks emptiness
 as the table owner; existing installs must generate and apply the maintenance upgrade migrations
-(see [Upgrading](documentation/upgrading.md)). Fact tables are opt-in with `--fact-tables`.
+(see [Upgrading](documentation/topics/operations/upgrading.md)). Fact tables are opt-in with `--fact-tables`.
 
 Every protected action declares `:idempotency` or `:one_time_nonce` and a nonempty scope; neither has a fallback.
 
@@ -202,7 +202,7 @@ are documented in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the complete gate battery and
 [usage-rules.md](usage-rules.md) for non-negotiable integration boundaries.
-The [Getting started guide](documentation/getting-started.md) covers installing the package
+The [Getting started guide](documentation/tutorials/get-started-with-ash-onetime.md) covers installing the package
 and protecting your first action.
 
 ## Handling results at the call boundary
@@ -230,25 +230,25 @@ end
 
 `AshOnetime.replayed?/1` is tri-state: `true` (tracked replay), `false` (tracked fresh), or
 `nil` (untracked execution, primitive-return action, or unprotected — see
-[Replay](documentation/replay.md)). The full code→HTTP table is in
-[Errors](documentation/errors.md).
+[Replay](documentation/topics/strategies/replay.md)). The full code→HTTP table is in
+[Errors](documentation/reference/errors.md).
 
 ## Guides
 
-- [Resource DSL](documentation/dsl.md)
-- [Idempotency](documentation/idempotency.md)
-- [One-time nonces](documentation/one-time-nonces.md)
-- [External effects and recovery](documentation/external-effects.md)
-- [Transaction-owned admission](documentation/transaction-owned-admission.md)
-- [Replay: fresh vs stored](documentation/replay.md)
-- [Errors and HTTP mapping](documentation/errors.md)
-- [Operations](documentation/operations.md)
-- [Security model](documentation/security.md)
-- [Recipes](documentation/recipes.md)
-- [Phoenix integration](documentation/phoenix.md)
-- [Telemetry](documentation/telemetry.md)
-- [Upgrading](documentation/upgrading.md)
-- [FAQ](documentation/faq.md)
+- [Resource DSL](documentation/reference/resource-dsl.md)
+- [Idempotency](documentation/topics/strategies/idempotency.md)
+- [One-time nonces](documentation/topics/strategies/one-time-nonces.md)
+- [External effects and recovery](documentation/topics/admission/external-effects.md)
+- [Transaction-owned admission](documentation/topics/admission/transaction-owned-admission.md)
+- [Replay: fresh vs stored](documentation/topics/strategies/replay.md)
+- [Errors and HTTP mapping](documentation/reference/errors.md)
+- [Operations](documentation/topics/operations/operations.md)
+- [Security model](documentation/topics/security/security-model.md)
+- [Recipes](documentation/how-to/integration-recipes.md)
+- [Phoenix integration](documentation/how-to/phoenix.md)
+- [Telemetry](documentation/topics/operations/telemetry.md)
+- [Upgrading](documentation/topics/operations/upgrading.md)
+- [FAQ](documentation/topics/about/faq.md)
 - Livebook notebooks: [Idempotency](documentation/livebooks/idempotency.livemd) · [Nonces](documentation/livebooks/nonces.livemd) · [External recovery](documentation/livebooks/external-recovery.livemd)
 - [Generated Spark DSL reference](documentation/dsls/DSL-AshOnetime.Resource.md)
 

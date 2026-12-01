@@ -12,7 +12,7 @@ AshPostgres `~> 2.15 and >= 2.15.2`, DBConnection `~> 2.10 and >= 2.10.3`, Postg
 `~> 0.22 and >= 0.22.4`, and PostgreSQL 17 and 18. Work and qualification run the whole suite
 on both PostgreSQL majors. Maintenance uses `MAINTAIN`. This guide targets v2.0.0
 (`{:ash_onetime, "~> 2.0.0"}`). See the
-[release notes](../CHANGELOG.md).
+[release notes](../../CHANGELOG.md).
 
 This version is in development and is not yet on Hex; use the [published release documentation on HexDocs](https://hexdocs.pm/ash_onetime/).
 
@@ -35,7 +35,7 @@ This imports `ash_onetime` into your `.formatter.exs`, writes the deterministic 
 migration, and offers optional Plug `~> 1.20 and >= 1.20.4` (`--with-plug`) and Oban
 (`--with-oban`) dependencies.
 Pass `--resource MyApp.MyResource` (repeatable) to wire `AshOnetime.Resource` into a resource
-and scaffold a starter `onetime` block there in the same step. See [Operations](operations.md)
+and scaffold a starter `onetime` block there in the same step. See [Operations](../topics/operations/operations.md)
 for `--claims hash` partitioning, `--fact-tables` for context boundaries, and other
 migration options.
 
@@ -100,7 +100,7 @@ retry with the same `jti` is rejected with `:nonce_already_used`:
 
 The option is nonce-only (rejected on `:idempotency`) and default-off. See ADR-0003
 (Independent-commit nonce) and the
-[operations guide](operations.md#dpop-replay-fence-operational-characteristics) for pool-sizing
+[operations guide](../topics/operations/operations.md#dpop-replay-fence-operational-characteristics) for pool-sizing
 notes — the independent-commit worker uses a second connection checkout per in-flight request.
 
 Only AshPostgres actions with `transaction? true` can be protected. Read actions,
@@ -110,7 +110,7 @@ before the resource module loads. Idempotency requires a fingerprint, classified
 and positive retention. One-time nonces accept only verified or minted key sources and have
 no stored-response, external-effect, or configurable failure-direction surface.
 
-See the generated [resource DSL reference](dsls/DSL-AshOnetime.Resource.md) for the complete
+See the generated [resource DSL reference](../dsls/DSL-AshOnetime.Resource.md) for the complete
 option shape.
 
 ## Handle the result
@@ -138,27 +138,27 @@ end
 
 `AshOnetime.replayed?/1` is tri-state: `true` (tracked replay), `false` (tracked fresh), or
 `nil` (untracked execution, primitive-return action, or unprotected — see
-[Replay](replay.md)). The full code→HTTP table is in [Errors](errors.md).
+[Replay](../topics/strategies/replay.md)). The full code→HTTP table is in [Errors](../reference/errors.md).
 
 The example distinguishes common conflicts and passes other failures to your application's
 error handler with their typed details intact. Before sending an HTTP response, use the
-[complete, safe mapping in the Phoenix guide](phoenix.md#share-one-sanitized-error-mapper); never
+[complete, safe mapping in the Phoenix guide](../how-to/phoenix.md#share-one-sanitized-error-mapper); never
 render an exception's diagnostic message to the client.
 
 ## Where to next
 
-- [Idempotency](idempotency.md) and [One-time nonces](one-time-nonces.md) — the two
+- [Idempotency](../topics/strategies/idempotency.md) and [One-time nonces](../topics/strategies/one-time-nonces.md) — the two
   strategies in depth.
-- [External effects and recovery](external-effects.md) — committing side effects safely.
-- [Security model](security.md) — authority, fail-closed behavior, and the guarantees.
-- [Livebook notebooks](livebooks/idempotency.livemd) — run each strategy end-to-end in
-  Livebook against a real PostgreSQL: [idempotency](livebooks/idempotency.livemd),
-  [nonces](livebooks/nonces.livemd), [external recovery](livebooks/external-recovery.livemd).
+- [External effects and recovery](../topics/admission/external-effects.md) — committing side effects safely.
+- [Security model](../topics/security/security-model.md) — authority, fail-closed behavior, and the guarantees.
+- [Livebook notebooks](../livebooks/idempotency.livemd) — run each strategy end-to-end in
+  Livebook against a real PostgreSQL: [idempotency](../livebooks/idempotency.livemd),
+  [nonces](../livebooks/nonces.livemd), [external recovery](../livebooks/external-recovery.livemd).
 
 ## Developing on `ash_onetime` itself
 
 Contributors and library maintainers need the test database harness documented in
-[CONTRIBUTING.md](../CONTRIBUTING.md). GitHub Actions starts the checked platform engine
+[CONTRIBUTING.md](../../CONTRIBUTING.md). GitHub Actions starts the checked platform engine
 through the shared PostgreSQL action; the compatibility lane uses the declared upstream
 PostgreSQL 17 image. The suite fails closed unless `DATABASE_URL` points at its dedicated
 database on a non-default loopback port and the server matches its lane's declaration.

@@ -142,7 +142,7 @@ committed before the body ran.
 Operational characteristics apply per request (not just per external effect): the worker uses
 a second connection checkout while the caller holds one, and a 30s timeout that fails closed
 with `:dispatched_unknown` if the worker stalls. Size the pool for the expected concurrency of
-fenced endpoints. See the [operations guide](operations.md#dpop-replay-fence-operational-characteristics)
+fenced endpoints. See the [operations guide](../operations/operations.md#dpop-replay-fence-operational-characteristics)
 and ADR-0003 (Independent-commit nonce).
 
 The option is nonce-only (declaring `commit:` on `:idempotency` is a compile error) and

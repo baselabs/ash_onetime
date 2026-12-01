@@ -7,15 +7,15 @@ defmodule AshOnetime.PhoenixDocumentationTest do
 
   alias AshOnetime.Error
 
-  @phoenix_guide "documentation/phoenix.md"
-  @errors_guide "documentation/errors.md"
+  @phoenix_guide "documentation/how-to/phoenix.md"
+  @errors_guide "documentation/reference/errors.md"
 
   @tag documentation_fallback_mutation: true
   test "introductory error examples handle every documented code without losing errors" do
     documented = documented_statuses!()
 
     examples =
-      for path <- [@errors_guide, "documentation/getting-started.md", "documentation/recipes.md"],
+      for path <- [@errors_guide, "documentation/tutorials/get-started-with-ash-onetime.md", "documentation/how-to/integration-recipes.md"],
           [source] <-
             Regex.scan(
               ~r/case AshOnetime\.Error\.code\(error\) do\n.*?\n    end/s,

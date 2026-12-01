@@ -89,7 +89,7 @@ The migration leaves ownership and response bindings NULL on pre-2.0 claims. Cla
 recovery and state lookups return `:claim_not_found`, and pending listings omit these
 rows. An original-key retry can still recover the effect under the original claim id
 with `input.binding == nil`. Existing bindings remain immutable, including NULL.
-See [the executable example](livebooks/external-recovery.livemd) for the new Ash action.
+See [the executable example](../../livebooks/external-recovery.livemd) for the new Ash action.
 
 The operation-hold upgrade builds its indexes concurrently, outside a DDL transaction. Run
 one instance per installation. Retry a failed build; invalid indexes are rebuilt and child
@@ -111,7 +111,7 @@ and the action's codec and classifier must store it. `:absent` alone does not co
 an ambiguous or unrecorded decision still blocks rollback. Keep the installation and peer
 records until the owning application accounts for it. Never delete the recovery point or
 change a generated refusal guard to make rollback pass. The
-[external recovery notebook](livebooks/external-recovery.livemd) executes this path before
+[external recovery notebook](../../livebooks/external-recovery.livemd) executes this path before
 its final teardown.
 The external-state upgrade saves the six replaced routines' live definitions, owners,
 settings, security modes and full EXECUTE grants in `ash_onetime_external_state_restore`.
@@ -212,7 +212,7 @@ retries to classify retained late replays as `:nonce_already_used`.
 
 Use `Transaction.nonce_retention_deadline/2` to read the stored deadline by the same
 operation, partition, scope, key, and optional prefix used for admission. See the
-[executable nonce examples](one-time-nonces.md#retain-claims-longer-than-proof-acceptance).
+[executable nonce examples](../strategies/one-time-nonces.md#retain-claims-longer-than-proof-acceptance).
 No migration is required: existing rows keep their deadlines, and new claims use the
 configured retention.
 
@@ -234,7 +234,7 @@ headroom under the committed-claim worker kill, so the lock timeout — not the 
 kill — decides a contended wait); if you want refusal faster, lower it. Nothing to edit otherwise: the lock is automatic for every
 `external_effect` protection.
 
-Two normative requirements in [External effects and recovery](external-effects.md) were
+Two normative requirements in [External effects and recovery](../admission/external-effects.md) were
 corrected/tightened after a 2026-09-24 design review — no library schema or API change,
 but a peer or adapter that conformed under the previous wording may no longer conform:
 
@@ -380,7 +380,7 @@ From 1.0.0, `ash_onetime` publishes this compatibility contract:
 Run `mix ash_onetime.doctor --repo MyApp.Repo` after installation and upgrades.
 It checks the Ash security floor, configured worker queues, and prefix validity.
 Add `--live` to verify the installed schema and role boundary against PostgreSQL.
-The [Phoenix guide](phoenix.md) composes the Plug, replay signal, and typed HTTP mapping.
+The [Phoenix guide](../../how-to/phoenix.md) composes the Plug, replay signal, and typed HTTP mapping.
 Replay and cleanup read the authoritative payload partition; completion enforces
 cross-partition payload uniqueness.
 
@@ -446,7 +446,7 @@ own aggregation and tracing at their own boundary.
 
 `AshOnetime.Cache.Ets` supplies a supervised, bounded, TTL-aware optional response cache.
 Cache entries remain untrusted, and PostgreSQL alone grants admission.
-See [Telemetry](telemetry.md) and [Security](security.md) for the public contracts.
+See [Telemetry](telemetry.md) and [Security](../security/security-model.md) for the public contracts.
 
 ## Ash floor raised in v0.7.0
 

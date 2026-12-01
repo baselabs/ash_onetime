@@ -87,7 +87,7 @@ The payload prune retains an occupied month even when its held claim's deadline 
 Existing installations need the [operation-hold upgrade](upgrading.md#v1100--operation-holds-november-13-2026).
 References are unique within the installation's logical partition; release clears every visible
 claim sharing the reference, so use a UUID per operation. See
-[Idempotency](idempotency.md#keep-an-open-operations-record) for the transaction and Ash change
+[Idempotency](../strategies/idempotency.md#keep-an-open-operations-record) for the transaction and Ash change
 APIs and the settle-before-commit race.
 
 External processing claims retain the peer operation UUID until recovery completes. Their
@@ -556,14 +556,14 @@ though forward roll copies them to new payload children. Replace broad backup re
 (such as `pg_read_all_data`) with SELECT on package parents and other required application
 relations, without grants on package children or the ledger. Check maintenance status again
 before resuming steps. Transient lock refusals remain separate from permanent prune refusals
-in the recorded facts. See [Security](security.md#maintenance-and-the-trusted-server).
+in the recorded facts. See [Security](../security/security-model.md#maintenance-and-the-trusted-server).
 
 Package tables stay in the selected table schema. Routines live in the owner-owned schema
 `ash_onetime_` plus the first 48 lowercase hexadecimal characters of SHA-256 of the table
 schema's UTF-8 name. The install record and status record both schema names, and the Store
 resolves the actual table namespace before addressing its routine schema. Installation
 revokes PUBLIC CREATE, grants USAGE to the maintenance role, and each step audits effective
-CREATE under the trusted-owner/server boundary described in [Security](security.md).
+CREATE under the trusted-owner/server boundary described in [Security](../security/security-model.md).
 Publish package tables without row filters. A non-NULL publication row filter refuses the
 step with `:untrusted_dependency`; publication membership without a filter is supported.
 
@@ -708,4 +708,4 @@ HTTP closure is constrained to Mint
 privilege checks and revocations. Release checks include the full suite, mutation matrix, executable
 Livebooks against PostgreSQL, warnings-as-errors documentation, exact Hex archive inspection,
 and an unpacked zero-configuration consumer, all run on the runtime pinned in `.tool-versions`;
-see [CONTRIBUTING](../CONTRIBUTING.md).
+see [CONTRIBUTING](../../../CONTRIBUTING.md).

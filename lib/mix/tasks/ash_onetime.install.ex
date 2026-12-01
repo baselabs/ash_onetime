@@ -30,7 +30,7 @@ if Code.ensure_loaded?(Igniter) do
       #   strategy :idempotency | :one_time_nonce
       # end
       #
-      # See documentation/getting-started.md for the full protect-block shape.
+      # See documentation/tutorials/get-started-with-ash-onetime.md for the full protect-block shape.
     end
     """
 

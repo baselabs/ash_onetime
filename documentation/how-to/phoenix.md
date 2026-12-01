@@ -8,8 +8,8 @@ SPDX-License-Identifier: MIT
 
 `ash_onetime` does not depend on Phoenix. The integration surface is a [Plug](https://hexdocs.pm/plug)
 module (`AshOnetime.Plug`) that copies request headers into the connection, the
-[`AshOnetime.replayed?/1`](`AshOnetime.replayed?/1`) signal, and the error-code-to-HTTP-status
-table in [Errors and HTTP mapping](errors.md). This guide shows an integration pattern to adapt
+[`AshOnetime.replayed?/1`](../`AshOnetime.replayed?/1`) signal, and the error-code-to-HTTP-status
+table in [Errors and HTTP mapping](../reference/errors.md). This guide shows an integration pattern to adapt
 inside a Phoenix application. Its resource names, actions, response fields, and routes are host
 application placeholders; verify the adapted controllers in that application's real Phoenix
 request path.
@@ -281,7 +281,7 @@ the `:proof` argument.
   a raw string. The protected action validates it; the controller must not treat it as trusted.
 - The shared error mapper covers every code in the full table, including the 5xx store-fault
   codes that override Ash's class-based mapping. Keep the mapper synchronized with
-  [Errors and HTTP mapping](errors.md).
+  [Errors and HTTP mapping](../reference/errors.md).
 - `AshOnetime.Error.code/1` accepts either a leaf or an Ash class wrapper. Build the public JSON
   body from its recognized code; keep the exception, message, `details`, and provider reasons in
   trusted server-side handling.

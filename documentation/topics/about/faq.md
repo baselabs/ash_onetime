@@ -23,11 +23,11 @@ performance.
   single-use redemptions, anti-replay of a captured request, or anywhere the action must run
   at most once even if the client retries.
 
-The dangerous misuses, called out in [usage-rules.md](../usage-rules.md): never use
+The dangerous misuses, called out in [usage-rules.md](../../../usage-rules.md): never use
 idempotency's stored-result replay as anti-replay protection (a replayed idempotent result
 is a *success*, not a rejection), and never let a nonce inherit idempotency's optional
-untracked failure direction. See [Idempotency](idempotency.md) and
-[One-time nonces](one-time-nonces.md).
+untracked failure direction. See [Idempotency](../strategies/idempotency.md) and
+[One-time nonces](../strategies/one-time-nonces.md).
 
 ### How do I design the scope?
 
@@ -44,7 +44,7 @@ tenant's idempotency key could collide with another's.
 - Add static scope components to namespace distinct operations that share an attribute (e.g.
   `[{:attribute, :account_id}, {:static, "charge"}]` vs `[{:static, "webhook"}]`).
 
-See [Resource DSL](dsl.md) for the closed scope-component types.
+See [Resource DSL](../../reference/resource-dsl.md) for the closed scope-component types.
 
 ### What should the fingerprint bind?
 
@@ -75,7 +75,7 @@ within `external_lock_timeout_ms` (default 2000) — the client retries.
 or `nil` (untracked execution, a primitive-return action, or an unprotected action). Treat
 `nil` as "cannot tell," not as "fresh." A one-time nonce action has no replay signal by
 design (there is no stored result), so `nil` is its normal success value. See
-[Replay](replay.md).
+[Replay](../strategies/replay.md).
 
 ### My response codec/classifier is rejected at compile time. What's wrong?
 
@@ -83,7 +83,7 @@ The compile-time validator checks the codec and classifier are loaded modules ex
 right functions before the resource loads. The `response` codec must implement
 `AshOnetime.Codec` (`format_tag/0`, `encode/3`, `decode/4` with the documented shapes), and
 the classifier must export `classify/2` returning `{:store | :reject | :rollback, value}`.
-The `format_tag/0` value must be 1..81 bytes of `[A-Za-z0-9._-]+`. See [Recipes](recipes.md)
+The `format_tag/0` value must be 1..81 bytes of `[A-Za-z0-9._-]+`. See [Recipes](../../how-to/integration-recipes.md)
 for runnable module shapes.
 
 ### Can I use this without AshPostgres?
@@ -98,6 +98,6 @@ back together in the action's existing transaction. There is no fallback admissi
 No. The guarantee is a PostgreSQL-authoritative, once-per-key *local effect* and typed replay
 within the declared retention boundary. Delivery to an external system (a downstream HTTP
 call, a message publish) is a separate concern handled by the idempotent
-execute/recover protocol for external effects — see [External effects and recovery](external-effects.md).
+execute/recover protocol for external effects — see [External effects and recovery](../admission/external-effects.md).
 Describing this as exactly-once *delivery* conflates local admission with end-to-end
 delivery, which this library deliberately does not claim.

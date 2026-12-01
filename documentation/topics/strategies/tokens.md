@@ -70,7 +70,7 @@ signatures must have the same exact lengths.
 Custody errors use a closed vocabulary: `:invalid_signature` (verify only), `:key_unusable`,
 `:unavailable`, `:timeout`. The latter two become `:custody_unavailable` and
 `:custody_timeout`; a raise, exit, kill or other result becomes `:custody_contract_violation`.
-All have fixed package messages and empty details. See [Errors](errors.md).
+All have fixed package messages and empty details. See [Errors](../../reference/errors.md).
 
 Provision `AshOnetime.KeyCustody.Conformance.materials/0` in an isolated test holder, then
 run `AshOnetime.KeyCustody.Conformance.run(MyApp.HolderCustody, test_context)`. Its public

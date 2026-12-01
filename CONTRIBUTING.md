@@ -120,7 +120,7 @@ To reset notebook installs, remove `_build/livebook-install` (or your `MIX_INSTA
 Each notebook rolls back and removes its UUID-named schema after accounting for its work.
 External operations complete through the protected action, including durable business
 rejections. An unresolved operation retains its recovery point and refuses rollback; see
-[upgrading](documentation/upgrading.md).
+[upgrading](documentation/topics/operations/upgrading.md).
 
 Infra dispatches releases through the `Publish to Hex` workflow after the version commit
 qualifies on the default branch. No one publishes from a workstation. The workflow requires

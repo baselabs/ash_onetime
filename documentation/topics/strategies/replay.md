@@ -27,7 +27,7 @@ On a replay, any error rolls back everything the replay wrote, whatever
 A hook a caller attaches at the call site is the caller's code, the same as a write the
 caller makes before calling the action. These hooks still run; the package does not bind
 all caller code to its claim. A consumer that needs the whole effect bound to the claim
-uses the [Transaction path](transaction-owned-admission.md), where the caller owns the
+uses the [Transaction path](../admission/transaction-owned-admission.md), where the caller owns the
 transaction and puts the effect in the admitted execution branch.
 
 ## `AshOnetime.replayed?/1`

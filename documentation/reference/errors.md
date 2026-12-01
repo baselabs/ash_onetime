@@ -36,7 +36,7 @@ end
 distinguishable from "some other error occurred."
 
 This example handles common conflicts and verifier failures; other errors return unchanged
-to your application's error handler. Use the [shared HTTP helper](phoenix.md#share-one-sanitized-error-mapper)
+to your application's error handler. Use the [shared HTTP helper](../how-to/phoenix.md#share-one-sanitized-error-mapper)
 to map every code in the tables below to a public response without exposing diagnostic
 messages. An unlisted code must remain a handled error, never a missing `case` branch.
 

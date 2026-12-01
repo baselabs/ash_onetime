@@ -107,8 +107,8 @@ end
 - A value lost after its transaction committed is lost for good. No path re-derives it:
   revoke what it granted and reissue under a new key.
 
-See [Security](security.md#executing-only-values) for the guarantees and their limit, and
-[Errors](errors.md) for the codes.
+See [Security](../security/security-model.md#executing-only-values) for the guarantees and their limit, and
+[Errors](../../reference/errors.md) for the codes.
 
 ## Keep an open operation's record
 

@@ -8,7 +8,7 @@ defmodule AshOnetime.Error do
 
   A [Splode](https://hexdocs.pm/splode) leaf whose Ash class follows the failure's
   meaning. Use `code/1` to recover the stable package code from the leaf or an Ash
-  error wrapper. See `documentation/errors.md` for the class and HTTP mappings.
+  error wrapper. See `documentation/reference/errors.md` for the class and HTTP mappings.
 
   `:replay_relationship_change` refuses relationship changes that reach completion on a
   replay. Its fixed message is "relationship changes cannot run on a replay", its details

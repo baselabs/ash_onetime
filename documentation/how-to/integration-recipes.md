@@ -395,7 +395,7 @@ For reconciliation, use the consumer's authorized `pending` action to page retai
 claim ids and `AshOnetime.recover_claim/4` to check the peer. A proven acceptance
 receipt finalizes through the same local Ash action used on the original call. The
 outbox and delivery worker continue to own downstream retries and settlement. The
-[executable recovery example](livebooks/external-recovery.livemd) runs this composition
+[executable recovery example](../livebooks/external-recovery.livemd) runs this composition
 against PostgreSQL and verifies the call and completion counts.
 
 Two boundaries to keep the composition correct:
@@ -412,18 +412,18 @@ Two boundaries to keep the composition correct:
 - **One database, no peer call.** This composition suits a same-database outbox whose
   delivery worker is the only external reach. For a genuine cross-system effect (the peer is
   another service), use a real adapter against the peer's idempotency surface
-  ([External effects](external-effects.md)) — the transactional-outbox trick depends on the
+  ([External effects](../topics/admission/external-effects.md)) — the transactional-outbox trick depends on the
   insert committing in the action's own transaction.
 
 For the same-database case with a host-owned transaction instead of a protected action, the
-[`AshOnetime.Transaction`](transaction-owned-admission.md) boundary (including `claim_id/1`)
-composes the same way, and [Custom lifecycles](custom-lifecycle.md) covers where effects can
+[`AshOnetime.Transaction`](../topics/admission/transaction-owned-admission.md) boundary (including `claim_id/1`)
+composes the same way, and [Custom lifecycles](../topics/admission/custom-lifecycle.md) covers where effects can
 live relative to the action's transaction.
 
 ## Choosing between idempotency and one-time nonce
 
-The two strategies are not interchangeable. See [Idempotency](idempotency.md) and
-[One-time nonces](one-time-nonces.md) for the full contracts. The short version:
+The two strategies are not interchangeable. See [Idempotency](../topics/strategies/idempotency.md) and
+[One-time nonces](../topics/strategies/one-time-nonces.md) for the full contracts. The short version:
 
 - **Idempotency** — safe retries of an effectful action. The first execution stores its
   result; retries replay it. Use when the client may retry (network failure, timeout) and you
@@ -435,8 +435,8 @@ The two strategies are not interchangeable. See [Idempotency](idempotency.md) an
   records. Use when the rule is "no one else appended to this context after I looked at it"
   (once-per-email invitations, refunds bounded by everything already landed). It complements
   the two strategies rather than replacing them; see
-  [Context boundaries](context-boundary.md).
+  [Context boundaries](../topics/admission/context-boundary.md).
 
 Never use idempotency's stored-result replay as anti-replay protection, and never let a nonce
 inherit idempotency's optional untracked failure direction. See
-[usage-rules.md](../usage-rules.md).
+[usage-rules.md](../../usage-rules.md).

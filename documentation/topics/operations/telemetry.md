@@ -154,7 +154,7 @@ counter("my_app.ash_onetime.admission_count.total",
   `:execute_untracked` path (`untracked_execution` follows), for nonces they fail closed.
 - `[:ash_onetime, :external_recovery]` with `result_class: :outcome_unknown` — an external
   effect whose result could not be settled. These are the conservative ambiguous-outcome
-  cases; see [External effects and recovery](external-effects.md).
+  cases; see [External effects and recovery](../admission/external-effects.md).
 - `[:ash_onetime, :untracked_execution]` — an idempotent action executed without a stored
   admission after a checkout failure. It is correct by design but worth visibility.
 
