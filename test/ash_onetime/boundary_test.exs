@@ -470,6 +470,37 @@ defmodule AshOnetime.BoundaryTest do
   end
 
   describe "Ash change surface" do
+    test "a create appends its facts in Ash's selected schema", %{tenant: tenant} do
+      prefix = "boundary_routed"
+      SQL.query!(Repo, "CREATE SCHEMA #{prefix}", [])
+
+      for table <- ~w(boundary_examples boundary_example_facts) do
+        SQL.query!(Repo, "CREATE TABLE #{prefix}.#{table} (LIKE #{table} INCLUDING ALL)", [])
+      end
+
+      tag = "cart:routed"
+
+      assert {:ok, record} =
+               BoundaryResource
+               |> Ash.Changeset.for_create(
+                 :record,
+                 %{
+                   context_tag: tag,
+                   context_cutoff: 0,
+                   context_facts: [%{type: "record", tags: [tag]}],
+                   context_tenant: tenant
+                 },
+                 context: %{data_layer: %{schema: prefix}}
+               )
+               |> Ash.create()
+
+      assert record.__meta__.prefix == prefix
+      assert {:ok, %{facts: [%{type: "record"}]}} =
+               Boundary.read(BoundaryResource, {:tag, tag}, tenant: tenant, prefix: prefix)
+
+      assert {:ok, %{facts: []}} = Boundary.read(BoundaryResource, {:tag, tag}, tenant: tenant)
+    end
+
     test "a create action appends facts through the boundary and records admitted seqs", %{
       tenant: tenant
     } do

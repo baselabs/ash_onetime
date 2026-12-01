@@ -55,6 +55,40 @@ defmodule AshOnetime.OperationHoldActionTest do
     assert held_count(ctx.prefix, reference) == 0
   end
 
+  test "admission and ReleaseHold use the schema selected for Ash inserts", ctx do
+    routed = install_store!().schema
+
+    for table <- ~w(hold_operations hold_settlements) do
+      SQL.query!(
+        Repo,
+        ~s|CREATE TABLE "#{routed}".#{table} (LIKE "#{ctx.prefix}".#{table} INCLUDING ALL)|,
+        []
+      )
+    end
+
+    reference = Ecto.UUID.generate()
+    opts = [tenant: ctx.prefix, context: %{data_layer: %{schema: routed}}]
+
+    assert {:ok, _} =
+             Operation
+             |> Ash.Changeset.for_create(
+               :open,
+               %{reference: reference, open: true, request_key: reference},
+               opts
+             )
+             |> Ash.create()
+
+    assert held_count(routed, reference) == 1
+    assert held_count(ctx.prefix, reference) == 0
+
+    assert {:ok, _} =
+             Settlement
+             |> Ash.Changeset.for_create(:settle, %{reference: reference}, opts)
+             |> Ash.create()
+
+    assert held_count(routed, reference) == 0
+  end
+
   test "invalid hold callback references, outcomes, and exceptions are typed and roll back",
        ctx do
     for reference <- ["invalid-reference", "invalid-outcome", "invalid-callback"] do

@@ -131,11 +131,12 @@ defmodule AshOnetime.Test.ClaimRecovery do
 
   def resolve(subject, _context), do: {:ok, subject.to_tenant}
 
-  def action(resource, key, actor, tenant) do
+  def action(resource, key, actor, tenant, context \\ %{}) do
     resource
     |> Ash.ActionInput.for_action(:perform, %{request_key: key},
       actor: actor,
       tenant: tenant,
+      context: context,
       authorize?: true
     )
     |> Ash.run_action(authorize?: true)
@@ -313,6 +314,12 @@ defmodule AshOnetime.ExternalState.ClaimRecoveryDeclarationTest do
          ~r/recovery action.*transaction/},
         {:recovery_action_arguments, :recovery_action_arguments, "argument :claim_id, :uuid",
          "argument :claim_id, :string", ~r/claim_id.*uuid/},
+        {:recovery_action_arguments, :nullable_claim_id,
+         "argument :claim_id, :uuid, allow_nil?: false", "argument :claim_id, :uuid",
+         ~r/claim_id.*uuid/},
+        {:recovery_action_arguments, :unbounded_pending_limit,
+         "argument :limit, :integer, allow_nil?: false, constraints: [min: 1, max: 100]",
+         "argument :limit, :integer, allow_nil?: false", ~r/pending action requires limit/},
         {:recovery_action_arguments, :pending_wrong_limit,
          "argument :limit, :integer, allow_nil?: false, constraints: [min: 1, max: 100]",
          "argument :limit, :string, allow_nil?: false", ~r/pending action requires limit/},
@@ -343,6 +350,14 @@ defmodule AshOnetime.ExternalState.ClaimRecoveryDeclarationTest do
          "external_effect AshOnetime.Test.ClaimRecovery\n    external_lock_timeout_ms 1500", "",
          ~r/requires external_effect/}
       ] do
+    option =
+      case name do
+        :recovery_external_only -> nil
+        :recovery_context_callbacks -> :context
+        name ->
+          if String.contains?(Atom.to_string(name), "pending"), do: :pending, else: :action
+      end
+
     @tag tag
     test "recovery declaration refuses #{name}" do
       resource = Module.concat(__MODULE__, Fixture)
@@ -356,8 +371,21 @@ defmodule AshOnetime.ExternalState.ClaimRecoveryDeclarationTest do
       modified = String.replace(source, unquote(from), unquote(to))
       refute modified == source
 
-      assert_raise Spark.Error.DslError, unquote(Macro.escape(message)), fn ->
-        Code.compile_string(modified)
+      error =
+        assert_raise Spark.Error.DslError, unquote(Macro.escape(message)), fn ->
+          Code.compile_string(modified, __ENV__.file)
+        end
+
+      if option = unquote(option) do
+        {_line, expected_line} =
+          modified
+          |> String.split("\n")
+          |> Enum.with_index(1)
+          |> Enum.drop_while(fn {line, _index} -> String.trim(line) != "recovery do" end)
+          |> Enum.find(fn {line, _index} -> String.starts_with?(String.trim(line), "#{option} ") end)
+
+        assert error.path == [:onetime, :protect, :perform, :recovery, option]
+        assert :erl_anno.line(error.location) == expected_line
       end
     end
   end
@@ -502,6 +530,144 @@ for partitions <- [nil, 2] do
       assert Repo.get_dynamic_repo() == previous
       assert attempt(c, id) == 1
       assert ExternalPeer.calls(c.schema) == []
+    end
+
+    @tag :recovery_foreign_repo
+    test "foreign Repo instance is refused by PID, by name, and as the dynamic default", c do
+      id = abandon(c, "foreign-instance", :before_execute)
+      name = Module.concat(__MODULE__, ForeignInstance)
+      foreign = connection!(c, :runtime, 2, name: name, repo_module: ClaimRecovery.ForeignRepo)
+      reference = observe_recovery_queries(c)
+      Process.put({ClaimRecovery.Policy, :observer}, self())
+
+      assert_error(recover(c, id, repo: foreign), :invalid_request)
+      assert_error(recover(c, id, repo: name), :invalid_request)
+
+      previous = Repo.put_dynamic_repo(foreign)
+
+      try do
+        assert_error(recover(c, id, repo: nil), :invalid_request)
+      after
+        Repo.put_dynamic_repo(previous)
+      end
+
+      refute_received {:recovery_policy, _}
+      refute_received {:recovery_query, ^reference, _, _, _, _}
+      assert attempt(c, id) == 1
+    end
+
+    test "recovery uses the actor, tenant and shared Repo from the Ash scope", c do
+      id = abandon(c, "scoped-recovery", :before_execute)
+      runtime_repo = c.runtime_repo
+      scope = %{actor: actor(), tenant: "tenant-a", authorize?: false}
+
+      opts = [scope: scope, context: %{shared: %{data_layer: %{repo: runtime_repo}}}]
+      assert {:ok, %{claim_id: ^id}} = AshOnetime.Recovery.state(c.resource, :perform, id, opts)
+
+      Process.put({ClaimRecovery.Policy, :observer}, self())
+
+      opts = [scope: %{scope | actor: actor("blocked", false)}, context: opts[:context]]
+      assert {:error, %Ash.Error.Forbidden{}} =
+               AshOnetime.Recovery.state(c.resource, :perform, id, opts)
+
+      assert_received {:recovery_policy, _}
+    end
+
+    test "a foreign Repo in shared context is refused before policy or claim lookup", c do
+      id = abandon(c, "shared-repo", :before_execute)
+      connection!(c, :runtime, 2, name: ClaimRecovery.ForeignRepo)
+      reference = observe_recovery_queries(c)
+      Process.put({ClaimRecovery.Policy, :observer}, self())
+
+      assert_error(
+        state(c, id, context: %{shared: %{data_layer: %{repo: ClaimRecovery.ForeignRepo}}}),
+        :invalid_request
+      )
+
+      refute_received {:recovery_policy, _}
+      refute_received {:recovery_query, ^reference, _, _, _, _}
+    end
+
+    test "undeclared protection and absent claim return the same Ash error", c do
+      id = Ecto.UUID.generate()
+      declared = state(c, id)
+      undeclared = AshOnetime.Recovery.state(c.resource, :missing, id, options(c, []))
+
+      assert {:error, %Ash.Error.Invalid{}} = undeclared
+      assert_error(undeclared, :claim_not_found)
+      assert error_leaf(declared) == error_leaf(undeclared)
+    end
+
+    test "invalid recovery options return fixed package errors", c do
+      id = Ecto.UUID.generate()
+
+      for opts <- [[context: nil], [context: %{shared: nil, data_layer: []}], [:wrong]] do
+        assert {:error, %Ash.Error.Invalid{}} =
+                 result = AshOnetime.Recovery.state(c.resource, :perform, id, opts)
+
+        assert_error(result, :invalid_request)
+      end
+
+      assert_error(pending(c, limit: 101), :invalid_request)
+    end
+
+    test "atom and string tenant identities have distinct persisted bindings", c do
+      id = abandon(c, "atom-tenant", :before_execute, actor(), :tenant_a)
+
+      assert {:ok, %{claim_id: ^id}} = state(c, id, tenant: :tenant_a)
+      assert_error(state(c, id, tenant: "tenant_a"), :claim_not_found)
+      assert [[_, encoded, _, _, _]] = binding_columns(c, id)
+      assert {:ok, ["atom", "tenant_a"]} = AshOnetime.Canonical.decode(encoded)
+    end
+
+    test "admission and recovery honor Ash's schema override", c do
+      resource = Module.concat(__MODULE__, RoutedResource)
+      compile_resource(resource, "public")
+
+      on_exit(fn ->
+        :code.purge(resource)
+        :code.delete(resource)
+      end)
+
+      target = %{data_layer: %{schema: c.schema}}
+      parent = self()
+      reference = make_ref()
+
+      {caller, monitor} =
+        StoreCase.start_monitored_worker(fn ->
+          Repo.put_dynamic_repo(c.runtime_repo)
+          ClaimRecovery.mode({:before_execute, parent, reference})
+          ClaimRecovery.action(resource, "routed-claim", actor(), "tenant-a", target)
+        end)
+
+      assert_receive {:recovery_pause, ^reference, id, _, _, _}, 5000
+      Process.exit(caller, :kill)
+      assert_receive {:DOWN, ^monitor, :process, ^caller, :killed}, 5000
+
+      assert {:ok, %{claim_id: ^id}} =
+               state(%{c | resource: resource}, id,
+                 context: %{data_layer: %{schema: c.schema, repo: c.runtime_repo}}
+               )
+
+      assert {:ok, %{ids: [^id]}} =
+               pending(%{c | resource: resource},
+                 context: %{data_layer: %{schema: c.schema, repo: c.runtime_repo}}
+               )
+
+      previous = Repo.put_dynamic_repo(c.runtime_repo)
+
+      try do
+        assert {:ok, %{ids: [^id]}} =
+                 resource
+                 |> Ash.ActionInput.for_action(:open_claims, %{limit: 25},
+                   actor: actor(),
+                   tenant: "tenant-a",
+                   context: target
+                 )
+                 |> Ash.run_action(authorize?: true)
+      after
+        Repo.put_dynamic_repo(previous)
+      end
     end
 
     @tag :recovery_repo_transaction
