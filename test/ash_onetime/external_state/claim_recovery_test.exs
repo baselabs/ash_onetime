@@ -85,7 +85,8 @@ defmodule AshOnetime.Test.ClaimRecovery do
 
   def execute(id, subject, _context) do
     pause(:before_execute, id)
-    value = ExternalPeer.execute(schema(subject.resource), id, 42)
+    prefix = get_in(subject.context, [:data_layer, :schema]) || schema(subject.resource)
+    value = ExternalPeer.execute(prefix, id, 42)
     pause(:after_execute, id)
     if mode() == :ambiguous_execute, do: {:error, :outcome_unknown}, else: {:ok, value}
   end
@@ -376,18 +377,24 @@ defmodule AshOnetime.ExternalState.ClaimRecoveryDeclarationTest do
           Code.compile_string(modified, __ENV__.file)
         end
 
-      if option = unquote(option) do
-        {_line, expected_line} =
-          modified
-          |> String.split("\n")
-          |> Enum.with_index(1)
-          |> Enum.drop_while(fn {line, _index} -> String.trim(line) != "recovery do" end)
-          |> Enum.find(fn {line, _index} -> String.starts_with?(String.trim(line), "#{option} ") end)
-
-        assert error.path == [:onetime, :protect, :perform, :recovery, option]
-        assert :erl_anno.line(error.location) == expected_line
-      end
+      assert_recovery_location(error, modified, unquote(option))
     end
+  end
+
+  defp assert_recovery_location(_error, _source, nil), do: :ok
+
+  defp assert_recovery_location(error, source, option) do
+    {_line, expected_line} =
+      source
+      |> String.split("\n")
+      |> Enum.with_index(1)
+      |> Enum.drop_while(fn {line, _index} -> String.trim(line) != "recovery do" end)
+      |> Enum.find(fn {line, _index} ->
+        String.starts_with?(String.trim(line), "#{option} ")
+      end)
+
+    assert error.path == [:onetime, :protect, :perform, :recovery, option]
+    assert :erl_anno.line(error.location) == expected_line
   end
 end
 
@@ -540,7 +547,8 @@ for partitions <- [nil, 2] do
       reference = observe_recovery_queries(c)
       Process.put({ClaimRecovery.Policy, :observer}, self())
 
-      assert_error(recover(c, id, repo: foreign), :invalid_request)
+      assert {:error, %Ash.Error.Invalid{}} = refused = recover(c, id, repo: foreign)
+      assert_error(refused, :invalid_request)
       assert_error(recover(c, id, repo: name), :invalid_request)
 
       previous = Repo.put_dynamic_repo(foreign)
@@ -636,13 +644,15 @@ for partitions <- [nil, 2] do
       {caller, monitor} =
         StoreCase.start_monitored_worker(fn ->
           Repo.put_dynamic_repo(c.runtime_repo)
-          ClaimRecovery.mode({:before_execute, parent, reference})
+          ClaimRecovery.mode({:after_execute, parent, reference})
           ClaimRecovery.action(resource, "routed-claim", actor(), "tenant-a", target)
         end)
 
       assert_receive {:recovery_pause, ^reference, id, _, _, _}, 5000
       Process.exit(caller, :kill)
       assert_receive {:DOWN, ^monitor, :process, ^caller, :killed}, 5000
+      assert ExternalPeer.calls(c.schema) == [["execute", id]]
+      assert attempt(c, id) == 1
 
       assert {:ok, %{claim_id: ^id}} =
                state(%{c | resource: resource}, id,
@@ -1272,7 +1282,9 @@ for partitions <- [nil, 2] do
 
     defp claims(c), do: rel(c, "ash_onetime_idempotency_claims")
 
-    defp assert_error(result, code), do: assert(recovery_error(result) == code)
+    defp assert_error(result, code) do
+      Ash.Test.assert_has_error(result, Ash.Error.Invalid, &match?(%Error{code: ^code}, &1), [])
+    end
     defp recovery_error({:error, error}), do: Error.code(error)
     defp recovery_error(_success), do: nil
     defp error_leaf({:error, %Error{} = error}), do: error

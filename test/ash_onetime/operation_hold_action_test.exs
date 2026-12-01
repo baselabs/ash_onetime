@@ -9,7 +9,8 @@ defmodule AshOnetime.OperationHoldActionTest do
 
   setup_all do
     installation = install_store!()
-    {:ok, prefix: installation.schema}
+    routed = install_store!()
+    {:ok, prefix: installation.schema, routed_prefix: routed.schema}
   end
 
   setup ctx do
@@ -56,7 +57,7 @@ defmodule AshOnetime.OperationHoldActionTest do
   end
 
   test "admission and ReleaseHold use the schema selected for Ash inserts", ctx do
-    routed = install_store!().schema
+    routed = ctx.routed_prefix
 
     for table <- ~w(hold_operations hold_settlements) do
       SQL.query!(
@@ -80,6 +81,11 @@ defmodule AshOnetime.OperationHoldActionTest do
 
     assert held_count(routed, reference) == 1
     assert held_count(ctx.prefix, reference) == 0
+    assert %{rows: [[1]]} =
+             SQL.query!(Repo, ~s|SELECT count(*) FROM "#{routed}".hold_operations|, [])
+
+    assert %{rows: [[0]]} =
+             SQL.query!(Repo, ~s|SELECT count(*) FROM "#{ctx.prefix}".hold_operations|, [])
 
     assert {:ok, _} =
              Settlement

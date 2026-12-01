@@ -494,7 +494,11 @@ defmodule AshOnetime.BoundaryTest do
                )
                |> Ash.create()
 
-      assert record.__meta__.prefix == prefix
+      assert %{rows: [[1]]} =
+               SQL.query!(Repo, "SELECT count(*) FROM #{prefix}.boundary_examples WHERE id=$1", [
+                 Ecto.UUID.dump!(record.id)
+               ])
+
       assert {:ok, %{facts: [%{type: "record"}]}} =
                Boundary.read(BoundaryResource, {:tag, tag}, tenant: tenant, prefix: prefix)
 
