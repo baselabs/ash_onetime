@@ -96,7 +96,7 @@ back while retaining the committed processing claim for recovery.
 
 Store maintenance calls each run in a transaction with a separate
 `SET LOCAL statement_timeout` statement before the function call. Configure
-`config :ash_onetime, :maintenance_statement_timeout_ms, 60_000` (1–2,147,483,647 ms).
+`config :ash_onetime, :maintenance_statement_timeout_ms, 60_000` (1 to 2,147,483,647 ms).
 Invoke Store maintenance outside a caller-owned transaction. It refuses nested calls with
 `:in_transaction` before sending SQL, preserving the caller's settings and pending work.
 A direct caller of any definer function must set its own `statement_timeout` before calling
@@ -107,7 +107,7 @@ and empty details; retry the rolled-back step. Definers pin `search_path`,
 
 `installed_at` is the install row's creation time inside the migration transaction.
 This is conservative: overdue and refusal deadlines start no later than commit.
-The reaper accepts 86,400–315,576,000,000 seconds. SQL rejects NULL or an out-of-range
+The reaper accepts 86,400 to 315,576,000,000 seconds. SQL rejects NULL or an out-of-range
 horizon with SQLSTATE `22023`; the Store reports `:invalid_request`.
 If an accepted horizon reaches before PostgreSQL's finite timestamp range, no finite
 claim is old enough; the reap returns zero rather than raising a timestamp underflow.
@@ -115,7 +115,7 @@ claim is old enough; the reap returns zero rather than raising a timestamp under
 Operational notes:
 
 - **One lock budget per prune run.** `config :ash_onetime, :partition_prune_lock_timeout_ms, 2_000`
-  (1–5,000 ms; invalid values return `:invalid_request`) bounds the whole call, including lock and trust preflight, not
+  (1 to 5,000 ms; invalid values return `:invalid_request`) bounds the whole call, including lock and trust preflight, not
   each lock: a pending parent `ACCESS EXCLUSIVE` queues every tenant's payload reads and writes,
   so one run can stall that traffic for at most the budget plus the candidate in flight. Each
   parent lock waits only for what remains of the budget; a timeout keeps that candidate with
@@ -168,8 +168,8 @@ Operational notes:
   policy set onto every partition it creates.** The maintenance upgrade also makes child
   ACLs owner-only and audits effective table and column privileges. Runtime DML uses
   the parent, whose policies govern; granting runtime access to children is refused.
-- **Children that already exist when you enable RLS must be brought in line once** —
-  the copy runs at creation, not retroactively. Include this in the same migration that
+- **Children that already exist when you enable RLS must be brought in line once.**
+  The copy runs at creation, not retroactively. Include this in the same migration that
   enables RLS on the parent (the `_default` partition and the install-time months
   included):
 

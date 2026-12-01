@@ -15,4 +15,4 @@ exception values, and stacktraces must never enter metadata.
 `Telemetry.attach/0` routes the full event surface to downstream metric events with unchanged
 validated metadata. Consumers supply aggregation and tracing at their own call boundary.
 Library spans cannot preserve this contract because span metadata adds context and exception values.
-See [Telemetry](../../documentation/telemetry.md) for event names and classes.
+See [Telemetry](../../documentation/topics/operations/telemetry.md) for event names and classes.

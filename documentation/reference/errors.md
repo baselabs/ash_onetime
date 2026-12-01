@@ -152,7 +152,7 @@ configuration faults that will not clear by retrying.
 | Code | HTTP | Ash class | Meaning |
 |---|---|---|---|
 | `:checkout_unavailable` | **503** | `:unknown` | No database connection could be checked out (pool exhausted or down). |
-| `:disconnected` | **503** | `:unknown` | The database session was lost mid-operation: the connection dropped, or PostgreSQL reported a connection exception (SQLSTATE class `08`), a session termination (`25P03`, `57P05`) or a server shutdown or restart (`57P01`–`57P04`). Whether the statement committed is unknown. |
+| `:disconnected` | **503** | `:unknown` | The database session was lost mid-operation: the connection dropped, or PostgreSQL reported a connection exception (SQLSTATE class `08`), a session termination (`25P03`, `57P05`) or a server shutdown or restart (`57P01` to `57P04`). Whether the statement committed is unknown. |
 | `:worker_timeout` | **503** | `:unknown` | The worker that commits an external-effect claim on its own connection did not finish within 30 seconds; it was stopped and whether its claim committed is unknown. The worker's transaction carries its own bound, so the host repo's `:timeout` does not cut it short. |
 | `:maintenance_timeout` | **503** | `:unknown` | SQLSTATE 57014 cancels a maintenance statement at its caller-armed deadline. Fixed message: "maintenance statement timed out"; details `%{}`. Transient; the step rolls back. |
 | `:lock_unavailable` | **503** | `:unknown` | A maintenance lock could not be acquired within the remaining lock budget. |

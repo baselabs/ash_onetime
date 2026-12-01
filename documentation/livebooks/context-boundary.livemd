@@ -28,7 +28,7 @@ Mix.install(
 A context boundary is the second admission shape: `:idempotency` and `:one_time_nonce` admit
 exactly once per key, while a context boundary admits an append only when no fact matching
 your query changed since you read it. It answers rules that span records, such as "refund only if
-no other refund landed on this capture since I looked", "invite once per email per realm" —
+no other refund landed on this capture since I looked", or "invite once per email per realm",
 without designing a lock row for each rule in advance.
 
 This notebook walks the read → decide → append loop, the `:context_changed` refusal, tenant
