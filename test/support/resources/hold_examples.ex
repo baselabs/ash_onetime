@@ -166,23 +166,31 @@ defmodule AshOnetime.Test.HoldExamples do
 
       create :settle do
         accept [:reference]
-        change {AshOnetime.Changes.ReleaseHold, reference: :reference, resource: Operation}
+
+        change {AshOnetime.Changes.ReleaseHold,
+                reference: :reference, resource: Operation, action: :open}
       end
 
       create :settle_function do
         accept [:reference]
-        change {AshOnetime.Changes.ReleaseHold, reference: & &1.reference, resource: Operation}
+
+        change {AshOnetime.Changes.ReleaseHold,
+                reference: & &1.reference, resource: Operation, action: :open}
       end
 
       update :settle_pending do
         accept [:reference]
         require_atomic? false
-        change {AshOnetime.Changes.ReleaseHold, reference: :reference, resource: Operation}
+
+        change {AshOnetime.Changes.ReleaseHold,
+                reference: :reference, resource: Operation, action: :open}
       end
 
       create :settle_update_hold do
         accept [:reference]
-        change {AshOnetime.Changes.ReleaseHold, reference: :reference, resource: Operation}
+
+        change {AshOnetime.Changes.ReleaseHold,
+                reference: :reference, resource: Operation, action: :reopen}
       end
     end
   end

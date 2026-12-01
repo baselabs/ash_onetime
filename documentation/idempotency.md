@@ -166,13 +166,14 @@ An Ash settling create, update, or destroy action can declare:
 change {AshOnetime.Changes.ReleaseHold, reference: :operation_reference}
 # When the protected resource differs from the settling resource:
 change {AshOnetime.Changes.ReleaseHold,
-  reference: & &1.operation_reference, resource: MyApp.ProtectedOperation}
+  reference: & &1.operation_reference, resource: MyApp.ProtectedOperation, action: :open}
 ```
 
-The reference comes from the action's result record. The change addresses the installation
-exactly as protection admission does: from the protected resource (default: the settling
-resource), the settling changeset's tenant, and its data-layer context. It accepts
-no separate partition string: DSL protections use the installation's default logical partition.
+The reference comes from the action's result record. The change resolves the installation
+from the protected resource (default: the settling resource), the settling changeset's tenant
+and data-layer context, and the type of action that placed the hold. Set `action: :open` to
+identify the protected action when the resource's hold protections resolve to multiple
+installations. DSL protections use the installation's default logical partition.
 The settling action must run transactionally. Update actions using the change must set
 `require_atomic? false` to run Ash's transactional action hooks. Release always runs as the caller's role and
 only releases rows visible under its row security; it never uses SECURITY DEFINER or bypasses

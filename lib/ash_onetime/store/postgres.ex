@@ -93,8 +93,12 @@ defmodule AshOnetime.Store.Postgres do
     context_multitenant? = Ash.Resource.Info.multitenancy_strategy(resource) == :context
     logical_partition = Keyword.get(options, :logical_partition, @default_logical_partition)
 
-    repo_opts = AshSql.repo_opts(repo, AshPostgres.SqlImplementation, nil, options[:tenant], resource)
-    prefix = options[:prefix] || action_schema(context, options[:action_type]) || repo_opts[:prefix]
+    default_prefix =
+      if context_multitenant?,
+        do: options[:tenant],
+        else: AshPostgres.DataLayer.Info.schema(resource)
+
+    prefix = options[:prefix] || action_schema(context, options[:action_type]) || default_prefix
 
     with true <- (is_nil(prefix) and not context_multitenant?) or valid_prefix?(prefix),
          true <- valid_logical_partition?(logical_partition),
@@ -115,7 +119,7 @@ defmodule AshOnetime.Store.Postgres do
     _exception -> Result.failure(:invalid_request, :not_started, :not_applicable)
   end
 
-  # Native update and destroy use repo_opts without the insert-time schema override.
+  # Native update and destroy use the tenant or configured schema for writes.
   defp action_schema(_context, action_type) when action_type in [:update, :destroy], do: nil
   defp action_schema(context, _action_type), do: context[:schema]
 

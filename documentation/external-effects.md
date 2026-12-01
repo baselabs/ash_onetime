@@ -97,6 +97,11 @@ library checks the stored ownership and trusted tenant before admitting an attem
 A cursor is scoped to the operation and tenant. It can expire after retention removes
 its anchor.
 
+For an actor allowed to run recovery, an undeclared recovery protection and an
+absent or invisible claim all return `:claim_not_found`. Ash can refuse access to
+a declared recovery action before any claim lookup. That distinction reflects the
+resource's compile-time recovery declarations.
+
 The ledger uses the protected action's physical schema and the resource's declared Repo.
 Creates and generic effects honor a data-layer schema override. Updates and destroys
 use the context tenant or configured schema selected by AshPostgres. Recovery

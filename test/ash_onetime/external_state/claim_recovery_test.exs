@@ -596,7 +596,8 @@ for partitions <- [nil, 2] do
       refute_received {:recovery_query, ^reference, _, _, _, _}
     end
 
-    test "undeclared protection and absent claim return the same Ash error", c do
+    test "authorized callers get the same Ash error for an undeclared protection or absent claim",
+         c do
       id = Ecto.UUID.generate()
       declared = state(c, id)
       undeclared = AshOnetime.Recovery.state(c.resource, :missing, id, options(c, []))
