@@ -20,7 +20,7 @@ defmodule AshOnetime.Test.HoldExamples do
       do: raise(ArgumentError, "invalid callback")
 
     def reference(result, %{resource: _, action: action})
-        when action in [:open, :external_open] do
+        when action in [:open, :external_open, :reopen] do
       if result.open, do: {:hold, result.reference}, else: :none
     end
   end
@@ -77,6 +77,12 @@ defmodule AshOnetime.Test.HoldExamples do
         change {AshOnetime.Changes.ReleaseHold, reference: :reference}
       end
 
+      update :reopen do
+        accept [:open]
+        require_atomic? false
+        argument :request_key, :string, allow_nil?: false
+      end
+
       create :external_open do
         accept [:reference, :open]
         argument :request_key, :string, allow_nil?: false
@@ -119,6 +125,21 @@ defmodule AshOnetime.Test.HoldExamples do
         retention({1, :hour})
         hold(Hold)
       end
+
+      protect :reopen do
+        strategy :idempotency
+        scope([{:static, "operations"}])
+        key({:client, :request_key})
+        fingerprint(attributes: [:open])
+
+        response(AshOnetime.Codec.Resource,
+          fields: [:id, :reference, :open],
+          classify: AshOnetime.Test.Support.ResponseClassifier
+        )
+
+        retention({1, :hour})
+        hold(Hold)
+      end
     end
   end
 
@@ -151,6 +172,17 @@ defmodule AshOnetime.Test.HoldExamples do
       create :settle_function do
         accept [:reference]
         change {AshOnetime.Changes.ReleaseHold, reference: & &1.reference, resource: Operation}
+      end
+
+      update :settle_pending do
+        accept [:reference]
+        require_atomic? false
+        change {AshOnetime.Changes.ReleaseHold, reference: :reference, resource: Operation}
+      end
+
+      create :settle_update_hold do
+        accept [:reference]
+        change {AshOnetime.Changes.ReleaseHold, reference: :reference, resource: Operation}
       end
     end
   end
