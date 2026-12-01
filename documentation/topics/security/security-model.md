@@ -6,9 +6,9 @@ SPDX-License-Identifier: MIT
 
 # Security model
 
-`ash_onetime` protects keyed effects against concurrent duplication and replay within an
-explicit namespace. It does not authenticate a caller by itself, provide delivery, or turn
-an unrecoverable external API into a transactional peer.
+Review these trust boundaries when adopting keyed protection or operating its database.
+AshOnetime controls admission within the declared scope. The application owns caller
+authentication, action policy, and delivery.
 
 ## Trust boundaries
 
@@ -42,25 +42,14 @@ constant-time comparison at an external holder. That is the implementer's obliga
 Secrets must remain in the consumer's secret store and must not be logged or committed.
 See [Tokens and key custody](../strategies/tokens.md).
 
-## Named misuses
+## Scope and strategy
 
-Misuse: using idempotency as replay defense. Idempotency returns a stored response on reuse;
-it does not reject a captured signed request. Use `:one_time_nonce`.
+Use nonce admission to reject reuse of a captured proof. Use idempotency when the caller
+should receive the stored result. Attribute-multitenant actions must include the tenant
+attribute or a tenant resolver in scope. See [Usage rules](../../../usage-rules.md)
+for integration requirements.
 
-Misuse: letting nonce admission inherit idempotency's optional untracked failure direction.
-Nonce store failure and uncertainty must reject; there is no nonce fail-open configuration.
-
-Misuse: using a shared HMAC secret across a separated signer/verifier boundary. Anyone who can
-verify can then forge. Use Ed25519 or a verifier callback backed by the provider's supported
-scheme.
-
-Misuse: declaring `multitenancy strategy :attribute` without the tenant discriminator in scope.
-Attribute-multitenant resources share one physical set of claim tables across every tenant, so
-cross-tenant isolation rests entirely on the tenant being part of the scope; omit it and one
-tenant is served another's stored response or burns another's nonce. `ash_onetime` rejects such
-a resource at compile time — the scope must include `{:attribute, <tenant_attribute>}` or a
-`{:tenant, module}` resolver. (Context multitenancy routes each tenant to its own schema and
-needs no scope entry for isolation.)
+## Retention and cleanup
 
 Retention and cleanup are security boundaries. Deleting a nonce while its acceptance window is
 still open can admit a replay. External completion and hold release restart retention in elapsed
@@ -72,8 +61,9 @@ configurable clock-skew safety margin (`config :ash_onetime, :cleanup_clock_skew
 default 1 second) beyond its retention horizon (`retain_for`, defaulting to `max_age`, plus
 `clock_skew`). Retention cannot be shorter than acceptance. Cleanup is therefore strictly later than the
 acceptance window as long as the PostgreSQL clock is not ahead of the application clock by more
-than that margin — keep both clocks synchronized (e.g. via NTP), and raise the margin for looser
-synchronization. Unresolved external claims are retained until recovery completes, regardless of retention or
+than that margin. Keep both clocks synchronized and raise the margin if needed.
+
+Unresolved external claims are retained until recovery completes, regardless of retention or
 abandonment horizons. Their operation UUID and per-attempt outcome records survive every
 maintenance path. Only processing claims fixed as local at insertion are reapable. Retained
 external storage is unbounded by design; monitor counts and age, apply admission rate limits
@@ -223,10 +213,9 @@ can proceed. `ash_onetime_external_state_restore` is owner-only for both table a
 privileges, including reads; the configured maintainer has no direct journal access. Outcome
 children alone retain the append-only worker exception.
 
-Maintenance first ships in 2.0.0. Fresh installs and maintenance upgrades from previously
-shipped releases embed these routine bodies and pin their digests in the install manifest.
-A package update alone never rewrites database routines. Function changes must rebuild
-both manifests together; replacing a body alone leaves its recorded digest stale.
+Installation and maintenance migrations pin routine definitions in the install manifest.
+Apply the migrations when updating the routine definitions so the database and its
+recorded digests agree.
 
 Function DDL takes no relation lock. A migrator acting as the owner can replace a package
 routine after its digest was checked. Relation locks cannot serialize that replacement;
@@ -284,23 +273,6 @@ Timing is outside these guarantees. Sealing and opening process
 length. External recovery telemetry measures a span that includes sealing. The envelope
 length is `49 + sum(4 + byte_size(value))` bytes and is visible wherever the envelope is.
 This is not a constant-time delivery protocol.
-
-The observation boundary covers event content, multiplicity and order within each process.
-Transport chunk boundaries and the extra native receive calls, controls and replies they
-require depend on timing and are outside that boundary. Logical PostgreSQL message content,
-multiplicity and order remain compared in both directions across the whole physical connection.
-Native interiors (the crypto NIF, ETS, atomics and PostgreSQL below its wire messages and
-rows) are outside it; arguments and returns crossing into native code remain observable.
-Memory use, reductions, garbage collection and scheduler statistics are also outside it.
-Tests cover a finite set of value tuples; they cannot establish independence for every
-possible function of values that takes the same result on all tested tuples.
-
-Transparency compares the caller-visible result, committed rows and post-drain residue with
-a fresh non-delivery Ash twin plus its declared caller allocation checkpoint. On paths whose
-prescribed trace requires the committed read, that checkpoint performs one real main-pool
-checkout and checkin outside a transaction, immediately after ordinary Ash returns. Its
-callback returns a fixed literal and runs no SQL. The comparison retains one physical
-connection identity across every lease, including the checkpoint and committed read.
 
 Outside the guarantees: the producer that creates the value, the caller after the return, and
 code with access to the running node. Live introspection of the VM (`Process.info/2` with

@@ -8,7 +8,10 @@ SPDX-License-Identifier: MIT
 livebook:{"persist_outputs":true}
 -->
 
-# Idempotency — store-and-replay
+# Idempotency Livebook
+
+Run an idempotent action against PostgreSQL and inspect the fresh result,
+stored replay, and mismatched-fingerprint refusal.
 
 ```elixir
 Mix.install(
@@ -26,7 +29,7 @@ Idempotency is for **safe retries of an effectful action**. The first execution 
 and stores its result; a retry with the same key replays the stored result without re-executing.
 A retry with the same key but a *changed* request is a terminal conflict, never a replay.
 
-This notebook walks through fresh execution, replay, and the fingerprint conflict — against a
+This notebook walks through fresh execution, replay, and the fingerprint conflict against a
 real PostgreSQL. Run each cell top to bottom.
 
 > Requires Elixir 1.20+, Ash 3.38.1+, DBConnection 2.10.3+, Postgrex 0.22.4+, and
@@ -210,8 +213,8 @@ account_id = "00000000-0000-0000-0000-000000000001"
 ## The claim's durable address
 
 `AshOnetime.Transaction.claim_id/1` is the one sanctioned read of a fresh admission's
-claim UUID — `Admission` stays opaque. On the transaction boundary (see
-[Transaction-owned admission](https://hexdocs.pm/ash_onetime/transaction-owned-admission.html)),
+claim UUID while keeping the admission opaque. On the transaction boundary (see
+[Transaction-owned admission](../topics/admission/transaction-owned-admission.md)),
 persist the UUID wherever you correlate your own invocation records with the claim.
 The following cell reserves a separate key inside a transaction you own, stores the
 current charge count as exact replay bytes, and reads the resulting claim UUID:
@@ -252,7 +255,7 @@ requires the caller's open PostgreSQL transaction.
 ## Retry replays the stored result
 
 The same `idempotency_key` with the same content returns the *stored* record. `replayed?/1`
-flips to `true`, and only one row exists — the effect ran once.
+flips to `true`. The effect ran once and produced one row.
 
 ```elixir
 {:ok, replayed} =
@@ -338,7 +341,7 @@ File.rm_rf!(temp)
 
 ## Where to next
 
-- [One-time nonces](nonces.livemd) — at-most-once admission, not replay.
-- [External effects and recovery](external-recovery.livemd) — committing side effects safely.
+- [One-time nonces](nonces.livemd)
+- [External effects and recovery](external-recovery.livemd)
 - [Idempotency guide](https://hexdocs.pm/ash_onetime/idempotency.html).
-- [Transaction-owned admission](https://hexdocs.pm/ash_onetime/transaction-owned-admission.html) — compose admission inside a host-owned transaction.
+- [Transaction-owned admission](../topics/admission/transaction-owned-admission.md)

@@ -3400,7 +3400,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "documentation_fallback_mutation",
       test_name: "introductory error examples handle every documented code without losing errors",
       assertion: "assert {:ok, {result, _binding}} = evaluated",
-      assertion_line: 37
+      assertion_line: 41
     },
     "errors-guide-error-fallback" => %{
       path: "documentation/reference/errors.md",
@@ -3410,10 +3410,10 @@ defmodule AshOnetime.MutationCheck do
       tag: "documentation_fallback_mutation",
       test_name: "introductory error examples handle every documented code without losing errors",
       assertion: "assert {:ok, {result, _binding}} = evaluated",
-      assertion_line: 37
+      assertion_line: 41
     },
     "charge-recipe-error-fallback" => %{
-      path: "documentation/how-to/integration-recipes.md",
+      path: "documentation/how-to/payment-idempotency.md",
       original:
         "      :request_in_progress -> {:conflict, \"a request for this key is already processing\"}\n" <>
           "      _code -> {:error, error}",
@@ -3424,10 +3424,10 @@ defmodule AshOnetime.MutationCheck do
       tag: "documentation_fallback_mutation",
       test_name: "introductory error examples handle every documented code without losing errors",
       assertion: "assert {:ok, {result, _binding}} = evaluated",
-      assertion_line: 37
+      assertion_line: 41
     },
     "redemption-recipe-error-fallback" => %{
-      path: "documentation/how-to/integration-recipes.md",
+      path: "documentation/how-to/single-use-redemption-links.md",
       original:
         "      :request_in_progress -> {:conflict, \"a redemption for this proof is already processing\"}\n" <>
           "      _code -> {:error, error}",
@@ -3438,7 +3438,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "documentation_fallback_mutation",
       test_name: "introductory error examples handle every documented code without losing errors",
       assertion: "assert {:ok, {result, _binding}} = evaluated",
-      assertion_line: 37
+      assertion_line: 41
     },
     "transaction-store-rollback-propagation" => %{
       path: "lib/ash_onetime/store/postgres.ex",

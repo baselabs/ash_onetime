@@ -6,9 +6,9 @@ SPDX-License-Identifier: MIT
 
 # Tokens and key custody
 
-`AshOnetime.Token` signs bounded canonical envelopes. The expected algorithm, namespace and
-acceptance window come from trusted configuration outside the token. The wire prefix,
-canonical body and raw signature primitives remain compatible with existing tokens.
+Sign and verify bounded nonce tokens with `AshOnetime.Token`. Use this guide to choose
+local key material or a separate custody holder. Supply the expected algorithm, namespace,
+and acceptance window from trusted configuration.
 
 ## Local material
 
@@ -39,9 +39,8 @@ context = %{material: MyApp.TokenMaterial}
 
 Signing and verification are separate lookups. Local compares the record's algorithm with
 the request; a successful lookup alone proves nothing. Ed25519 verification refuses private
-material. HMAC requires explicit same-service trust and a secret record. Retain old
-verification records through the acceptance windows of tokens they signed. A verify-only
-context needs no signing records or signing permission.
+material. HMAC requires explicit same-service trust and a secret record. A verify-only
+context needs only verification permission and material.
 
 ## External holders
 
@@ -78,3 +77,9 @@ test keys must never be deployed. The suite runs every declared algorithm and ch
 known answers, cross-verification with the reference signers, purpose and algorithm binding,
 tampering and signature lengths. Custody remains trusted cryptographic code: the suite
 cannot prove a remote comparison is constant-time or prevent a dishonest `:ok`.
+
+## Verification key rotation
+
+Register a new key ID before signing with it. Keep an old key available for verification
+until every token signed with it is outside the acceptance window, including allowed clock
+skew. A missing key ID fails verification.

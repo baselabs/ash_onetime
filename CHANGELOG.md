@@ -326,7 +326,7 @@ the missing shape. See [Upgrading](documentation/topics/operations/upgrading.md)
   only their sum is emitted as a `[:ash_onetime, :cleanup]` telemetry event with
   `result_class: :partitions_kept`. Proven by an adversarial matrix on PostgreSQL 18
   (non-superuser CREATEROLE owner, FORCE RLS, real migration output); see
-  [Operations](documentation/topics/operations/operations.md#row-level-security).
+  [Operations](documentation/topics/operations/row-level-security.md).
 - **Behavior changes:**
   - **Cleanup now refuses to run outside READ COMMITTED** (`:unsupported_isolation`, like
     every claim path). Under REPEATABLE READ the prune's snapshot predates its lock, so a
@@ -359,7 +359,7 @@ the missing shape. See [Upgrading](documentation/topics/operations/upgrading.md)
   schedule (a CronJob using the migrator Secret is the established shape); an in-app
   worker running as a non-owner sets `partition_limit: 0` and cleanup keeps working for
   claims while partitions accumulate. See
-  [Operations](documentation/topics/operations/operations.md#row-level-security).
+  [Operations](documentation/topics/operations/row-level-security.md).
 - **Raise the consumer AshSql floor to `~> 0.8 and >= 0.8.6`.** Versions
   [0.8.4](https://hex.pm/packages/ash_sql/0.8.4) and
   [0.8.5](https://hex.pm/packages/ash_sql/0.8.5) were retired for a query-cache security

@@ -6,21 +6,14 @@ SPDX-License-Identifier: MIT
 
 # Telemetry
 
-`ash_onetime` emits a closed, value-free telemetry surface for keyed-effect admission. Every
-event carries **measurements** (`:duration` in native units, or `:count`) and a fixed
-**metadata** shape `%{strategy:, resource:, action:, result_class:}` — never the request
-payload, response value, key material, fingerprint, or token. This is an invariant, not a
-convention: the telemetry module validates the shape before emission and the
-`forbidden-telemetry` mutation fixture in `scripts/check_mutations.exs` pins it.
+Monitor protected actions using AshOnetime's point events. The measurements and
+metadata describe classified outcomes without carrying application values.
 
-Do **not** attach handlers that expect data-bearing metadata — those fields are never
-present, and a handler that indexes into them will silently get a `nil`. Attach by event
-name and branch on `result_class` (an atom), which is always present.
+## Admission events
 
-## Events
-
-All events are prefixed `[:ash_onetime, <event>]`. Each event's metadata includes the
-`result_class` atom named below.
+Each event below carries metadata with `:strategy`, `:resource`, `:action`, and
+`:result_class`. Durations are in native time units. Strategies are `:idempotency`
+and `:one_time_nonce`.
 
 | Event | Measurements | `result_class` values |
 | --- | --- | --- |
@@ -37,170 +30,48 @@ All events are prefixed `[:ash_onetime, <event>]`. Each event's metadata include
 | `[:ash_onetime, :store_uncertainty]` | `:count` (always 1) | `:sent` `:unknown` `:disconnected` `:lock_timeout` `:worker_timeout` |
 | `[:ash_onetime, :untracked_execution]` | `:count` (always 1) | `:checkout_unavailable` |
 
-`[:ash_onetime, :uncertain_exception]` is a store-internal diagnosis event (NOT admission-
-shaped — it has no `result_class`). Emitted when a committed-claim transaction raises before
-collapsing to `:dispatched_unknown`. Measurements `%{count: 1}`; metadata `%{strategy:,
-phase:, exception:}` where `exception` is the exception struct MODULE (e.g. `Postgrex.Error`)
-— the class only, not the struct, to avoid leaking request material. It bypasses the admission
-`emit/6` validator (which requires `resource`/`action`/`result_class`) and calls
-`:telemetry.execute/3` directly, but its own closed shape is validated: `strategy` must be one
-of the two strategies and `phase`/`exception` must be atoms — no other keys, no other value
-types, or the call returns `{:error, :telemetry_invalid}` without emitting. A fresh
-application sees nothing unless it attaches a handler.
+## Store diagnostics
 
-`strategy` is `:idempotency` or `:one_time_nonce`; `resource` and `action` are the module and
-action atom the protection is declared on.
+`[:ash_onetime, :uncertain_exception]` reports an exception from the committed-claim
+transaction. It emits `%{count: 1}` with `:strategy`, `:phase`, and `:exception`.
+The exception value is the exception module. Request values, exception messages, and
+stack traces stay outside the event.
 
-The `:conflict` event's `:processing` class has two sources: a same-key collision on an
-in-flight local claim, and (since v1.4.0) a same-key external retry refused by the
-pre-peer claim lock within its configured wait (ADR-0010) — the external path's mirror of
-the local path's concurrent-retry signal.
+## Metrics handler
 
-## A runnable handler
-
-This handler counts admissions by result class per resource/action, and records admission
-durations into a histogram. Attach it in your application startup (e.g. your app's
-`start/2`), once per VM.
+To consume the original events, define metrics in your application's
+`Telemetry.Metrics` setup. For example, these definitions use the admission event.
 
 ```elixir
-defmodule MyApp.AshOnetimeMetrics do
-  @doc """
-  Attaches the admission metrics handler. Idempotent — safe to call once at boot.
-  """
-  def attach do
-    :telemetry.attach_many(
-      "my-app.ash-onetime.admission",
-      [[:ash_onetime, :admission]],
-      &__MODULE__.handle_admission/4,
-      nil
-    )
-  end
+import Telemetry.Metrics
 
-  def handle_admission(_event, measurements, metadata, _config) do
-    # metadata is always %{strategy:, resource:, action:, result_class:} — branch on the atom.
-    labels = {metadata.resource, metadata.action, metadata.result_class}
-
-    :telemetry.execute([:my_app, :ash_onetime, :admission_count], %{count: 1}, labels)
-
-    # :duration is present on :admission events. Guard anyway — other events use :count.
-    if duration = measurements[:duration] do
-      :telemetry.execute([:my_app, :ash_onetime, :admission_duration], %{duration: duration}, labels)
-    end
-  end
-end
+[
+  summary("ash_onetime.admission.duration",
+    tags: [:strategy, :resource, :action, :result_class],
+    unit: {:native, :millisecond}
+  ),
+  counter("ash_onetime.admission.total",
+    event_name: [:ash_onetime, :admission],
+    tags: [:strategy, :resource, :action, :result_class]
+  )
+]
 ```
 
-## Out-of-the-box attach helper
+To consume the normalized metric events instead, call `AshOnetime.Telemetry.attach/0`
+at application startup. It forwards all 13 events as `[:ash_onetime, event, :metric]`
+with the original metadata. Attach your reporter or custom handler to those names.
+Use matching `:name` options on `attach/1` and `detach/1` for a scoped handler.
 
-If you want the full closed event surface routed into a single downstream stream without
-hand-rolling the event list and the count/duration split, the library ships an opt-in
-helper:
+## Operational signals
 
-```elixir
+| Signal | Meaning |
+| --- | --- |
+| `:admission` with `:failed` | Admission failed. Check PostgreSQL and the connection pool. |
+| `:conflict` with `:processing` | A key is already in use or an external claim lock timed out. |
+| `:store_uncertainty` | Dispatch or transaction outcome could not be confirmed. Investigate checkout, lock, worker, and connection failures. |
+| `:external_recovery` with `:outcome_unknown` or `:outcome_unrecorded` | Reconcile the existing peer operation. See [External effects and recovery](../admission/external-effects.md). |
+| `:untracked_execution` | An explicitly configured idempotent action ran after a proven never-dispatched checkout failure. |
 
-# in your application startup, once per VM, after the repo is started
-AshOnetime.Telemetry.attach()
-```
-
-`attach/0` attaches a handler to every `[:ash_onetime, *]` event — all 13, no silent drops:
-the 12 admission/business events and the `:uncertain_exception` diagnosis event (its
-`%{strategy, phase, exception}` metadata forwards unchanged, normalized to `count: 1`, so
-the diagnosis stream rides the same single attach point). Each event is re-emitted as a
-downstream `[:ash_onetime, event, :metric]` event carrying the same atoms-only metadata and a
-normalized `:count` or `:duration` measurement. Attach your own aggregator
-(`Telemetry.Metrics` reporter, a custom handler, an ETS counter) to the `:metric` events:
-
-```elixir
-:telemetry.attach_many(
-  "my-app.ash-onetime.metrics",
-  [
-    [:ash_onetime, :admission, :metric],
-    [:ash_onetime, :store_uncertainty, :metric],
-    [:ash_onetime, :uncertain_exception, :metric],
-    # ...or the full [:ash_onetime, event, :metric] list
-  ],
-  &MyApp.Metrics.handle/4,
-  nil
-)
-```
-
-The handler is a pure router — no state, no new metadata, no dependency on `telemetry_metrics`
-— so the value-free guarantee is preserved. `attach/1` accepts a `:name` to attach alongside
-another consumer; `detach/1` undoes it. If you already maintain a `Telemetry.Metrics` reporter
-centrally, declare the counter/summary definitions in your own `MyApp.Telemetry` against the
-original events (the example above) rather than using `attach/0` — both paths are supported.
-
-Route these onward into your metrics backend (e.g. `:telemetry_metrics` statsd/prometheus
-reporters) by attaching `Telemetry.Metrics` definitions in your release or `MyAppWeb.Telemetry`:
-
-```elixir
-summary("my_app.ash_onetime.admission_duration.duration",
-  tag: [:resource, :action, :result_class],
-  unit: {:native, :millisecond}
-)
-
-counter("my_app.ash_onetime.admission_count.total",
-  tag: [:resource, :action, :result_class]
-)
-```
-
-## What to alert on
-
-- `[:ash_onetime, :admission]` with `result_class: :failed` rising — admission store errors
-  (non-application failures). For idempotency these fail closed; for nonces they always fail
-  closed. A spike means the store, not the client.
-- `[:ash_onetime, :store_uncertainty]` — sent/unknown/disconnected/lock_timeout outcomes. These
-  are the authoritative-state-unavailable conditions; for idempotency they may be the optional
-  `:execute_untracked` path (`untracked_execution` follows), for nonces they fail closed.
-- `[:ash_onetime, :external_recovery]` with `result_class: :outcome_unknown` — an external
-  effect whose result could not be settled. These are the conservative ambiguous-outcome
-  cases; see [External effects and recovery](../admission/external-effects.md).
-- `[:ash_onetime, :untracked_execution]` — an idempotent action executed without a stored
-  admission after a checkout failure. It is correct by design but worth visibility.
-
-Events are deliberately low-cardinality: `resource`/`action`/`result_class` are atoms, so a
-high-cardinality label (a key value, a payload hash) can never leak through this surface.
-
-## Span-style events (start/stop)
-
-`ash_onetime` emits **point events**, not span events. There is no
-`*.start` / `*.stop` / `*.exception` triple on any event family: every event is a single
-`:telemetry.execute/3` carrying `:duration` (latency-bearing events) or `:count` (count
-events) plus the fixed atoms-only metadata described above. This is a deliberate invariant,
-not a gap to close.
-
-### Why no spans
-
-Point events preserve the value-free metadata contract and already carry duration for latency.
-`:telemetry.span/3` adds a span-context key and emits exception kind, reason, and stacktrace
-before caller rescue can sanitize them. Those values can contain protected request material.
-Use library point events for classified admission results. Consumers needing distributed
-tracing can wrap their own call boundary, where they control metadata and exception handling.
-
-### Trace correlation: wrap at the consumer boundary
-
-If you need start/stop pairing for distributed-trace correlation (stitching an admission
-into a cross-service trace), apply `:telemetry.span/3` at **your** call site, where you own
-both the metadata and the exception handling:
-
-```elixir
-def MyApp.create_safely(input) do
-  {result, _} =
-    :telemetry.span(
-      [:my_app, :ash_onetime, :admission],
-      %{strategy: :idempotency, resource: MyResource, action: :create},
-      fn ->
-        case Ash.create(MyResource, input) do
-          {:ok, record} -> {{:ok, record}, %{result_class: :admitted}}
-          {:error, error} -> {{:error, error}, %{result_class: :rejected}}
-        end
-      end
-    )
-
-  result
-end
-```
-
-You control the `start`/`stop`/`exception` metadata at that boundary, so any values you
-emit are your decision, not the library's. The library's point events remain the
-authoritative, value-free record of the classified outcome.
+Use the application's own tracing boundary for start and stop correlation. Keep
+exception payloads, keys, tokens, and response values out of trace metadata.
+See [Operational runbooks](../../how-to/operational-runbooks.md) for investigation steps.

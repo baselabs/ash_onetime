@@ -6,9 +6,10 @@ SPDX-License-Identifier: MIT
 
 # Maintenance and durable recovery points
 
-PostgreSQL decides maintenance eligibility. Every installation has its own owner-owned
-routine schema and declared maintenance role. The runtime role keeps request privileges;
-maintenance receives no table ownership or general row-security bypass.
+Use this guide to determine which claims are eligible for maintenance and which must stay
+available for recovery. PostgreSQL checks eligibility inside the maintenance transaction.
+The declared maintenance role invokes routines without receiving table ownership or
+general row-security bypass.
 
 | Path | Eligible work | External processing claims |
 |---|---|---|

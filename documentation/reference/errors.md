@@ -4,11 +4,11 @@ SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
 SPDX-License-Identifier: MIT
 -->
 
-# Errors and HTTP mapping
+# Error codes and HTTP status
 
-Ash preserves `AshOnetime.Error` as a Splode leaf, either directly or inside an
-Ash error class wrapper. `AshOnetime.Error.code/1` reads the package code from either
-shape.
+Use this reference to interpret errors from protected actions and select a safe HTTP
+response. `AshOnetime.Error.code/1` reads the package code from a direct Splode leaf or
+an Ash error class wrapper.
 
 ## Reading the code
 
@@ -21,7 +21,7 @@ case Ash.create(changeset) do
   {:error, error} ->
     case AshOnetime.Error.code(error) do
       :nonce_already_used -> {:conflict, "nonce was already used"}
-      :key_reused_with_different_request -> {:conflict, "key reused with a different request"}
+      :key_reused_with_different_request -> {:unprocessable_entity, "key reused with a different request"}
       :request_in_progress -> {:conflict, "request is already processing"}  # 425 Too Early also fits
       :verification_failed -> {:unauthorized, "verification failed"}
       :verification_timeout -> {:service_unavailable, "verification timed out"}
@@ -31,9 +31,7 @@ case Ash.create(changeset) do
 end
 ```
 
-`code/1` returns `nil` for any value that is not an `AshOnetime.Error` and contains no
-`AshOnetime.Error` leaf — so "ash_onetime rejected this with a known code" is cleanly
-distinguishable from "some other error occurred."
+`code/1` returns `nil` when the error contains no `AshOnetime.Error` leaf.
 
 This example handles common conflicts and verifier failures; other errors return unchanged
 to your application's error handler. Use the [shared HTTP helper](../how-to/phoenix.md#share-one-sanitized-error-mapper)
@@ -53,12 +51,12 @@ failure (401) or a claim the caller cannot see (404).
 
 | Code | HTTP | Ash class | Meaning |
 |---|---|---|---|
-| `:context_changed` | 409 | `:invalid` | The facts matching the boundary query changed after its cutoff. |
+| `:context_changed` | 409 | `:invalid` | Matching facts changed after the boundary cutoff. |
 | `:nonce_already_used` | 409 | `:invalid` | A one-time nonce was already spent. |
 | `:key_reused_with_different_request` | 409/422 | `:invalid` | An idempotency key was reused with a different request fingerprint. |
 | `:claim_not_found` | 404 | `:forbidden` | The claim has no recovery binding visible to the current actor and tenant. |
 | `:response_expired` | 410 | `:invalid` | The matching claim remains authoritative, but its replay response has expired. No effect is dispatched. |
-| `:request_in_progress` | 409 / 425 | `:invalid` | A `processing` claim is still in flight for this key — including, on external-effect actions, a same-key retry refused by the pre-peer claim lock within its configured wait (ADR-0010). |
+| `:request_in_progress` | 409 / 425 | `:invalid` | A claim is in flight or an external claim lock exceeded its configured wait. |
 | `:verification_failed` | 401 | `:forbidden` | A trusted verifier rejected the token. |
 | `:fingerprint_too_large` | 422 | `:invalid` | The request fingerprint exceeded its byte limit. |
 | `:fingerprint_unavailable` | 422 | `:invalid` | The request fingerprint could not be computed. |
@@ -167,24 +165,16 @@ configuration faults that will not clear by retrying.
 | `:corrupt_payload` | **500** | `:framework` | A persisted response payload failed its integrity check. |
 | `:in_transaction` | **500** | `:framework` | Store maintenance was called inside a caller-owned transaction. It sends no SQL; invoke it outside that transaction. |
 
-## `details` and classified data
+## Error details
 
-The `details` map is part of the error struct and reaches sinks that serialize or inspect
-the struct — `inspect(error)` in logs is the present-tense sink, and any future
-AshJsonApi/AshGraphql integration renders struct fields into HTTP/API responses. (Note:
-`Exception.message/1` and `Ash.Error.error_descriptions/1` render only the `message` field,
-not `details` — but `details` is still on the struct and should be treated as
-renderable-to-callers.) Never put key material, tokens, payloads, signatures, or PII in
-`details`.
+Inspecting or serializing an error can expose its `details` map. Keep keys, tokens,
+payloads, signatures, and personal data out of that map. Use a fixed public message
+and the recognized code when rendering a response.
 
-The library's own call sites populate `details` only with non-secret context — field or
-option names (atoms) and numeric byte limits (e.g. `%{field: :key_id, maximum: 128}`).
-Custody errors and allowlisted verifier/minter errors are rebuilt with fixed package
-messages and empty details. Callback text, exception reasons and arbitrary returned terms
-never become caller-visible diagnostics. Other explicit verifier/minter errors become
-`:verification_failed`. Custody's closed error atoms map to `:invalid_signature`,
-`:key_unusable`, `:custody_unavailable` or `:custody_timeout`; malformed returns and worker
-failures become `:custody_contract_violation`.
+AshOnetime's details carry diagnostic context such as a field name and its byte limit.
+The library rebuilds custody and verifier errors with fixed messages and empty details.
+See [Verification callbacks](../topics/strategies/one-time-nonces.md#verification-callbacks)
+for the callback outcome mapping.
 
 `:replay_relationship_change` also uses a fixed message, "relationship changes cannot run
 on a replay", and empty details. It rolls back explicitly even when the caller sets

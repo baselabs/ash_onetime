@@ -1,0 +1,34 @@
+<!--
+SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+
+SPDX-License-Identifier: MIT
+-->
+
+# Compatibility and security floors
+
+Use these requirements when adopting AshOnetime or updating your application's existing
+dependency constraints. The Hex package declares the supported ranges.
+
+## Runtime
+
+- Elixir `~> 1.20` (1.20.0 or later in the 1.x series).
+- Erlang/OTP 28 and 29.
+- PostgreSQL 17 and 18. The maintenance migration uses PostgreSQL's `MAINTAIN` privilege.
+
+## Dependency floors
+
+| Dependency | Supported range | Floor | Reason |
+| --- | --- | --- | --- |
+| Ash | `>= 3.38.1 and < 4.0.0` | 3.38.1 | Authorization, [keyword input validation](https://cna.erlef.org/osv/EEF-CVE-2026-120299.html), and [keyset cursor security](https://github.com/ash-project/ash/security/advisories/GHSA-m5v6-3qwf-6w9r). |
+| AshPostgres | `~> 2.15 and >= 2.15.2` | 2.15.2 | Tenant isolation. See [EEF-CVE-2026-115627](https://cna.erlef.org/osv/EEF-CVE-2026-115627.html) and [EEF-CVE-2026-115635](https://cna.erlef.org/osv/EEF-CVE-2026-115635.html). |
+| AshSql | `~> 0.8 and >= 0.8.6` | 0.8.6 | Query-cache security. Hex marks [0.8.4](https://hex.pm/packages/ash_sql/0.8.4) and [0.8.5](https://hex.pm/packages/ash_sql/0.8.5) retired. |
+| DBConnection | `~> 2.10 and >= 2.10.3` | 2.10.3 | [Stream logging](https://cna.erlef.org/osv/EEF-CVE-2026-133555.html). |
+| Postgrex | `~> 0.22 and >= 0.22.4` | 0.22.4 | [Stream comment escaping](https://cna.erlef.org/osv/EEF-CVE-2026-66838.html) and notification channel fixes. |
+| Plug (optional) | `~> 1.20 and >= 1.20.4` | 1.20.4 | [Multipart length accounting](https://cna.erlef.org/osv/EEF-CVE-2026-120287.html). |
+| Igniter (optional) | `~> 0.8 and >= 0.8.4` | 0.8.4 | Installer safety. See [Igniter 0.8.4](https://hex.pm/packages/igniter/0.8.4). |
+| Mint (optional) | `~> 1.10 and >= 1.10.2` | 1.10.2 | HTTP/2 memory bounds and HTTP/1 response parsing. See [EEF-CVE-2026-91043](https://cna.erlef.org/osv/EEF-CVE-2026-91043.html), [EEF-CVE-2026-92103](https://cna.erlef.org/osv/EEF-CVE-2026-92103.html), and [EEF-CVE-2026-94194](https://cna.erlef.org/osv/EEF-CVE-2026-94194.html). |
+
+Plug and Igniter are application-owned integrations. The optional Mint constraint applies
+to the installer's HTTP dependency graph. See
+[ADR 0004](https://github.com/baselabs/ash_onetime/blob/main/docs/adr/0004-security-driven-ash-floor.md)
+for the dependency floor policy and [Upgrades](../operations/upgrading.md) for migration steps.

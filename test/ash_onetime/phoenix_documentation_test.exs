@@ -15,7 +15,7 @@ defmodule AshOnetime.PhoenixDocumentationTest do
     documented = documented_statuses!()
 
     examples =
-      for path <- [@errors_guide, "documentation/tutorials/get-started-with-ash-onetime.md", "documentation/how-to/integration-recipes.md"],
+      for path <- fallback_guides(),
           [source] <-
             Regex.scan(
               ~r/case AshOnetime\.Error\.code\(error\) do\n.*?\n    end/s,
@@ -164,4 +164,13 @@ defmodule AshOnetime.PhoenixDocumentationTest do
   defp status_number!(:unprocessable_entity), do: 422
   defp status_number!(:internal_server_error), do: 500
   defp status_number!(:service_unavailable), do: 503
+
+  defp fallback_guides do
+    [
+      @errors_guide,
+      "documentation/tutorials/get-started-with-ash-onetime.md",
+      "documentation/how-to/payment-idempotency.md",
+      "documentation/how-to/single-use-redemption-links.md"
+    ]
+  end
 end

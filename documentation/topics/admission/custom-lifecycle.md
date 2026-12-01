@@ -4,124 +4,46 @@ SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
 SPDX-License-Identifier: MIT
 -->
 
-# Custom lifecycle callbacks on protected actions
+# Custom lifecycle callbacks
 
-A protected action replays a **stored response** on a repeat of the same key. That replay
-skips re-executing the action's effects — but it still runs the action's lifecycle callbacks
-(the `change`, `validate`, and `prepare` pipeline). For that to be safe, every custom
-lifecycle callback on a protected action must **declare** whether it is safe to run again
-during a replay, and what capabilities it claims. `ash_onetime` enforces this at **compile
-time**: a custom callback that does not declare its replay safety fails the resource's
-compilation with `must export replay_safety/1`.
+Declare replay safety for custom Ash changes, validations, and preparations on protected
+actions. The action can return a stored response while lifecycle callbacks still run.
+The library validates their declarations during resource compilation.
 
-This guide is for authors of custom `Ash.Resource.Change`, `Ash.Resource.Validation`, and
-`Ash.Resource.Preparation` modules that will sit on a protected action. For the *caller-facing*
-replay signal (how to tell fresh execution from a stored replay in your HTTP layer), see
-[Replay](../strategies/replay.md).
+## Callback declarations
 
-## Caller hooks and relationships
+Implement `AshOnetime.ReplaySafety` for a custom module-based change, validation, or
+preparation on an idempotent action. The transformer calls `replay_safety/1` and
+`replay_capabilities/1` during compilation. Extract inline lifecycle functions into
+a module so the declarations are available. Use Ash's supported built-ins directly.
 
-A hook a caller attaches at the call site is the caller's code, the same as a write the
-caller makes before calling the action. The compile-time declarations below cover the
-action's DSL callbacks; they do not turn arbitrary caller hooks into claim-owned code.
-A consumer that needs the whole effect bound to the claim uses the
-[Transaction path](transaction-owned-admission.md), where the caller owns the transaction
-and runs that effect only after admission grants execution.
+| Mode | Runtime behavior | Capabilities |
+| --- | --- | --- |
+| `:pure` | Read or transform the subject without observable effects. | `notifications: false`, `effects: false`, `around_action: false`, `marker: :unused` |
+| `:replay_aware` | Check the replay marker and suppress or adapt effects on replay. | Declare both boolean effect flags, `around_action: false`, and `marker: :consumed`. |
 
-Relationship writes never repeat on a replay. The package clears pending relationship
-changes when it admits a replay, including caller-managed relationships and belongs-to
-inputs. A later hook that adds a relationship change triggers
-`:replay_relationship_change` and an explicit rollback, regardless of `rollback_on_error?`.
-Declared replay-aware hooks still run on replay and remain responsible for their own
-effects. Declarative managed relationships, `relate_actor`, and undeclared DSL lifecycle
-callbacks remain compile-time refusals.
+The runtime check belongs in your callback. The declaration verifies the capability
+shape during compilation.
 
-## When you need the callbacks
+## Relationships and caller hooks
 
-You need them when a protected action carries a **custom, module-based** lifecycle callback —
-one you wrote rather than a built-in. Built-in callbacks are pre-classified as replay-safe and
-need nothing:
+Caller-installed hooks can run on replay. AshOnetime clears pending relationship writes and
+refuses new ones with `:replay_relationship_change`. The replay transaction rolls back
+even with `rollback_on_error?: false`. The DSL rejects managed relationships and
+`relate_actor` on protected actions.
 
-| Built-in                                                          | Needs callbacks? |
-|-------------------------------------------------------------------|------------------|
-| `Ash.Resource.Change.{Atomic, AtomicSet, Filter, Increment, OptimisticLock, PreventChange, Select, SetAttribute, SetContext}` | no |
-| `Ash.Resource.Preparation.{Build, SetContext}`                   | no |
-| The built-in validations in the replay-safe set                   | no |
-| **Any custom module** you write                                   | **yes**          |
-| Inline `change fn ...` / `prepare fn ...` (Ash's function-backed change/preparation) | **rejected** — inline callbacks cannot declare replay safety; extract them to a module |
+Use [Transaction-owned admission](transaction-owned-admission.md) if a caller-owned
+effect must run only in the admitted branch. See [Replay results](../strategies/replay.md)
+for the marker available on returned records.
 
-A custom callback declares its replay safety by implementing the
-`AshOnetime.ReplaySafety` behavior contract, which carries two callbacks:
+## Pure change
+
+A change that assigns a currency on the changeset is pure.
 
 ```elixir
-defmodule AshOnetime.ReplaySafety do
-  @type mode :: :pure | :replay_aware
-  @type capabilities :: %{
-          notifications: boolean(),
-          effects: boolean(),
-          around_action: boolean(),
-          marker: :unused | :consumed
-        }
-  @callback replay_safety(opts :: Keyword.t()) :: mode()
-  @callback replay_capabilities(opts :: Keyword.t()) :: capabilities()
-end
-```
-
-The transformer calls both at **compile time** (passing the callback's declared opts) and
-validates the combination. A mismatched declaration is a compile error, not a runtime one.
-
-## `:pure` vs `:replay_aware`
-
-The mode you return from `replay_safety/1` states how your callback behaves under replay:
-
-- **`:pure`** — the callback has **no observable effects** (no writes, no notifications, no
-  external side effects). It only reads or transforms the changeset/subject in memory. Pure
-  callbacks are safe to run any number of times, including during replay, because running them
-  again changes nothing observable. This is the mode for read-only enrichments, defaults,
-  in-memory computations, and validations that only inspect the changeset.
-
-- **`:replay_aware`** — the callback **may** have effects (a write to an audit table, an
-  emitted notification, an external call), AND its code **explicitly checks whether this run
-  is a replay** and skips or adjusts the effect when it is. A replay-aware callback promises
-  that it has handled replay itself — typically by branching on the changeset-level replay
-  signal and suppressing the side effect on the replay path.
-
-The `marker` field records that promise: `:pure` uses `:unused` (it never needs to check,
-because it has nothing to suppress); `:replay_aware` uses `:consumed` (it has taken
-responsibility for the replay decision).
-
-## The capability map
-
-`replay_capabilities/1` returns a four-key map declaring what your callback does:
-
-| Key             | Type    | Meaning |
-|-----------------|---------|---------|
-| `notifications` | boolean | Emits Ash notifications / notifiers (e.g. `Ash.Notifier.Notification`). |
-| `effects`       | boolean | Has any side effect beyond notifications and returning the result — including a DB write your callback owns (an `after_action` insert/update is an effect even though it runs inside the action's transaction), external HTTP, process sends, file/socket writes, etc. A callback that only reads or transforms in memory is effect-free. |
-| `around_action` | boolean | Wraps the action in an `around_action` (opens a new boundary around the whole action). **Must be `false`** — `ash_onetime` owns the sole around-action boundary. |
-| `marker`        | `:unused` \| `:consumed` | Whether the callback takes responsibility for the replay decision. `:unused` for `:pure`; `:consumed` for `:replay_aware`. |
-
-The validation the transformer applies:
-
-| Mode            | Required capability map                                                    |
-|-----------------|----------------------------------------------------------------------------|
-| `:pure`         | `%{notifications: false, effects: false, around_action: false, marker: :unused}` |
-| `:replay_aware` | `%{around_action: false, marker: :consumed}` (`notifications`/`effects` are free booleans — declare truthfully) |
-| (either)        | `around_action: true` is **always rejected** ("declares an additional around-action boundary") |
-
-The two booleans on a `:replay_aware` callback are for your truthful declaration — they do
-not change replay handling, but they document what the callback does so the contract is
-auditable. Declare them from your opts when the behavior is configurable (see the worked
-example below).
-
-## Worked example: a `:pure` change
-
-A change that only sets a server-side default is pure — running it again during replay changes
-nothing observable:
-
-```elixir
-defmodule MyApp.Changes.SetDefaultCurrency do
+defmodule MyApp.Changes.SetCurrency do
   use Ash.Resource.Change
+  @behaviour AshOnetime.ReplaySafety
 
   @impl true
   def change(changeset, opts, _context) do
@@ -143,32 +65,33 @@ Use it on the protected action like any change:
 ```elixir
 actions do
   create :charge do
-    change SetDefaultCurrency, to: :usd
+    change {MyApp.Changes.SetCurrency, to: :usd}
     # ...your idempotency key argument, validation, etc.
   end
 end
 ```
 
-## Worked example: a `:replay_aware` change
+## Replay-aware change
 
-A change that writes an audit row only on the **fresh** execution (not the replay) must check
-the replay signal itself. This is the canonical `:replay_aware` shape — branch on the
-changeset-level replay signal and suppress the effect on the replay path:
+Use a replay-aware change to write an audit row during fresh execution. Implement
+the ledger write in the same repository and transaction, returning `:ok` or
+`{:error, error}`.
 
 ```elixir
 defmodule MyApp.Changes.RecordChargeLedger do
   use Ash.Resource.Change
+  @behaviour AshOnetime.ReplaySafety
   alias AshOnetime.Admission
 
   @impl true
   def change(changeset, opts, _context) do
     Ash.Changeset.after_action(changeset, fn final_changeset, result ->
       # Skip the ledger write on a stored-response replay.
-      unless Admission.replay?(final_changeset) do
-        MyApp.Ledger.record_charge(result, opts[:ledger_key])
+      if Admission.replay?(final_changeset) do
+        {:ok, result}
+      else
+        with :ok <- MyApp.Ledger.record_charge(result, opts[:ledger_key]), do: {:ok, result}
       end
-
-      {:ok, result}
     end)
   end
 
@@ -187,51 +110,23 @@ defmodule MyApp.Changes.RecordChargeLedger do
 end
 ```
 
-Two things to notice:
+Put claim-owned database writes in `after_action` so they roll back with the action.
+Keep the replay check in the hook that performs the effect. For delivery after commit,
+write to a [transactional outbox](../../how-to/transactional-outbox.md). AshOnetime owns
+the around-action hook.
 
-1. **The replay check is the author's responsibility.** `:replay_aware` is a *promise* that
-   you handled replay. Returning `:replay_aware` while **not** branching on
-   `Admission.replay?/1` compiles fine — but it silently runs the effect on the replay too,
-   defeating idempotency. The compile-time check cannot read your runtime logic, so the
-   `marker: :consumed` value is your signed declaration that you did the work. Declare it
-   truthfully.
-2. **Use `after_action`/`before_action`/`after_transaction`, not `around_action`.**
-   `around_action: true` is always rejected because `ash_onetime` must own the sole
-   around-action boundary on a protected action. Compose your effect as a before/after hook
-   instead, and pick the hook by **transactionality**:
-   - **`after_action`** runs *inside* the action's transaction. Use it for effects that should
-     roll back with the action (e.g. a related DB write that must not survive if the action
-     fails). The worked example above writes its ledger row here. A transactional write is
-     still an `effects: true` declaration.
-   - **`after_transaction`** (or an outbox/Oban job enqueued from `after_action`) runs *after*
-     the transaction commits. Use it for effects that must survive independent of the action's
-     outcome — external HTTP calls, process messages, emails. Whatever path the effect lives in,
-     the replay branch (`Admission.replay?/1`) must run there too, so the effect is suppressed
-     on a stored-response replay.
+## Nonce actions
 
-## Validations and preparations
+A custom change on a nonce action declares `replay_capabilities/1` with
+`around_action: false`. Nonce admission consumes a proof without storing a response.
 
-Custom `Ash.Resource.Validation` and `Ash.Resource.Preparation` modules follow the same rule:
-implement `AshOnetime.ReplaySafety` and return the mode + capability map. A validation that
-only inspects the changeset is `:pure`; a preparation that emits a notification or writes is
-`:replay_aware` and must branch on `Admission.replay?/1`.
+## Compile errors
 
-## Nonce actions: a tighter rule
-
-A `:one_time_nonce` action has no stored-response surface — it runs exactly once. Its
-constraint is the **sole around-action boundary**: any non-builtin `change` on a nonce action
-must export `replay_capabilities/1` and declare `around_action: false` (the mode/marker are
-not checked here — only that the change does not open a second around-action boundary). If you
-author a custom change for a nonce action, implement at least `replay_capabilities/1`
-returning a four-key map with `around_action: false`.
-
-## Debugging a compile error
-
-| Compile error | Cause | Fix |
-|---|---|---|
-| `<module> must export replay_safety/1` | Custom change/prep/validation on an idempotent action missing the callback | Implement `replay_safety/1` returning `:pure` or `:replay_aware` |
-| `<module> must export replay_capabilities/1` (idempotent) or `... to prove it adds no around-action boundary` (nonce) | Missing the capability map | Implement `replay_capabilities/1` returning the four-key map with `around_action: false` |
-| `declares notification/effect capabilities incompatible with :pure` | Declared `:pure` but returned a map with `notifications: true` or `effects: true` | Either keep the map all-false for `:pure`, or switch to `:replay_aware` and branch on replay |
-| `must consume the replay marker and declare closed capabilities` | Declared `:replay_aware` but `marker:` is not `:consumed` | Set `marker: :consumed` and ensure your code branches on `Admission.replay?/1` |
-| `declares an additional around-action boundary` | `around_action: true` | Set `around_action: false`; use `before_action`/`after_action`/`after_transaction` instead of `around_action` (pick by transactionality — see above) |
-| `inline lifecycle callbacks cannot declare replay safety` | Used `change fn ...` or `prepare fn ...` | Extract the function into a module that implements `AshOnetime.ReplaySafety` |
+| Message | Action |
+| --- | --- |
+| `must export replay_safety/1` | Implement the replay mode for an idempotent action. |
+| `must export replay_capabilities/1` | Return the four-key capability map. |
+| `declares notification/effect capabilities incompatible with :pure` | Use a pure callback or declare replay-aware handling and perform the check. |
+| `must consume the replay marker and declare closed capabilities` | Consume the marker in the hook and set `marker: :consumed`. |
+| `declares an additional around-action boundary` | Use an action hook and declare `around_action: false`. |
+| `inline lifecycle callbacks cannot declare replay safety` | Move the callback to a module with the behavior. |

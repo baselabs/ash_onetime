@@ -8,7 +8,10 @@ SPDX-License-Identifier: MIT
 livebook:{"persist_outputs":true}
 -->
 
-# Context boundaries — admit only if nothing relevant changed
+# Context boundaries Livebook
+
+Run conditional appends against PostgreSQL and observe a stale cutoff refusal,
+then compare two tenants using the same tags.
 
 ```elixir
 Mix.install(
@@ -24,12 +27,12 @@ Mix.install(
 
 A context boundary is the second admission shape: `:idempotency` and `:one_time_nonce` admit
 exactly once per key, while a context boundary admits an append only when no fact matching
-your query changed since you read it. It answers rules that span records — "refund only if
+your query changed since you read it. It answers rules that span records, such as "refund only if
 no other refund landed on this capture since I looked", "invite once per email per realm" —
 without designing a lock row for each rule in advance.
 
 This notebook walks the read → decide → append loop, the `:context_changed` refusal, tenant
-isolation, and the exactly-one-admission proof under concurrent writers — against a real
+isolation, and admission under concurrent writers using a real
 PostgreSQL. Run each cell top to bottom.
 
 > Requires Elixir 1.20+, Ash 3.38.1+, DBConnection 2.10.3+, Postgrex 0.22.4+, and
@@ -106,7 +109,7 @@ end
 The `context_boundary` section names the append-only fact table backing the resource. The
 migration generator's `--fact-tables` option creates it; here we render the same migration
 into a per-run schema. Facts carry a monotonic `seq`, a `type`, and GIN-indexed `tags`, and
-the table refuses updates and deletes by trigger — it is append-only.
+a trigger makes the table append-only by refusing updates and deletes.
 
 ```elixir
 alias AshOnetimeDemo.Repo
@@ -138,7 +141,7 @@ SQL.query!(Repo, ~s{CREATE SCHEMA "#{schema}"}, [])
 
 ## Read an empty context
 
-`read/3` returns the facts a query matches plus the cutoff — the highest matching `seq`. An
+`read/3` returns the facts a query matches with the highest matching `seq` as the cutoff. An
 empty context reads as no facts and cutoff `0`. Every call carries `:tenant`; nothing is
 admitted without one.
 
@@ -180,7 +183,7 @@ seq > 0
 ## A changed context refuses the append
 
 A second writer presenting the same stale cutoff finds the first fact above it and is
-refused with `{:error, {:context_changed, max_seq}}` — the caller re-reads and decides
+refused with `{:error, {:context_changed, max_seq}}`. The caller re-reads and decides
 again. Facts under another tenant never change this tenant's context.
 
 ```elixir
@@ -211,7 +214,7 @@ other = tenant <> "-peer"
 
 Twelve writers race with the same stale cutoff. The per-tag advisory locks serialize them:
 exactly one appends; the other eleven wait for it to commit and then refuse. This is the
-rule the boundary enforces — no bespoke lock row, no pre-read race.
+rule the boundary enforces while holding the relevant tag locks.
 
 ```elixir
 tasks =
@@ -274,7 +277,6 @@ File.rm_rf!(temp)
 
 ## Where to next
 
-- [Idempotency](idempotency.livemd) — safe retries of an effectful action.
-- [One-time nonces](nonces.livemd) — at-most-once admission, not replay.
-- [Context boundaries guide](https://hexdocs.pm/ash_onetime/context-boundary.html) — the query
-  language, the correctness argument, and when to use a boundary instead of a counter row.
+- [Idempotency](idempotency.livemd)
+- [One-time nonces](nonces.livemd)
+- [Context boundaries guide](../topics/admission/context-boundary.md)

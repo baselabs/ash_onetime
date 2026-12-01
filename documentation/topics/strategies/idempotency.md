@@ -6,8 +6,8 @@ SPDX-License-Identifier: MIT
 
 # Idempotency
 
-Idempotency means once-per-key execution with stored-result replay. It is for safe retries,
-not for rejecting a captured request.
+Use idempotency for transactional effects that callers may retry. A matching retry
+returns the classified result stored for the original request.
 
 The logical admission identity is derived from the protected resource and action, explicit
 scope components, and key components. A separate fingerprint binds request content. The
@@ -24,6 +24,22 @@ notifications, or unsafe lifecycle hooks again.
 Actions with the same key remain independent when their resource/action identity differs.
 Actions with the same operation and key remain independent when their explicit scope differs.
 Natural attribute keys and client-supplied keys have the same database race semantics.
+
+## Response configuration
+
+Choose a codec for the declared return type. Use `AshOnetime.Codec.Resource` for a
+resource result and `AshOnetime.Codec.ActionResult` for a typed generic action result.
+List only public, non-sensitive resource attributes in `fields`. For a primitive
+generic return, leave the field list empty.
+
+A custom codec implements `AshOnetime.Codec` with `format_tag/0`, `encode/3`, and
+`decode/4`. Tags are 1 to 81 bytes from `A-Z`, `a-z`, `0-9`, `.`, `_`, and `-`.
+Keep the codec compatible with retained responses.
+
+The classifier implements `AshOnetime.ResponseClassifier.classify/2`. Use
+`{:store, value}` for a replayable result. The `{:reject, value}` and `{:rollback, value}`
+outcomes return `:response_rejected` and `:response_rollback`. An exception or
+an invalid classifier outcome also fails completion.
 
 ## Failure direction
 
@@ -67,6 +83,7 @@ onetime do
     response AshOnetime.Codec.Resource, fields: [:id, :label], classify: MyApp.ApiKeyClassifier
     executing_only [:secret]
     produce MyApp.ApiKeys.Secret
+    retention {24, :hour}
   end
 end
 ```
@@ -77,7 +94,7 @@ runs.
 
 ```elixir
 MyApp.ApiKey
-|> Ash.Changeset.for_create(:issue, %{label: "ci", request_key: request_key}, actor: actor)
+|> Ash.Changeset.for_create(:issue, %{label: "integration", request_key: request_key}, actor: actor)
 |> AshOnetime.deliver()
 |> case do
   {:ok, api_key, %AshOnetime.Delivery{outcome: :executed, values: %{secret: secret}}} ->

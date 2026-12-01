@@ -9,7 +9,7 @@ defmodule AshOnetime.DocumentationCurrencyTest do
   @parsed_version Version.parse!(@version)
   @release "#{@parsed_version.major}.#{@parsed_version.minor}.#{@parsed_version.patch}"
   @minor_requirement "~> #{@parsed_version.major}.#{@parsed_version.minor}.0"
-  @development_notice "This version is in development and is not yet on Hex; use the [published release documentation on HexDocs](https://hexdocs.pm/ash_onetime/)."
+  @development_notice "This development version is unpublished, and [HexDocs](https://hexdocs.pm/ash_onetime/) covers the published release."
   @target_claim ~r/\btargets\s+\[?(v[0-9][0-9A-Za-z+-]*(?:\.[0-9A-Za-z+-]+)*)/i
   @install_claim ~r/\{\s*:ash_onetime\s*,\s*"([^"]*)"/
   @changelog File.read!("CHANGELOG.md")
@@ -92,7 +92,7 @@ defmodule AshOnetime.DocumentationCurrencyTest do
       assert valid_date?(date), "v#{release} requires a valid release date; got #{date}"
     end
 
-    url = Mix.Project.config() |> Keyword.fetch!(:docs) |> Keyword.fetch!(:source_url)
+    url = Keyword.fetch!(docs_config(), :source_url)
     url = url <> ".git"
     arguments = ["ls-remote", "--tags", "--refs", url]
     {output, status} = System.cmd("git", arguments, stderr_to_stdout: true)
@@ -176,9 +176,14 @@ defmodule AshOnetime.DocumentationCurrencyTest do
   end
 
   test "docs source links use the release tag or the development branch" do
-    docs = Mix.Project.config() |> Keyword.fetch!(:docs)
+    docs = docs_config()
     expected = if development?(), do: "main", else: "v#{@version}"
     assert Keyword.fetch!(docs, :source_ref) == expected
+  end
+
+  defp docs_config do
+    config = Keyword.fetch!(Mix.Project.config(), :docs)
+    config.()
   end
 
   defp claims(documents, pattern) do
