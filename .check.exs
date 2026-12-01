@@ -23,6 +23,7 @@ test_command =
     {:credo, command: "mix credo --strict"},
     {:check_cheat_sheets,
      command: "mix spark.cheat_sheets --check --extensions AshOnetime.Resource"},
+    {:hex_audit, command: "mix hex.audit"},
     {:mix_audit, command: ["mix", "deps.audit", "--path", lock_dir]},
     {:ex_doc, command: "mix docs --warnings-as-errors", env: %{"MIX_ENV" => "dev"}},
     {:dialyzer, env: %{"MIX_ENV" => "dev"}},
@@ -32,6 +33,14 @@ test_command =
      deps: [:dialyzer, {:test_compiler, exit_status: 0}]},
     {:sobelow, command: "mix sobelow --exit low --skip --router :none --include-mix-tasks"},
     {:reuse,
-     command: ["pipx", "run", "--spec", "reuse[charset-normalizer]", "reuse", "lint", "-q"]}
+     command: [
+       "pipx",
+       "run",
+       "--spec",
+       "reuse[charset-normalizer]==6.3.0",
+       "reuse",
+       "lint",
+       "-q"
+     ]}
   ]
 ]

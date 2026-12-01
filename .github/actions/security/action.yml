@@ -68,9 +68,9 @@ runs:
             "$lock" "$RUNNER_TEMP/osv-$name.json"
         done
 
-    # Both audits read mix.lock: hex.audit for retirements and the advisories Hex carries,
-    # deps.audit for the advisory database. Neither contains the other's findings. The compat
-    # floor cell runs both against locks/ash-floor/mix.lock.
+    # Both audits here read the root mix.lock. Hex checks retirements and Hex advisories,
+    # and deps.audit checks its advisory database. Compatibility cells run both through
+    # mix check on the selected lock, including locks/ash-floor/mix.lock for the floor.
     - shell: bash
       run: mix hex.audit
     - shell: bash

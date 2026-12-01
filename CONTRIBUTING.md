@@ -87,8 +87,9 @@ not under `/mnt/c`. CI runs on Linux.
 This project follows the [shared Ash contribution guide](https://github.com/ash-project/.github/blob/main/CONTRIBUTING.md).
 Run `mix check` with the dedicated PostgreSQL fixture and `pipx` available before submitting
 a change. It runs both compile and Dialyzer environments, ExUnit, formatting, strict Credo,
-DSL documentation checks, dependency audits, Sobelow, and REUSE. The hosted quality job
-runs the same checks with ExUnit in its own PostgreSQL job.
+DSL documentation checks, dependency audits, Sobelow, and REUSE through `pipx` with
+`reuse[charset-normalizer]==6.3.0`. The hosted quality job runs the same checks with ExUnit
+in its own PostgreSQL job.
 
 The Ash compatibility jobs also build the Hex archive with `mix hex.build`.
 
