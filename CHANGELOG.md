@@ -26,6 +26,11 @@ All notable changes to this project are documented in this file.
   [EEF-CVE-2026-32687](https://cna.erlef.org/osv/EEF-CVE-2026-32687.html) and
   [EEF-CVE-2026-58225](https://cna.erlef.org/osv/EEF-CVE-2026-58225.html).
 
+- `AshOnetime.Changes.ReleaseHold` resolves the hold's schema and connection as the protected
+  action that placed it would, including a trusted `data_layer` schema override on create. A new
+  optional `:action` names that action. It is required when the resource's hold protections
+  resolve to more than one target.
+
 - Declare the development version only in `mix.exs`; check documentation claims against it,
   distinguish unpublished guides from HexDocs, and refuse pre-release publication.
 

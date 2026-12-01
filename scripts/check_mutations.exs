@@ -10,6 +10,347 @@ defmodule AshOnetime.MutationCheck do
   @moduledoc false
 
   @mutations %{
+    "recovery-action-exists" => %{
+      path: "lib/ash_onetime/resource/transformer.ex",
+      original:
+        "is_nil(action) ->\n        {:error, \"recovery action \#{inspect(name)} does not exist\"}",
+      mutated: "is_nil(action) ->\n        :ok",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_action_exists",
+      test_name: "recovery declaration refuses recovery_action_exists",
+      assertion: "assert_raise",
+      required_failures: [
+        {"recovery declaration refuses recovery_action_exists", "assert_raise"},
+        {"recovery declaration refuses pending_missing", "assert_raise"}
+      ]
+    },
+    "recovery-action-generic" => %{
+      path: "lib/ash_onetime/resource/transformer.ex",
+      original:
+        "action.type != :action ->\n        {:error, \"recovery action \#{inspect(name)} must be generic\"}",
+      mutated: "action.type != :action ->\n        :ok",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_action_generic",
+      test_name: "recovery declaration refuses recovery_action_generic",
+      assertion: "assert_raise",
+      required_failures: [
+        {"recovery declaration refuses recovery_action_generic", "assert_raise"},
+        {"recovery declaration refuses pending_not_generic", "assert_raise"}
+      ]
+    },
+    "recovery-action-transaction" => %{
+      path: "lib/ash_onetime/resource/transformer.ex",
+      original:
+        "not action.transaction? ->\n        {:error, \"recovery action \#{inspect(name)} requires transaction? true\"}",
+      mutated: "not action.transaction? ->\n        :ok",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_action_transaction",
+      test_name: "recovery declaration refuses recovery_action_transaction",
+      assertion: "assert_raise",
+      required_failures: [
+        {"recovery declaration refuses recovery_action_transaction", "assert_raise"},
+        {"recovery declaration refuses pending_without_transaction", "assert_raise"}
+      ]
+    },
+    "recovery-action-result" => %{
+      path: "lib/ash_onetime/resource/transformer.ex",
+      original:
+        "action.returns != Ash.Type.Struct or action.constraints[:instance_of] != result ->\n        {:error, \"recovery action \#{inspect(name)} must return \#{inspect(result)}\"}",
+      mutated:
+        "action.returns != Ash.Type.Struct or action.constraints[:instance_of] != result ->\n        :ok",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_action_result",
+      test_name: "recovery declaration refuses recovery_action_result",
+      assertion: "assert_raise",
+      required_failures: [
+        {"recovery declaration refuses recovery_action_result", "assert_raise"},
+        {"recovery declaration refuses pending_wrong_return", "assert_raise"}
+      ]
+    },
+    "recovery-action-arguments" => %{
+      path: "lib/ash_onetime/resource/transformer.ex",
+      original: "{:error, argument_error}",
+      mutated: ":ok",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_action_arguments",
+      test_name: "recovery declaration refuses recovery_action_arguments",
+      assertion: "assert_raise",
+      required_failures: [
+        {"recovery declaration refuses recovery_action_arguments", "assert_raise"},
+        {"recovery declaration refuses nullable_claim_id", "assert_raise"},
+        {"recovery declaration refuses unbounded_pending_limit", "assert_raise"},
+        {"recovery declaration refuses pending_wrong_limit", "assert_raise"},
+        {"recovery declaration refuses pending_wrong_cursor", "assert_raise"}
+      ]
+    },
+    "recovery-action-run" => %{
+      path: "lib/ash_onetime/resource/transformer.ex",
+      original:
+        "action.run != {runner, [protection: protection.action]} ->\n        {:error,\n         \"recovery action \#{inspect(name)} must use \#{inspect(runner)} for this protection\"}",
+      mutated: "action.run != {runner, [protection: protection.action]} ->\n        :ok",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_action_run",
+      test_name: "recovery declaration refuses recovery_action_run",
+      assertion: "assert_raise",
+      required_failures: [
+        {"recovery declaration refuses recovery_action_run", "assert_raise"},
+        {"recovery declaration refuses pending_wrong_run", "assert_raise"},
+        {"recovery declaration refuses recovery_run_wrong_protection", "assert_raise"}
+      ]
+    },
+    "recovery-boundary" => %{
+      path: "lib/ash_onetime/resource/transformer.ex",
+      original:
+        "{option, _action} -> {option, {:error, \"recovery actions cannot themselves be protected\"}}",
+      mutated: "{_option, _action} -> :ok",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_boundary",
+      test_name: "recovery declaration refuses protected_recovery",
+      assertion: "assert_raise",
+      required_failures: [
+        {"recovery declaration refuses protected_recovery", "assert_raise"},
+        {"recovery declaration refuses protected_pending", "assert_raise"}
+      ]
+    },
+    "recovery-context-callbacks" => %{
+      path: "lib/ash_onetime/resource/transformer.ex",
+      original: "ensure_callbacks(context, version: 0, capture: 2, authorize: 2, finalize: 3)",
+      mutated:
+        "(ensure_callbacks(context, version: 0, capture: 2, authorize: 2, finalize: 3); :ok)",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_context_callbacks",
+      test_name: "recovery declaration refuses recovery_context_callbacks",
+      assertion: "assert_raise"
+    },
+    "recovery-repo-transaction" => %{
+      path: "lib/ash_onetime/recovery.ex",
+      original: "not target.repo_module.in_transaction?() or target.dynamic_repo == current or",
+      mutated:
+        "not target.repo_module.in_transaction?() or target.repo_module.in_transaction?() or target.dynamic_repo == current or",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_repo_transaction",
+      test_name:
+        "a different dynamic repo inside the caller transaction is refused before a claim read",
+      assertion: "assert recovery_error(refusal) == :invalid_request"
+    },
+    "recovery-unowned-cursor" => %{
+      path: "lib/ash_onetime/store/postgres.ex",
+      original: "-- rule:recovery-unowned-cursor\n      AND \#{@owned_recovery_context}",
+      mutated: "-- rule:recovery-unowned-cursor",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_unowned_cursor",
+      test_name: "pending skips unowned claims and the cursor lookup returns no unowned rows",
+      assertion: "assert cursor_result.rows == []"
+    },
+    "recovery-cursor-limit" => %{
+      path: "lib/ash_onetime/store/postgres.ex",
+      original: "-- rule:recovery-cursor-limit\n    LIMIT 2",
+      mutated: "-- rule:recovery-cursor-limit",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_cursor_limit",
+      test_name: "pending skips unowned claims and the cursor lookup returns no unowned rows",
+      assertion: "assert sql =~ \"LIMIT 2\""
+    },
+    "recovery-owned-indexes" => %{
+      path: "priv/templates/migrations/install.exs",
+      original:
+        "WHERE state = 'processing' AND NOT effect_local\n      AND <%= AshOnetime.Recovery.Binding.owned_context_predicate() %>",
+      mutated: "WHERE state = 'processing' AND NOT effect_local",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_owned_indexes",
+      test_name: "pending skips unowned claims and the cursor lookup returns no unowned rows",
+      assertion: "assert predicate =~ \"recovery_context <>\""
+    },
+    "recovery-external-only" => %{
+      path: "lib/ash_onetime/resource/transformer.ex",
+      original:
+        "do: error(dsl_state, protection, :recovery, \"recovery requires external_effect\")",
+      mutated: "do: :ok",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_external_only",
+      test_name: "recovery declaration refuses recovery_external_only",
+      assertion: "assert_raise"
+    },
+    "recovery-binding-vocabulary" => %{
+      path: "lib/ash_onetime/recovery/binding.ex",
+      original: "true <- atom_free?(value),",
+      mutated: "true <- (atom_free?(value); true),",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_binding_vocabulary",
+      test_name: "context capture refuses new atoms before an external claim is admitted",
+      assertion: "assert recovery_error"
+    },
+    "recovery-binding-version" => %{
+      path: "lib/ash_onetime/recovery/binding.ex",
+      original:
+        "{:ok, %{\"version\" => ^version, \"value\" => value, \"cursor_salt\" => salt} = envelope}",
+      mutated:
+        "{:ok, %{\"version\" => _recorded_version, \"value\" => value, \"cursor_salt\" => salt} = envelope}",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_binding_version",
+      test_name: "an unsupported persisted context version is refused before the grant",
+      assertion: "assert recovery_error"
+    },
+    "recovery-binding-shape" => %{
+      path: "priv/templates/migrations/external_state/claims.sql",
+      original: "recovery_response_digest, recovery_binding_digest) = 5",
+      mutated: "recovery_response_digest, recovery_binding_digest) >= 4",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_binding_shape",
+      test_name: "the database refuses a partially populated admission binding",
+      assertion: "assert {:error"
+    },
+    "claim-trigger-identity-recovery_context" => %{
+      path: "priv/templates/migrations/external_state/claims.sql",
+      original: "IF NEW.recovery_context IS DISTINCT FROM OLD.recovery_context THEN",
+      mutated: "IF false THEN",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_immutable_recovery_context",
+      test_name: "the admitted recovery_context is immutable",
+      assertion: "assert {:error"
+    },
+    "claim-trigger-identity-recovery_tenant" => %{
+      path: "priv/templates/migrations/external_state/claims.sql",
+      original: "IF NEW.recovery_tenant IS DISTINCT FROM OLD.recovery_tenant THEN",
+      mutated: "IF false THEN",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_immutable_recovery_tenant",
+      test_name: "the admitted recovery_tenant is immutable",
+      assertion: "assert {:error"
+    },
+    "claim-trigger-identity-recovery_codec" => %{
+      path: "priv/templates/migrations/external_state/claims.sql",
+      original: "IF NEW.recovery_codec IS DISTINCT FROM OLD.recovery_codec THEN",
+      mutated: "IF false THEN",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_immutable_recovery_codec",
+      test_name: "the admitted recovery_codec is immutable",
+      assertion: "assert {:error"
+    },
+    "claim-trigger-identity-recovery_response_digest" => %{
+      path: "priv/templates/migrations/external_state/claims.sql",
+      original:
+        "IF NEW.recovery_response_digest IS DISTINCT FROM OLD.recovery_response_digest THEN",
+      mutated: "IF false THEN",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_immutable_recovery_response_digest",
+      test_name: "the admitted recovery_response_digest is immutable",
+      assertion: "assert {:error"
+    },
+    "claim-trigger-identity-recovery_binding_digest" => %{
+      path: "priv/templates/migrations/external_state/claims.sql",
+      original:
+        "IF NEW.recovery_binding_digest IS DISTINCT FROM OLD.recovery_binding_digest THEN",
+      mutated: "IF false THEN",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_immutable_recovery_binding_digest",
+      test_name: "the admitted recovery_binding_digest is immutable",
+      assertion: "assert {:error"
+    },
+    "recovery-owner-authorize" => %{
+      path: "lib/ash_onetime/recovery/binding.ex",
+      original: ":ok <- callback.authorize(value, context) do",
+      mutated: ":ok <- (callback.authorize(value, context); :ok) do",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_owner_authorize",
+      test_name: "policy, ownership, tenant and foreign row locks cannot reveal or grant a claim",
+      assertion: "assert recovery_error"
+    },
+    "recovery-authorization-before-grant" => %{
+      path: "lib/ash_onetime/recovery.ex",
+      original:
+        "{:ok, value} <-\n           Binding.authorize(claim.recovery_binding, declaration, tenant, context) do",
+      mutated:
+        ":ok <- (Postgres.grant_recovery(target, claim, ExternalRecovery.claim_lock_options(protection)); :ok),\n         {:ok, value} <- Binding.authorize(claim.recovery_binding, declaration, tenant, context) do",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_owner_authorize",
+      test_name: "policy, ownership, tenant and foreign row locks cannot reveal or grant a claim",
+      assertion: "assert attempt(c, id) == 1"
+    },
+    "recovery-pending-tenant" => %{
+      path: "lib/ash_onetime/store/postgres.ex",
+      original:
+        "-- rule:recovery-pending-tenant\n          AND claims.recovery_tenant=$3\n          AND pg_catalog.sha256(claims.recovery_tenant)=pg_catalog.sha256($3)",
+      mutated: "-- rule:recovery-pending-tenant\n          AND $3::bytea IS NOT NULL",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_pending_tenant",
+      test_name:
+        "pending uses SQL tenant scope, skips refused rows and advances the bounded cursor",
+      assertion: "assert {:ok, %{ids: [^owned], next: nil}}"
+    },
+    "recovery-lock-binding" => %{
+      path: "lib/ash_onetime/store/postgres.ex",
+      original: "if same_recovery_binding?(locked, authorized) do",
+      mutated: "if (same_recovery_binding?(locked, authorized); true) do",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_lock_binding",
+      test_name: "the caller rechecks the admitted binding after the committed grant",
+      assertion: "assert recovery_error"
+    },
+    "recovery-response-expiry" => %{
+      path: "lib/ash_onetime/store/postgres.ex",
+      original: "{:ok, %{rows: [[true]]}} -> Result.success(:complete_expired, claim: claim)",
+      mutated: "{:ok, %{rows: [[true]]}} -> collision_result(target, claim)",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_response_expiry",
+      test_name: "an expired response is never decoded or reopened",
+      assertion: "assert recovery_error"
+    },
+    "recovery-foreign-repo" => %{
+      path: "lib/ash_onetime/store/postgres.ex",
+      original:
+        "allowed_repo_name?(override, repo) and owner == {:ok, repo} -> {:ok, instance}",
+      mutated:
+        "(allowed_repo_name?(override, repo) and owner == {:ok, repo}; true) -> {:ok, instance}",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_foreign_repo",
+      test_name: "foreign Repo module is refused before authorize or a claim read",
+      assertion: "assert recovery_error",
+      required_failures: [
+        {"foreign Repo module is refused before authorize or a claim read", "assert recovery_error"},
+        {"foreign Repo instance is refused by PID, by name, and as the dynamic default",
+         "assert {:error, %Ash.Error.Invalid{}}"}
+      ]
+    },
+    "recovery-peer-only" => %{
+      path: "lib/ash_onetime/recovery.ex",
+      original:
+        "      :absent ->\n        case publish(target, protection, claim, context, :absent_proven, started) do",
+      mutated:
+        "      :absent ->\n        protection.external_effect.execute(claim.id, input, context)\n        case publish(target, protection, claim, context, :absent_proven, started) do",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_peer_only",
+      test_name: "absence is a new verdict on each recovery and never dispatches execute",
+      assertion: "assert ExternalPeer.calls(c.schema) == [[\"recover\", id]]"
+    },
+    "recovery-response-binding" => %{
+      path: "lib/ash_onetime/recovery.ex",
+      original: "if Binding.response_matches?(claim.recovery_binding, contract) do",
+      mutated: "if (Binding.response_matches?(claim.recovery_binding, contract); true) do",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_response_binding",
+      test_name: "changed response declaration rolls back finalization and holds the attempt",
+      assertion: "assert recovery_error"
+    },
+    "recovery-complete-without-grant" => %{
+      path: "lib/ash_onetime/recovery.ex",
+      original: "defp grant(_target, %{state: :complete} = claim, _options), do: {:ok, claim}",
+      mutated: "defp grant(_target, %{state: :missing} = claim, _options), do: {:ok, claim}",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_complete_without_grant",
+      test_name: "a second same-key worker cannot dispatch while recovery owns the attempt",
+      assertion: "refute_received {:begin_recovery_transaction"
+    },
+    "recovery-finalize-reentry" => %{
+      path: "lib/ash_onetime/recovery.ex",
+      original: "if Process.get(key) do",
+      mutated: "if (Process.get(key); false) do",
+      test: "test/ash_onetime/external_state/claim_recovery_test.exs",
+      tag: "recovery_finalize_reentry",
+      test_name:
+        "finalize {:reenter, \"finalize\"} rolls back local writes and holds the attempt",
+      assertion: "assert recovery_error"
+    },
     "delivery-completion-attempt" => %{
       path: "lib/ash_onetime/store/postgres.ex",
       original: "AND effect_attempt = $6::bigint",
@@ -4634,8 +4975,8 @@ defmodule AshOnetime.MutationCheck do
     },
     "prefix-length-bound" => %{
       path: "lib/ash_onetime/store/postgres.ex",
-      original: "  defp valid_prefix?(value), do: is_binary(value) and byte_size(value) in 1..63",
-      mutated: "  defp valid_prefix?(value), do: is_binary(value) and byte_size(value) in 1..64",
+      original: "is_binary(value) and byte_size(value) in 1..63 and String.valid?(value)",
+      mutated: "is_binary(value) and byte_size(value) in 1..64 and String.valid?(value)",
       test: "test/ash_onetime/store/transaction_test.exs",
       tag: "prefix_length_bound_mutation",
       test_name:

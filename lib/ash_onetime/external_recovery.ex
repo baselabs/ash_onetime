@@ -5,7 +5,8 @@
 defmodule AshOnetime.ExternalRecovery do
   @moduledoc false
 
-  alias AshOnetime.{Admission, Delivery, Error, ExternalEffect, Telemetry}
+  alias AshOnetime.{Admission, Delivery, Error, ExternalEffect, Recovery, Telemetry}
+  alias AshOnetime.Recovery.Binding
   alias AshOnetime.Store
   alias AshOnetime.Store.Result
 
@@ -27,7 +28,9 @@ defmodule AshOnetime.ExternalRecovery do
       when is_atom(module) and is_map(context) do
     started = System.monotonic_time()
 
-    with {:ok, state} <- Admission.prepare(subject, protection, context),
+    with :ok <- Recovery.guard_finalization(subject.resource, protection.action),
+         {:ok, state} <- Admission.prepare(subject, protection, context),
+         state = capture_binding(state, subject, protection, context),
          %Result{} = committed <-
            Store.claim_committed(state.target, state.request, claim_lock_options(protection)) do
       case committed do
@@ -63,6 +66,21 @@ defmodule AshOnetime.ExternalRecovery do
   end
 
   def reserve(_subject, _protection, _context, _delivery), do: unavailable()
+
+  defp capture_binding(state, subject, protection, context) do
+    binding =
+      case Binding.capture(
+             protection.recovery,
+             subject,
+             callback_context(state, context),
+             state.contract
+           ) do
+        {:ok, binding} -> binding
+        {:error, %Error{}} -> :invalid
+      end
+
+    %{state | request: %{state.request | recovery_binding: binding}}
+  end
 
   defp continue({:execute, state}, subject, protection, context, started, delivery) do
     emit(state, started, :processing_committed)
@@ -150,7 +168,7 @@ defmodule AshOnetime.ExternalRecovery do
     end
   end
 
-  defp claim_lock_options(protection) do
+  def claim_lock_options(protection) do
     [lock_timeout_ms: protection.external_lock_timeout_ms || @default_claim_lock_timeout]
   end
 
@@ -163,8 +181,9 @@ defmodule AshOnetime.ExternalRecovery do
 
   defp recover_processing(state, subject, protection, context, operation_key, started, delivery) do
     # mutation sentinel: external-recover
-    case safe_recover(
-           protection.external_effect,
+    case recover_with_subject(
+           state,
+           protection,
            operation_key,
            subject,
            callback_context(state, context)
@@ -229,8 +248,9 @@ defmodule AshOnetime.ExternalRecovery do
          callback_context,
          started
        ) do
-    case safe_recover(
-           protection.external_effect,
+    case recover_with_subject(
+           state,
+           protection,
            operation_key,
            subject,
            callback_context
@@ -270,6 +290,13 @@ defmodule AshOnetime.ExternalRecovery do
   end
 
   defp publish_outcome(state, protection, outcome, error, started) do
+    case record_outcome(state, protection, outcome, started) do
+      {:error, %Error{code: :store_invariant}} = failure -> failure
+      _result -> {:error, error}
+    end
+  end
+
+  def record_outcome(state, protection, outcome, started) do
     case Store.record_outcome_committed(
            state.target,
            state.claim,
@@ -281,14 +308,14 @@ defmodule AshOnetime.ExternalRecovery do
            )
          ) do
       %Result{status: :processing, transaction: :committed} ->
-        {:error, error}
+        :ok
 
       %Result{status: :failure, reason: :store_invariant} ->
         {:error, Error.new(:store_invariant, "duplicate outcome for a granted attempt")}
 
       _ ->
         emit(state, started, :outcome_unrecorded)
-        {:error, error}
+        {:error, Error.new(:outcome_unrecorded, "external effect outcome could not be recorded")}
     end
   end
 
@@ -364,7 +391,20 @@ defmodule AshOnetime.ExternalRecovery do
     _kind, _reason -> :unknown
   end
 
-  defp safe_recover(module, operation_key, subject, context) do
+  defp recover_with_subject(state, protection, operation_key, subject, context) do
+    callback = if protection.recovery, do: protection.recovery.context
+
+    case Binding.value(state.claim.recovery_binding, callback) do
+      {:ok, value} ->
+        input = Recovery.recovery_input(state.claim, value, state.resource, state.action, subject)
+        safe_recover(protection.external_effect, operation_key, input, context)
+
+      {:error, %Error{}} ->
+        :unknown
+    end
+  end
+
+  def safe_recover(module, operation_key, subject, context) do
     # rule:external-recover
     case module.recover(operation_key, subject, context) do
       {:ok, peer_result} -> {:ok, peer_result}

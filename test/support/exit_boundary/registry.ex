@@ -68,7 +68,7 @@ defmodule AshOnetime.Test.ExitBoundary.Registry do
     claim: %{
       table: "ash_onetime_idempotency_claims",
       columns:
-        ~w(id logical_partition operation_hash scope_hash key_hash fingerprint state response_partition response_codec response_digest hold_reference admitted_at retain_until inserted_at effect_local effect_attempt response_retain_until response_expired_at),
+        ~w(id logical_partition operation_hash scope_hash key_hash fingerprint state response_partition response_codec response_digest hold_reference admitted_at retain_until inserted_at effect_local effect_attempt response_retain_until response_expired_at recovery_context recovery_tenant recovery_codec recovery_response_digest recovery_binding_digest),
       clocks: ~w(admitted_at retain_until inserted_at response_retain_until response_expired_at),
       sources: [
         {AshOnetime.Store.Postgres, :insert_claim, 3},
@@ -183,6 +183,10 @@ defmodule AshOnetime.Test.ExitBoundary.Registry do
         {AshOnetime.Response, :contract, 4},
         {AshOnetime.Response, :encode, 3},
         {AshOnetime.Response, :replay, 3},
+        {AshOnetime.Recovery.Binding, :capture, 4},
+        {AshOnetime.Recovery.Binding, :keyed_match, 2},
+        {AshOnetime.Recovery.Binding, :columns, 1},
+        {AshOnetime.Recovery.Binding, :value, 2},
         {AshOnetime.Cache, :key, 1},
         {AshOnetime.Store.Claim.Request, :__struct__, 1},
         {AshOnetime.Store.Claim, :__struct__, 1},

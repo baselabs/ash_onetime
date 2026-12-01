@@ -25,6 +25,7 @@ defmodule AshOnetime.Store.Claim do
       :fingerprint,
       :retention_seconds,
       :response_retention_seconds,
+      :recovery_binding,
       :verified,
       :max_age,
       :retain_for,
@@ -43,6 +44,7 @@ defmodule AshOnetime.Store.Claim do
             retention_seconds: pos_integer() | nil,
             response_retention_seconds: pos_integer() | nil,
             effect_local: boolean(),
+            recovery_binding: AshOnetime.Recovery.Binding.t() | :invalid | nil,
             verified: [Verified.t()] | nil,
             max_age: non_neg_integer() | nil,
             retain_for: non_neg_integer() | nil,
@@ -78,6 +80,7 @@ defmodule AshOnetime.Store.Claim do
     :effect_local,
     :effect_attempt,
     :effect_state,
+    :recovery_binding,
     :response_retain_until,
     :response_expired_at,
     :response_payload,
@@ -115,6 +118,7 @@ defmodule AshOnetime.Store.Claim do
             | :finalized
             | :resolved
             | nil,
+          recovery_binding: AshOnetime.Recovery.Binding.t() | nil,
           response_retain_until: DateTime.t() | nil,
           response_expired_at: DateTime.t() | nil,
           response_payload: binary() | nil,

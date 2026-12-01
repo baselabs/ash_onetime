@@ -24,7 +24,7 @@ defmodule AshOnetime.Test.HoldExamples do
       do: raise(ArgumentError, "invalid callback")
 
     def reference(result, %{resource: _, action: action})
-        when action in [:open, :external_open] do
+        when action in [:open, :external_open, :reopen] do
       if result.open, do: {:hold, result.reference}, else: :none
     end
   end
@@ -45,7 +45,7 @@ defmodule AshOnetime.Test.HoldExamples do
     end
 
     @impl true
-    def recover(operation_key, subject, _context),
+    def recover(operation_key, %AshOnetime.RecoveryInput{subject: subject}, _context),
       do: ExternalPeer.recover(subject.to_tenant, operation_key)
   end
 
@@ -79,6 +79,12 @@ defmodule AshOnetime.Test.HoldExamples do
         require_atomic? false
         change set_attribute(:open, false)
         change {AshOnetime.Changes.ReleaseHold, reference: :reference}
+      end
+
+      update :reopen do
+        accept [:open]
+        require_atomic? false
+        argument :request_key, :string, allow_nil?: false
       end
 
       create :external_open do
@@ -123,6 +129,21 @@ defmodule AshOnetime.Test.HoldExamples do
         retention({1, :hour})
         hold(Hold)
       end
+
+      protect :reopen do
+        strategy :idempotency
+        scope([{:static, "operations"}])
+        key({:client, :request_key})
+        fingerprint(attributes: [:open])
+
+        response(AshOnetime.Codec.Resource,
+          fields: [:id, :reference, :open],
+          classify: AshOnetime.Test.Support.ResponseClassifier
+        )
+
+        retention({1, :hour})
+        hold(Hold)
+      end
     end
   end
 
@@ -149,12 +170,31 @@ defmodule AshOnetime.Test.HoldExamples do
 
       create :settle do
         accept [:reference]
-        change {AshOnetime.Changes.ReleaseHold, reference: :reference, resource: Operation}
+
+        change {AshOnetime.Changes.ReleaseHold,
+                reference: :reference, resource: Operation, action: :open}
       end
 
       create :settle_function do
         accept [:reference]
-        change {AshOnetime.Changes.ReleaseHold, reference: & &1.reference, resource: Operation}
+
+        change {AshOnetime.Changes.ReleaseHold,
+                reference: & &1.reference, resource: Operation, action: :open}
+      end
+
+      update :settle_pending do
+        accept [:reference]
+        require_atomic? false
+
+        change {AshOnetime.Changes.ReleaseHold,
+                reference: :reference, resource: Operation, action: :open}
+      end
+
+      create :settle_update_hold do
+        accept [:reference]
+
+        change {AshOnetime.Changes.ReleaseHold,
+                reference: :reference, resource: Operation, action: :reopen}
       end
     end
   end

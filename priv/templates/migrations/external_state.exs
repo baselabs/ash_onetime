@@ -146,7 +146,9 @@ defmodule <%= inspect(module) %> do
       END LOOP;
       ALTER TABLE #{q(@claims)} ADD COLUMN effect_local boolean NOT NULL DEFAULT false,
         ADD COLUMN effect_attempt bigint NOT NULL DEFAULT 0,
-        ADD COLUMN response_retain_until timestamptz, ADD COLUMN response_expired_at timestamptz;
+        ADD COLUMN response_retain_until timestamptz, ADD COLUMN response_expired_at timestamptz,
+        ADD COLUMN recovery_context bytea, ADD COLUMN recovery_tenant bytea, ADD COLUMN recovery_codec text,
+        ADD COLUMN recovery_response_digest bytea, ADD COLUMN recovery_binding_digest bytea;
       SELECT relforcerowsecurity INTO STRICT force_claims FROM pg_class WHERE oid=#{maintenance_literal(q(@claims))}::regclass;
       IF force_claims THEN ALTER TABLE #{q(@claims)} NO FORCE ROW LEVEL SECURITY; END IF;
       UPDATE #{q(@claims)} SET response_retain_until=retain_until;
@@ -154,6 +156,15 @@ defmodule <%= inspect(module) %> do
       ALTER TABLE #{q(@claims)} ALTER COLUMN response_retain_until SET NOT NULL;
       ALTER TABLE #{q(@claims)} ADD
       <%= EEx.eval_file(Path.join([__DIR__, "external_state", "claims.sql"]), fragment: :checks) |> String.trim() |> String.replace(",\n-- rule:", ", ADD\n-- rule:") %>;
+      CREATE INDEX ash_onetime_idempotency_claims_pending_index
+        ON #{q("ash_onetime_idempotency_claims")}
+          (operation_hash, logical_partition, pg_catalog.sha256(recovery_tenant), admitted_at, id)
+        WHERE state='processing' AND NOT effect_local
+          AND <%= AshOnetime.Recovery.Binding.owned_context_predicate() %>;
+      CREATE INDEX ash_onetime_idempotency_claims_recovery_cursor_index
+        ON #{q("ash_onetime_idempotency_claims")}
+          (operation_hash, logical_partition, recovery_binding_digest)
+        WHERE NOT effect_local AND <%= AshOnetime.Recovery.Binding.owned_context_predicate() %>;
       -- rule:external-up-restore-role
       PERFORM set_config('role',migrating_role,true);
     END
@@ -228,7 +239,9 @@ defmodule <%= inspect(module) %> do
       DROP TRIGGER ash_onetime_idempotency_update_guard ON #{q(@claims)};
       DROP TABLE #{q("ash_onetime_effect_outcomes")} CASCADE;
       ALTER TABLE #{q(@claims)} DROP COLUMN effect_local, DROP COLUMN effect_attempt,
-        DROP COLUMN response_retain_until, DROP COLUMN response_expired_at;
+        DROP COLUMN response_retain_until, DROP COLUMN response_expired_at,
+        DROP COLUMN recovery_context, DROP COLUMN recovery_tenant, DROP COLUMN recovery_codec,
+        DROP COLUMN recovery_response_digest, DROP COLUMN recovery_binding_digest;
       ALTER TABLE #{q(@claims)} ADD <%= EEx.eval_file(Path.join([__DIR__, "external_state", "claims.sql"]), fragment: :legacy_checks) %>;
       FOR item IN SELECT * FROM jsonb_array_elements(snapshots) LOOP
         PERFORM set_config('role',pg_get_userbyid((item->>'owner_oid')::oid),true);

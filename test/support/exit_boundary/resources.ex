@@ -106,7 +106,7 @@ defmodule AshOnetime.Test.ExitBoundary.External do
   end
 
   @impl true
-  def recover(operation_key, subject, _context) do
+  def recover(operation_key, %AshOnetime.RecoveryInput{subject: subject}, _context) do
     case Faults.fault() do
       {:interrupt, _} ->
         :unknown
@@ -153,7 +153,7 @@ defmodule AshOnetime.Test.ExitBoundary.ReturnedExternal do
   end
 
   @impl true
-  def recover(operation_key, subject, _context) do
+  def recover(operation_key, %AshOnetime.RecoveryInput{subject: subject}, _context) do
     case Faults.fault() do
       {:interrupt, _} ->
         :unknown

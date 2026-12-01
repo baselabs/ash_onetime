@@ -61,6 +61,7 @@ through the authoritative store — not only the codes raised on the happy admis
 |---|---|---|
 | `:nonce_already_used` | 409 | A one-time nonce was already spent. |
 | `:key_reused_with_different_request` | 409/422 | An idempotency key was reused with a different request fingerprint. |
+| `:claim_not_found` | 404 | The claim has no recovery binding visible to the current actor and tenant. |
 | `:response_expired` | 410 | The matching claim remains authoritative, but its replay response has expired. No effect is dispatched. |
 | `:request_in_progress` | 409 / 425 | A `processing` claim is still in flight for this key — including, on external-effect actions, a same-key retry refused by the pre-peer claim lock within its configured wait (ADR-0010). |
 | `:verification_failed` | 401 | A trusted verifier rejected the token. |
@@ -139,6 +140,7 @@ mis-categorize them; the per-code HTTP below overrides the `:invalid` class.
 | `:response_codec_invalid` | **500** | The response codec output is invalid. |
 | `:response_contract_invalid` | **500** | The response contract is invalid. |
 | `:response_completion_failed` | **500** | Response completion failed. |
+| `:recovery_context_invalid` | **500** | The trusted recovery context callback returned an invalid version or value. |
 | `:admission_request_invalid` | **500** | The admission request is internally invalid. |
 | `:admission_unavailable` | **503** | Admission is unavailable (fail-closed; retryable). |
 | `:telemetry_invalid` | **500** | A telemetry event was invalid (internal). |

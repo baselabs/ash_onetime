@@ -59,7 +59,7 @@ defmodule AshOnetime.Boundary.Change do
          {:ok, cutoff} <- resolve_reference(opts[:cutoff], changeset),
          {:ok, facts} <- resolve_reference(opts[:facts], changeset),
          {:ok, tenant} <- resolve_tenant(opts[:tenant], changeset) do
-      case Boundary.append_if(changeset.resource, query, cutoff, facts, tenant: tenant) do
+      case Boundary.append_if(changeset, query, cutoff, facts, tenant: tenant) do
         {:ok, appended} ->
           Ash.Changeset.put_context(changeset, :ash_onetime_boundary, %{
             seqs: Enum.map(appended, & &1.seq)

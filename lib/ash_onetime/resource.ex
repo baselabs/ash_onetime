@@ -23,6 +23,20 @@ defmodule AshOnetime.Resource.Response do
         }
 end
 
+defmodule AshOnetime.Resource.Recovery do
+  @moduledoc """
+  Names the authorized recovery and optional pending-list actions and the context module.
+  """
+  defstruct [:action, :context, :pending, :__spark_metadata__]
+
+  @type t :: %__MODULE__{
+          action: atom(),
+          context: module(),
+          pending: atom() | nil,
+          __spark_metadata__: Spark.Dsl.Entity.spark_meta()
+        }
+end
+
 defmodule AshOnetime.Resource.Protection do
   @moduledoc """
   The normalized, per-action keyed-effect declaration produced by an `onetime` `protect` block.
@@ -44,6 +58,7 @@ defmodule AshOnetime.Resource.Protection do
     :response_retention,
     :window,
     :external_effect,
+    :recovery,
     :hold,
     :external_lock_timeout_ms,
     :produce,
@@ -65,6 +80,7 @@ defmodule AshOnetime.Resource.Protection do
           response_retention: non_neg_integer() | nil,
           window: Keyword.t() | nil,
           external_effect: module() | nil,
+          recovery: AshOnetime.Resource.Recovery.t() | nil,
           hold: module() | nil,
           external_lock_timeout_ms: pos_integer() | nil,
           on_definite_store_failure: :fail_closed | :execute_untracked,
@@ -128,13 +144,24 @@ defmodule AshOnetime.Resource do
     ]
   }
 
+  @recovery %Spark.Dsl.Entity{
+    name: :recovery,
+    describe: "Declares authorized recovery of external effects by claim id.",
+    target: AshOnetime.Resource.Recovery,
+    schema: [
+      action: [type: :atom, required: true, doc: "The transactional Ash recovery action."],
+      context: [type: :module, required: true, doc: "The AshOnetime.RecoveryContext module."],
+      pending: [type: :atom, doc: "The transactional Ash action that pages unresolved claims."]
+    ]
+  }
+
   @protect %Spark.Dsl.Entity{
     name: :protect,
     describe: "Protects one effectful action with explicit keyed-effect semantics.",
     target: AshOnetime.Resource.Protection,
     args: [:action],
-    entities: [response: [@response]],
-    singleton_entity_keys: [:response],
+    entities: [response: [@response], recovery: [@recovery]],
+    singleton_entity_keys: [:response, :recovery],
     schema: [
       action: [
         type: :atom,

@@ -28,7 +28,7 @@ before execution; a retry uses that same key to recover the accepted result.
 
 This notebook's effect is a **durable PostgreSQL receipt ledger**. A separate Repo and
 connection pool commit the receipt independently of the protected action's transaction.
-You will observe fresh execution, stored replay, recovery after a real rollback, and a
+You will observe fresh execution, stored replay, recovery by claim id after a real rollback, and a
 concurrent retry refused while the peer is blocked on a real database lock.
 
 This is an executable database adapter example. An HTTP or payment adapter needs its
@@ -86,7 +86,7 @@ defmodule AshOnetimeDemo.PeerAdapter do
 
   @impl true
   def execute(operation_key, input, _context) do
-    schema = schema!(input)
+    schema = schema!(input.tenant)
     value = Ash.ActionInput.get_argument(input, :value)
 
     log_call!(schema, operation_key, "execute")
@@ -105,7 +105,7 @@ defmodule AshOnetimeDemo.PeerAdapter do
       if error.postgres[:pg_code] == "23514" and
            error.postgres[:constraint] == "external_receipts_value_check" do
         %{rows: [[reason]]} = SQL.query!(PeerRepo, """
-        INSERT INTO "#{schema!(input)}".external_rejections (operation_key, reason)
+        INSERT INTO "#{schema!(input.tenant)}".external_rejections (operation_key, reason)
         VALUES ($1::text::uuid, 'negative_value')
         ON CONFLICT (operation_key) DO UPDATE SET operation_key = EXCLUDED.operation_key
         RETURNING reason
@@ -119,8 +119,8 @@ defmodule AshOnetimeDemo.PeerAdapter do
   end
 
   @impl true
-  def recover(operation_key, input, _context) do
-    schema = schema!(input)
+  def recover(operation_key, %AshOnetime.RecoveryInput{}, %{tenant: tenant}) do
+    schema = schema!(tenant)
     log_call!(schema, operation_key, "recover")
 
     case SQL.query!(PeerRepo, """
@@ -148,8 +148,7 @@ defmodule AshOnetimeDemo.PeerAdapter do
     """, [operation_key, kind], timeout: 5_000)
   end
 
-  defp schema!(input) do
-    schema = input.tenant
+  defp schema!(schema) do
     true = is_binary(schema) and Regex.match?(~r/^ash_onetime_demo_[a-z0-9_]+$/, schema)
     schema
   end
@@ -172,7 +171,72 @@ end
 defmodule AshOnetimeDemo.RedeemRun do
   use Ash.Resource.Actions.Implementation
   @impl true
-  def run(input, _opts, _context), do: AshOnetime.ExternalEffect.result(input)
+  def run(input, _opts, context) do
+    with {:ok, id} <- AshOnetime.ExternalEffect.operation_key(input),
+         {:ok, value} <- AshOnetime.ExternalEffect.result(input) do
+      AshOnetimeDemo.CompleteReceipt.call(input.resource, id, value, context)
+    end
+  end
+end
+
+defmodule AshOnetimeDemo.CompleteReceipt do
+  use Ash.Resource.Actions.Implementation
+  alias AshOnetimeDemo.Repo
+  alias Ecto.Adapters.SQL
+
+  def call(resource, id, value, context) do
+    resource
+    |> Ash.ActionInput.for_action(:complete_receipt, %{operation_key: id, receipt: value},
+      actor: context.actor, tenant: context.tenant, authorize?: true)
+    |> Ash.run_action(authorize?: true)
+  end
+
+  @impl true
+  def run(input, _opts, %{tenant: schema}) do
+    true = Regex.match?(~r/^ash_onetime_demo_[a-z0-9_]+$/, schema)
+    id = Ash.ActionInput.get_argument(input, :operation_key)
+
+    SQL.query!(Repo, """
+    INSERT INTO "#{schema}".local_receipts (operation_key)
+    VALUES ($1::uuid)
+    ON CONFLICT DO NOTHING
+    """, [Ecto.UUID.dump!(id)])
+
+    {:ok, Ash.ActionInput.get_argument(input, :receipt)}
+  end
+end
+
+defmodule AshOnetimeDemo.RecoveryContext do
+  @behaviour AshOnetime.RecoveryContext
+
+  @impl true
+  def version, do: 1
+
+  @impl true
+  def capture(_subject, %{actor: %{id: owner}}), do: {:ok, %{"owner" => owner}}
+
+  @impl true
+  def authorize(%{"owner" => owner}, %{actor: %{id: owner}}), do: :ok
+  def authorize(_binding, _context), do: :forbidden
+
+  @impl true
+  def finalize(value, input, context) do
+    case AshOnetimeDemo.CompleteReceipt.call(input.resource, input.claim_id, value, context) do
+      {:ok, receipt} -> {:ok, receipt}
+      {:error, _error} -> :hold
+    end
+  end
+end
+
+defmodule AshOnetimeDemo.TenantActor do
+  use Ash.Policy.SimpleCheck
+
+  @impl true
+  def describe(_opts), do: "caller belongs to the selected tenant"
+
+  @impl true
+  def match?(%{tenant: tenant}, %{action_input: %{tenant: tenant}}, _opts), do: true
+  def match?(_actor, _context, _opts), do: false
 end
 ```
 
@@ -193,7 +257,8 @@ defmodule AshOnetimeDemo.ExternalRedeem do
   use Ash.Resource,
     domain: AshOnetimeDemo.Domain,
     data_layer: AshPostgres.DataLayer,
-    extensions: [AshOnetime.Resource]
+    extensions: [AshOnetime.Resource],
+    authorizers: [Ash.Policy.Authorizer]
 
   postgres do
     table "demo_external_redeem"
@@ -205,6 +270,11 @@ defmodule AshOnetimeDemo.ExternalRedeem do
   attributes do
     uuid_primary_key :id
   end
+  policies do
+    policy action([:redeem, :complete_receipt, :recover_receipt, :pending_receipts]) do
+      authorize_if AshOnetimeDemo.TenantActor
+    end
+  end
   actions do
     defaults [:read]
     action :redeem, :term do
@@ -212,6 +282,28 @@ defmodule AshOnetimeDemo.ExternalRedeem do
       argument :value, :integer, allow_nil?: false
       argument :request_key, :string, allow_nil?: false
       run {AshOnetimeDemo.RedeemRun, []}
+    end
+
+    action :complete_receipt, :term do
+      transaction? true
+      argument :operation_key, :uuid, allow_nil?: false
+      argument :receipt, :term, allow_nil?: false
+      run AshOnetimeDemo.CompleteReceipt
+    end
+
+    action :recover_receipt, :struct do
+      constraints instance_of: AshOnetime.Recovery.Result
+      transaction? true
+      argument :claim_id, :uuid, allow_nil?: false
+      run {AshOnetime.Recovery.Run, protection: :redeem}
+    end
+
+    action :pending_receipts, :struct do
+      constraints instance_of: AshOnetime.Recovery.Page
+      transaction? true
+      argument :limit, :integer, allow_nil?: false, constraints: [min: 1, max: 100]
+      argument :after, :string, constraints: [max_length: 43]
+      run {AshOnetime.Recovery.Pending, protection: :redeem}
     end
   end
   onetime do
@@ -223,6 +315,12 @@ defmodule AshOnetimeDemo.ExternalRedeem do
       response(AshOnetimeDemo.ChargeCodec, fields: [], classify: AshOnetimeDemo.ChargeClassifier)
       retention({1, :hour})
       external_effect(AshOnetimeDemo.PeerAdapter)
+
+      recovery do
+        action :recover_receipt
+        context AshOnetimeDemo.RecoveryContext
+        pending :pending_receipts
+      end
     end
   end
 end
@@ -254,6 +352,7 @@ version = String.to_integer(timestamp)
 SQL.query!(Repo, ~s{CREATE SCHEMA "#{schema}"}, [])
 :ok = Ecto.Migrator.up(Repo, version, module, prefix: schema, log: false)
 SQL.query!(Repo, ~s{CREATE TABLE "#{schema}".demo_external_redeem (id uuid PRIMARY KEY)}, [])
+SQL.query!(Repo, ~s{CREATE TABLE "#{schema}".local_receipts (operation_key uuid PRIMARY KEY)}, [])
 SQL.query!(PeerRepo, """
 CREATE TABLE "#{schema}".external_receipts (operation_key uuid PRIMARY KEY, value bigint NOT NULL CHECK (value >= 0))
 """, [])
@@ -271,11 +370,12 @@ CREATE TABLE "#{schema}".external_invocations (
 )
 """, [])
 
+actor = %{id: "receipt-owner", tenant: schema}
+recovery_opts = [actor: actor, tenant: schema]
 run = fn key, value ->
   AshOnetimeDemo.ExternalRedeem
-  |> Ash.ActionInput.for_action(:redeem, %{value: value, request_key: key})
-  |> Ash.ActionInput.set_tenant(schema)
-  |> Ash.run_action()
+  |> Ash.ActionInput.for_action(:redeem, %{value: value, request_key: key}, recovery_opts)
+  |> Ash.run_action(authorize?: true)
 end
 call_count = fn kind ->
   [[count]] = SQL.query!(PeerRepo,
@@ -330,14 +430,28 @@ end)
 %{caller_rolled_back: true, claim_state: "processing", durable_peer_value: 99}
 ```
 
-## Recover the result under the same operation key
+## Recover by claim id
 
-Retrying this incomplete claim invokes `recover/3`. The ledger returns the existing receipt
-and the action completes, without another execution. The append-only callback log proves
-both decisions for this exact operation key.
+The reconciliation worker pages pending claims with the owner and tenant it serves.
+It reads the unresolved verdict without contacting the peer. Recovering the claim asks
+the peer for the existing receipt and runs the same local completion action as normal
+execution. The callback log records one execute and one recover for the operation key.
 
 ```elixir
+resource = AshOnetimeDemo.ExternalRedeem
+{:ok, %{ids: [^operation_key], next: nil}} =
+  AshOnetime.Recovery.pending(resource, :redeem, recovery_opts)
+{:ok, %{state: :unresolved, attempt: 1}} =
+  AshOnetime.Recovery.state(resource, :redeem, operation_key, recovery_opts)
+[[0]] = SQL.query!(Repo,
+  ~s{SELECT count(*) FROM "#{schema}".local_receipts WHERE operation_key = $1::text::uuid},
+  [operation_key]).rows
+{:ok, %{state: :finalized, response: 99}} =
+  AshOnetime.recover_claim(resource, :redeem, operation_key, recovery_opts)
 {:ok, 99} = run.("ext-recovery-1", 99)
+[[1]] = SQL.query!(Repo,
+  ~s{SELECT count(*) FROM "#{schema}".local_receipts WHERE operation_key = $1::text::uuid},
+  [operation_key]).rows
 [[1, 1]] = SQL.query!(PeerRepo, """
 SELECT count(*) FILTER (WHERE kind = 'execute'), count(*) FILTER (WHERE kind = 'recover')
 FROM "#{schema}".external_invocations WHERE operation_key = $1::text::uuid

@@ -347,7 +347,7 @@ defmodule MyApp.NotificationOutboxAdapter do
   end
 
   @impl true
-  def recover(operation_key, _subject, _context) do
+  def recover(operation_key, %AshOnetime.RecoveryInput{}, _context) do
     case MyApp.Repo.get(NotificationOutbox, operation_key, timeout: @insert_timeout) do
       nil -> :absent
       row -> {:ok, %{outbox_id: row.operation_key, status: "accepted"}}
@@ -390,6 +390,13 @@ end-to-end guarantee is **once-per-key admission + at-least-once delivery + rece
 idempotency**; neither this package nor any outbox can make an at-most-once *delivery*
 claim (a worker that dies between delivering and marking delivers twice on retry), which is
 exactly why the admission/delivery boundary exists.
+
+For reconciliation, use the consumer's authorized `pending` action to page retained
+claim ids and `AshOnetime.recover_claim/4` to check the peer. A proven acceptance
+receipt finalizes through the same local Ash action used on the original call. The
+outbox and delivery worker continue to own downstream retries and settlement. The
+[executable recovery example](livebooks/external-recovery.livemd) runs this composition
+against PostgreSQL and verifies the call and completion counts.
 
 Two boundaries to keep the composition correct:
 

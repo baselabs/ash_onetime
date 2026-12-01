@@ -148,7 +148,7 @@ defmodule AshOnetime.Test.ActionExamples.ExternalEffect do
   end
 
   @impl true
-  def recover(key, input, _context) do
+  def recover(key, %AshOnetime.RecoveryInput{subject: input}, _context) do
     notify(:recover)
     ExternalEffectSupport.recover(key, input)
   end

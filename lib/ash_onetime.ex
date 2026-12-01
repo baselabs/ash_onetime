@@ -86,6 +86,16 @@ defmodule AshOnetime do
   def deliver(subject, opts \\ []), do: AshOnetime.Delivery.deliver(subject, opts)
 
   @doc """
+  Asks the peer to recover an existing external effect through the consumer's authorized
+  recovery action. A proven result finalizes in the caller's transaction. Proven absence
+  is recorded for this attempt. Poll the ledger with `AshOnetime.Recovery.state/4`.
+  """
+  @spec recover_claim(module(), atom(), Ecto.UUID.t(), keyword()) ::
+          {:ok, AshOnetime.Recovery.Result.t()} | {:error, term()}
+  def recover_claim(resource, protection, claim_id, opts \\ []),
+    do: AshOnetime.Recovery.recover_claim(resource, protection, claim_id, opts)
+
+  @doc """
   The reserved verification-input names a protected action must never accept from caller
   input — `:key`, `:issued_at`, `:expires_at`, `:verification_state`, `:algorithm`. These
   are trusted local facts the verification path derives itself; accepting them as action

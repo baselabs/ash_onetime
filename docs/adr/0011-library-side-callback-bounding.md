@@ -14,3 +14,8 @@ Adapters must bound their own peer calls. Ambiguous execute immediately invokes 
 the same request and transaction, so budget for both waits and the checked-out connection.
 Claim-lock and completion-statement bounds apply only to package statements (ADR 0010),
 not to adapter SQL or peer calls.
+
+Recovery by claim id uses the recovery Ash action as the caller transaction. The peer's
+`recover/3`, the consumer's authorized local finalization, and the claim completion run
+in that transaction. An independent outcome commit can record an attempt the caller
+could not finalize. See [ADR 0015](0015-claim-recovery-and-delivery.md).

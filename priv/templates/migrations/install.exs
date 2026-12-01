@@ -75,6 +75,22 @@ defmodule <%= inspect(module) %> do
     """)
 
     execute("""
+    CREATE INDEX ash_onetime_idempotency_claims_pending_index
+    ON #{q("ash_onetime_idempotency_claims")}
+      (operation_hash, logical_partition, pg_catalog.sha256(recovery_tenant), admitted_at, id)
+    -- rule:recovery-owned-indexes
+    WHERE state = 'processing' AND NOT effect_local
+      AND <%= AshOnetime.Recovery.Binding.owned_context_predicate() %>
+    """)
+
+    execute("""
+    CREATE INDEX ash_onetime_idempotency_claims_recovery_cursor_index
+    ON #{q("ash_onetime_idempotency_claims")}
+      (operation_hash, logical_partition, recovery_binding_digest)
+    WHERE NOT effect_local AND <%= AshOnetime.Recovery.Binding.owned_context_predicate() %>
+    """)
+
+    execute("""
     CREATE TABLE #{q("ash_onetime_nonce_claims")} (
       id uuid NOT NULL,
       logical_partition text NOT NULL DEFAULT 'global'

@@ -77,6 +77,20 @@ grants an external attempt before recovery. Complete rows retain their existing 
 Retention safety holds throughout a supported rolling deploy; attempt ownership applies
 between 2.0 nodes, with the existing claim lock serializing 1.x callers against them.
 
+### External adapters and recovery by claim id
+
+Change every external adapter's `recover/3` to accept an
+`%AshOnetime.RecoveryInput{}` second argument. On an original-key retry or after an
+ambiguous execute, `input.subject` holds the current Ash input or changeset. For recovery by
+claim id it is nil. Use the admitted binding and trusted context for claim-id recovery.
+The `execute/3` signature stays the same.
+
+The migration leaves ownership and response bindings NULL on pre-2.0 claims. Claim-id
+recovery and state lookups return `:claim_not_found`, and pending listings omit these
+rows. An original-key retry can still recover the effect under the original claim id
+with `input.binding == nil`. Existing bindings remain immutable, including NULL.
+See [the executable example](livebooks/external-recovery.livemd) for the new Ash action.
+
 The operation-hold upgrade builds its indexes concurrently, outside a DDL transaction. Run
 one instance per installation. Retry a failed build; invalid indexes are rebuilt and child
 attachment resumes. The external-state and maintenance upgrades lock the claim and outcome

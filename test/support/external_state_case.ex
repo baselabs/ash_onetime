@@ -293,6 +293,7 @@ defmodule AshOnetime.Test.ExternalStateCase do
 
   def connection!(c, kind, pool_size \\ 2, options \\ []) do
     {login, password, role} = Map.fetch!(c.connection_options, kind)
+    {repo_module, options} = Keyword.pop(options, :repo_module, Repo)
 
     url =
       System.fetch_env!("DATABASE_URL")
@@ -301,7 +302,7 @@ defmodule AshOnetime.Test.ExternalStateCase do
       |> URI.to_string()
 
     {:ok, repo} =
-      Repo.start_link(
+      repo_module.start_link(
         Keyword.merge(
           [
             name: nil,

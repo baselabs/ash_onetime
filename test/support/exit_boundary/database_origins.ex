@@ -577,7 +577,7 @@ defmodule AshOnetime.Test.ExitBoundary.DatabaseOrigins do
     s = outcome_bind(sql, binds, e, s)
 
     if is_binary(sql) and String.starts_with?(sql, "INSERT INTO ") and
-         String.contains?(sql, "ash_onetime_idempotency_claims") and length(binds) == 10 do
+         String.contains?(sql, "ash_onetime_idempotency_claims") and length(binds) == 15 do
       {:bind_column, 1, 2950, _, id} = hd(binds)
       {:bind_column, 7, 20, _, retention} = Enum.at(binds, 6)
       key = {sql, uuid(value(id))}
