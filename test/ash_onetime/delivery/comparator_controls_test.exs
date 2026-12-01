@@ -5130,6 +5130,10 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
       side = observation_side(context, run, %{}, row!(:issue, :execute), historical)
       proof = ConnectionHistory.build(side)
 
+      for error <- proof.errors do
+        Diagnostics.emit("AFTER_CONNECT_PROOF_ERROR", error)
+      end
+
       assert proof.errors == [],
              "failed after-connect Tasks must retain their native owner program"
     end
