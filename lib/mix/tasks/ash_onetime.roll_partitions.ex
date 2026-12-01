@@ -4,7 +4,9 @@
 
 defmodule Mix.Tasks.AshOnetime.RollPartitions do
   @moduledoc """
-  Creates the next batch of monthly `ash_onetime_response_payloads` range partitions.
+  Creates monthly response partitions and recovers missing months from the default partition.
+
+  See [Forward response partitions](../../../documentation/topics/operations/operations.md#forward-response-partitions).
 
       mix ash_onetime.roll_partitions --repo MyApp.Repo
       mix ash_onetime.roll_partitions --repo MyApp.Repo --prefix tenant_1 --months 6

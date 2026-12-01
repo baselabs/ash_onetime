@@ -6,6 +6,8 @@ defmodule AshOnetime.KeyCustody do
   @moduledoc """
   Trusted cryptographic custody for canonical token bytes.
 
+  See [Tokens and key custody](../../documentation/topics/strategies/tokens.md).
+
   Implementations sign with raw HMAC-SHA256 or pure Ed25519 per RFC 8032 (never
   Ed25519ctx or Ed25519ph), over exactly the bytes supplied. Each key identifier
   is authoritatively bound to one algorithm and purpose; a mismatch returns

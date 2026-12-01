@@ -5,6 +5,8 @@
 defmodule AshOnetime.Codec.JSON do
   @moduledoc """
   Typed JSON response codec.
+
+  See [Response configuration](../../../documentation/topics/strategies/idempotency.md#response-configuration).
   """
 
   @behaviour AshOnetime.Codec

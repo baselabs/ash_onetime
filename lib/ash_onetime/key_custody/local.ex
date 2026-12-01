@@ -6,6 +6,8 @@ defmodule AshOnetime.KeyCustody.Local do
   @moduledoc """
   In-process key custody using the package's reference signers.
 
+  See [Local material](../../../documentation/topics/strategies/tokens.md#local-material).
+
   Pass `%{material: MyMaterialSource, ...}` as custody context. The material
   source receives that context unchanged. Local checks algorithm, purpose, kind
   and trust before signing or verification. HMAC requires `kind: :secret` and

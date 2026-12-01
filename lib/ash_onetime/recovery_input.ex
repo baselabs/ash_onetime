@@ -1,6 +1,12 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.RecoveryInput do
   @moduledoc """
   The admitted claim and current attempt passed to `AshOnetime.ExternalEffect.recover/3`.
+
+  See [External effects and recovery](../../documentation/topics/admission/external-effects.md).
 
   `binding` is the decoded value captured at admission. An original-key retry for a claim
   admitted before recovery bindings were introduced has a nil binding. `subject` is the

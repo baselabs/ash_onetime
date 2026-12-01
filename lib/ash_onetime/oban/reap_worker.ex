@@ -7,6 +7,8 @@ if Code.ensure_loaded?(Oban.Worker) do
     @moduledoc """
     Optional Oban entry point for the same bounded reap operation as `mix ash_onetime.reap`.
 
+    See [Abandoned claims](../../../documentation/topics/operations/operations.md#abandoned-claims).
+
     Deletes abandoned `processing` idempotency recovery points past an abandonment horizon.
     Schedule it far less frequently than `AshOnetime.Oban.CleanupWorker`.
     """

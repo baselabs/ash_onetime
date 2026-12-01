@@ -6,6 +6,8 @@ defmodule Mix.Tasks.AshOnetime.Gen.LogicalPartitions do
   @moduledoc """
   Generates the reversible logical-partition upgrade for an existing `ash_onetime` install.
 
+  See [Upgrades](../../../documentation/topics/operations/upgrading.md).
+
       mix ash_onetime.gen.logical_partitions --repo MyApp.Repo
 
   Existing claims and payloads are backfilled into the `global` partition. The generated down

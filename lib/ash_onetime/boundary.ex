@@ -6,6 +6,8 @@ defmodule AshOnetime.Boundary do
   @moduledoc """
   Conditional append over a context: admit only if nothing relevant changed since read.
 
+  See [Context boundaries](../../documentation/topics/admission/context-boundary.md).
+
   A resource that declares the `context_boundary` section is backed by an append-only
   fact table whose rows carry a monotonic `seq`, a `type`, and a `tags` array. The two
   operations compose into a dynamic consistency boundary:

@@ -5,6 +5,10 @@
 if Code.ensure_loaded?(Oban.Worker) do
   defmodule AshOnetime.Oban.PartitionWorker do
     @moduledoc """
+    Schedules and repairs monthly response partitions through Oban.
+
+    See [Forward response partitions](../../../documentation/topics/operations/operations.md#forward-response-partitions).
+
     Optional Oban entry point for forward response-partition creation, mirroring
     `mix ash_onetime.roll_partitions`. Schedule it ahead of the retention horizon (e.g. daily or
     weekly) so payloads never route to the `_default` partition; without it, payloads past the

@@ -4,7 +4,9 @@
 
 defmodule AshOnetime do
   @moduledoc """
-  Explicit keyed-effect semantics for Ash actions.
+  Protects transactional Ash actions with idempotency keys or one-time proofs.
+
+  See [First protected action](../documentation/tutorials/get-started-with-ash-onetime.md).
 
   `ash_onetime` separates replay-safe idempotency from collision-rejecting one-time
   nonces. Protected actions must declare a strategy and an explicit scope.
@@ -15,22 +17,12 @@ defmodule AshOnetime do
 
   Returns:
 
-    * `true` — the result was a **tracked replay**: a stored response was returned without
-      re-executing the effect (map to HTTP `200` with an `Idempotent-Replayed` header, or
-      suppress a duplicate side effect).
-    * `false` — the result was a **tracked fresh execution**: the effect ran and its
-      response was stored (map to HTTP `201`).
-    * `nil` — the carrier is absent. This covers three cases the caller cannot distinguish
-      by this signal alone: an **untracked** execution (which intentionally carries no
-      `ash_onetime` metadata, per ADR 0001's untracked-transparency goal), a
-      **primitive-return** action whose result is not a record (e.g. a generic action
-      returning an integer), or a result that was never protected by `ash_onetime`.
+    * `true` for a stored idempotent result.
+    * `false` for a tracked execution, including a record-returning nonce action.
+    * `nil` when the marker is absent, including primitive returns, untracked
+      executions, and unprotected results.
 
-  For record-returning actions (create/update, generic actions returning a struct, destroy
-  with `return_destroyed?`), the signal is `true`/`false`. For primitive returns and
-  untracked executions it is `nil` — use a record-returning action, or observe replay inside
-  the action via an `after_action` hook reading the admission state, if you need replay
-  observability on a primitive return. See `documentation/topics/strategies/replay.md`.
+  See [Replay results](../documentation/topics/strategies/replay.md).
   """
   @spec replayed?(term()) :: boolean() | nil
   def replayed?(%{__metadata__: metadata}) when is_map(metadata) do
@@ -45,6 +37,8 @@ defmodule AshOnetime do
   @doc """
   Runs a protected action that declares `executing_only` values and delivers those values
   to this caller, at most once.
+
+  See [Executing-only values](../documentation/topics/strategies/idempotency.md#values-only-the-executing-caller-receives).
 
   `subject` is one changeset or action input already built for that action
   (`Ash.Changeset.for_create/4`, `for_update/4`, `for_destroy/4`,
@@ -89,6 +83,8 @@ defmodule AshOnetime do
   Asks the peer to recover an existing external effect through the consumer's authorized
   recovery action. A proven result finalizes in the caller's transaction. Proven absence
   is recorded for this attempt. Poll the ledger with `AshOnetime.Recovery.state/4`.
+
+  See [Recovery by claim ID](../documentation/topics/admission/external-effects.md#recovery-by-claim-id).
   """
   @spec recover_claim(module(), atom(), Ecto.UUID.t(), keyword()) ::
           {:ok, AshOnetime.Recovery.Result.t()} | {:error, term()}
@@ -96,15 +92,11 @@ defmodule AshOnetime do
     do: AshOnetime.Recovery.recover_claim(resource, protection, claim_id, opts)
 
   @doc """
-  The reserved verification-input names a protected action must never accept from caller
-  input — `:key`, `:issued_at`, `:expires_at`, `:verification_state`, `:algorithm`. These
-  are trusted local facts the verification path derives itself; accepting them as action
-  arguments, accepted attributes, or declared attributes would let caller input supply
-  pre-verified facts (AGENTS.md: "verification callbacks return trusted local facts;
-  action input cannot supply pre-verified facts").
+  Returns the input names reserved for trusted verification facts.
 
-  Single source for the compile-time transformer check (`Resource.Transformer`) and the
-  runtime guard (`Admission.reject_reserved/1`) so the two cannot drift.
+  Protected resources must reserve `:key`, `:issued_at`, `:expires_at`,
+  `:verification_state`, and `:algorithm`. See the
+  [resource DSL](../documentation/reference/resource-dsl.md).
   """
   def reserved_verification_inputs,
     do: [:key, :issued_at, :expires_at, :verification_state, :algorithm]

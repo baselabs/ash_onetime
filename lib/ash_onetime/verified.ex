@@ -6,6 +6,8 @@ defmodule AshOnetime.Verified do
   @moduledoc """
   Trusted local facts returned by a configured token verifier or minter.
 
+  See [One-time nonces](../../documentation/topics/strategies/one-time-nonces.md).
+
   `t` is opaque: `new/1` is the sanctioned constructor, and consumer code that
   builds the struct literally violates the opacity contract Dialyzer enforces
   (`contract_with_opaque`). Opacity is a construction convention, not a

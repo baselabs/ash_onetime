@@ -6,6 +6,8 @@ defmodule AshOnetime.Producer do
   @moduledoc """
   Produces the `executing_only` values of a locally executed protected action.
 
+  See [Executing-only values](../../documentation/topics/strategies/idempotency.md#values-only-the-executing-caller-receives).
+
   A protection that declares `executing_only` names on an action without an
   `external_effect` must declare `produce: MyProducer`. The package calls `produce/2`
   once per fresh execution, inside the action's transaction, after admission has

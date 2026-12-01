@@ -7,6 +7,8 @@ if Code.ensure_loaded?(Plug.Conn) do
     @moduledoc """
     Copies configured request headers into `conn.private.ash_onetime.untrusted`.
 
+    See [Phoenix integration](../../documentation/how-to/phoenix.md).
+
     Values remain raw and untrusted. Verification and construction of trusted nonce facts happen
     only inside the protected action.
     """

@@ -6,6 +6,8 @@ defmodule AshOnetime.Transaction do
   @moduledoc """
   Transaction-owned idempotency and one-time nonce admission.
 
+  See [Transaction-owned admission](../../documentation/topics/admission/transaction-owned-admission.md).
+
   This boundary is for hosts that already own one authoritative Ecto transaction and need
   `ash_onetime` admission to commit or roll back with the host's effect. It never starts or
   commits a transaction. Admission and completion require an existing PostgreSQL
@@ -126,10 +128,10 @@ defmodule AshOnetime.Transaction do
   A collision returns the typed `:nonce_already_used` error. No response payload is created.
 
   `:max_age` and `:clock_skew` bound acceptance in seconds. Optional `:retain_for`
-  keeps the claim longer without accepting older proofs; it must be an integer at least
-  `:max_age`, with `retain_for + clock_skew <= 2_147_483_647`. Omitting it preserves
-  the original acceptance, retention, and error behavior. With extended retention, a
-  verified late replay returns `:nonce_already_used` through the stored deadline,
+  keeps the claim longer without accepting older proofs. It defaults to `:max_age`
+  and must be an integer at least that large, with `retain_for + clock_skew <= 2_147_483_647`.
+  With explicit retention,
+  a verified late replay returns `:nonce_already_used` through the stored deadline,
   inclusive, and `:invalid_nonce_window` after it regardless of cleanup timing.
   """
   @spec nonce(Ecto.Repo.t(), keyword()) :: :ok | {:error, Error.t()}

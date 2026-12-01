@@ -5,6 +5,8 @@
 defmodule AshOnetime.Signer do
   @moduledoc """
   Behavior contract implemented by bounded token signers.
+
+  See [Tokens and key custody](../../documentation/topics/strategies/tokens.md).
   """
 
   alias AshOnetime.Error

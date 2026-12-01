@@ -6,6 +6,8 @@ if Code.ensure_loaded?(Oban.Worker) do
   defmodule AshOnetime.Oban.CleanupWorker do
     @moduledoc """
     Optional Oban entry point for the same bounded cleanup operation as `mix ash_onetime.prune`.
+
+    See [Claim cleanup](../../../documentation/topics/operations/operations.md#claim-cleanup).
     """
 
     use Oban.Worker, queue: :ash_onetime_cleanup, max_attempts: 3

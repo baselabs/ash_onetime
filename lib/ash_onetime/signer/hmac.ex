@@ -6,6 +6,8 @@ defmodule AshOnetime.Signer.HMAC do
   @moduledoc """
   HMAC-SHA-256 signer restricted to explicitly same-service key material.
 
+  See [Tokens and key custody](../../../documentation/topics/strategies/tokens.md).
+
   Raw bytes are never sufficient authorization for HMAC. Both signing and
   verification require `%{key: key, trust: :same_service}` from the resolver.
   """

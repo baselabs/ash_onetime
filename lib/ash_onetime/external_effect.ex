@@ -6,6 +6,8 @@ defmodule AshOnetime.ExternalEffect do
   @moduledoc """
   Contract for a peer effect that is idempotent and recoverable by operation key.
 
+  See [External effects and recovery](../../documentation/topics/admission/external-effects.md).
+
   The first argument to both callbacks is the authoritative committed claim UUID.
   An adapter must pass it unchanged to the peer's idempotency and recovery surfaces.
   `:absent` is authoritative proof that no peer operation exists; every uncertain,
@@ -35,10 +37,12 @@ defmodule AshOnetime.ExternalEffect do
   @callback recover(operation_key(), AshOnetime.RecoveryInput.t(), trusted_context()) ::
               {:ok, peer_result()} | :absent | :unknown
 
+  @doc "Returns the peer result supplied to local finalization, when present."
   @spec result(subject()) :: {:ok, peer_result()} | :error
   def result(%{context: %{private: %{@private_result => result}}}), do: {:ok, result}
   def result(_subject), do: :error
 
+  @doc "Returns the committed claim UUID for the peer result, when present."
   @spec operation_key(subject()) :: {:ok, operation_key()} | :error
   def operation_key(%{context: %{private: %{@private_operation_key => operation_key}}}),
     do: {:ok, operation_key}

@@ -6,6 +6,8 @@ defmodule AshOnetime.Boundary.Change do
   @moduledoc """
   Places a conditional context-boundary append on a create action.
 
+  See [Context boundaries](../../../documentation/topics/admission/context-boundary.md).
+
   The query, cutoff, facts, and tenant are resolved from literal options and
   `{:argument, name}` / `{:attribute, name}` references — action input carries the
   caller's read results, and the append itself runs in the action's transaction via

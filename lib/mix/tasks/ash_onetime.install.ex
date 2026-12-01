@@ -5,7 +5,9 @@
 if Code.ensure_loaded?(Igniter) do
   defmodule Mix.Tasks.AshOnetime.Install do
     @moduledoc """
-    Installs `ash_onetime` formatting and its deterministic migration.
+    Adds AshOnetime's formatter import and generates the installation migration.
+
+    See [First protected action](../../../documentation/tutorials/get-started-with-ash-onetime.md).
 
         mix igniter.install ash_onetime --repo MyApp.Repo
 

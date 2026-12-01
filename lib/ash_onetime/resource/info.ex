@@ -7,6 +7,8 @@ defmodule AshOnetime.Resource.Info do
   Read-only introspection for the normalized per-action protections a resource declares under
   `onetime`.
 
+  See [Resource DSL](../../../documentation/reference/resource-dsl.md).
+
   Each protected action is normalized at compile time into an
   `AshOnetime.Resource.Protection` struct carrying its strategy, scope, key, response contract,
   and lifecycle configuration. The functions here read that normalized index back without

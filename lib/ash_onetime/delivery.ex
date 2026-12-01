@@ -6,6 +6,8 @@ defmodule AshOnetime.Delivery do
   @moduledoc """
   The executing-only values one `AshOnetime.deliver/2` call received.
 
+  See [Executing-only values](../../documentation/topics/strategies/idempotency.md#values-only-the-executing-caller-receives).
+
   `outcome` says which path completed the call:
 
     * `:executed` — this call executed the effect; `values` holds every declared

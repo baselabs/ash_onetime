@@ -7,6 +7,8 @@ defmodule Mix.Tasks.AshOnetime.Reap do
   Removes one bounded batch of abandoned `processing` idempotency recovery points past an
   abandonment horizon.
 
+  See [Abandoned claims](../../../documentation/topics/operations/operations.md#abandoned-claims).
+
       mix ash_onetime.reap --repo MyApp.Repo
       mix ash_onetime.reap --repo MyApp.Repo --prefix tenant_1 --abandonment-seconds 1209600
 

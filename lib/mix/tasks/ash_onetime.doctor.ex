@@ -4,9 +4,9 @@
 
 defmodule Mix.Tasks.AshOnetime.Doctor do
   @moduledoc """
-  Checks the install health of `ash_onetime`: the Ash security floor, Oban queue configuration,
-  and prefix validity. Run after install and after each upgrade to catch the silent-failure modes
-  that have no runtime signal.
+  Checks repository configuration and optionally verifies the installed PostgreSQL schema.
+
+  See [Operations](../../../documentation/topics/operations/operations.md).
 
       mix ash_onetime.doctor --repo MyApp.Repo
       mix ash_onetime.doctor --repo MyApp.Repo --prefix tenant_1

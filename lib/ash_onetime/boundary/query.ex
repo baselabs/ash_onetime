@@ -6,6 +6,8 @@ defmodule AshOnetime.Boundary.Query do
   @moduledoc """
   The context-boundary query expression and its validation.
 
+  See [Context boundaries](../../../documentation/topics/admission/context-boundary.md).
+
   A query is a boolean expression over tags and types — `{:tag, t}`, `{:type, t}`,
   `{:any, [branch]}`, `{:all, [branch]}`, `{:not, inner}` — with branches as lists of
   expressions. Validation enforces the package's size bounds and **tag-anchoring**:

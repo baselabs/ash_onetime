@@ -4,7 +4,10 @@
 
 defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
   @moduledoc """
-  Generates the PostgreSQL objects required by `ash_onetime`.
+  Generates installation and upgrade migrations for the PostgreSQL claim store.
+
+  See [Operations](../../../documentation/topics/operations/operations.md) and
+  [Upgrades](../../../documentation/topics/operations/upgrading.md).
 
       mix ash_onetime.gen.migrations --repo MyApp.Repo
       mix ash_onetime.gen.migrations --repo MyApp.Repo --operation-hold

@@ -7,6 +7,8 @@ defmodule AshOnetime.Resource.Response do
   The normalized response contract for a protected action: the codec, the projected field
   allowlist, the result classifier, and codec options.
 
+  See [Resource DSL](../../documentation/reference/resource-dsl.md).
+
   Returned as the `:response` field of an `AshOnetime.Resource.Protection`. Built by the DSL
   from the `response` entity on a `protect` block; read with `AshOnetime.Resource.Info`.
   Response-size limits are declared on the `protect` block's `limits` option (the single,
@@ -26,6 +28,8 @@ end
 defmodule AshOnetime.Resource.Recovery do
   @moduledoc """
   Names the authorized recovery and optional pending-list actions and the context module.
+
+  See [Recovery by claim ID](../../documentation/topics/admission/external-effects.md#recovery-by-claim-id).
   """
   defstruct [:action, :context, :pending, :__spark_metadata__]
 
@@ -40,6 +44,8 @@ end
 defmodule AshOnetime.Resource.Protection do
   @moduledoc """
   The normalized, per-action keyed-effect declaration produced by an `onetime` `protect` block.
+
+  See [Resource DSL](../../documentation/reference/resource-dsl.md).
 
   One `Protection` exists per protected action, carrying its strategy (`:idempotency` or
   `:one_time_nonce`), identity scope, key source, fingerprint, response contract, retention,
@@ -97,6 +103,8 @@ end
 defmodule AshOnetime.Resource do
   @moduledoc """
   Spark resource extension for explicit idempotency and one-time nonce protection.
+
+  See [Resource DSL](../../documentation/reference/resource-dsl.md).
 
   A protected action must choose a strategy and a nonempty scope. Nonce protection has no
   stored-response or external-effect surface and always fails closed.

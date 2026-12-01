@@ -6,6 +6,8 @@ defmodule AshOnetime.Fingerprint do
   @moduledoc """
   Computes SHA-256 fingerprints over exact canonical bytes.
 
+  See [Resource DSL](../../documentation/reference/resource-dsl.md).
+
   A fingerprint is SHA-256 over the `AshOnetime.Canonical` format 1 encoding of a value.
   Pass the value itself to `compute/2`, never bytes you already encoded: a binary is a value
   too, so its fingerprint covers its own canonical frame. To keep the bytes as well, call

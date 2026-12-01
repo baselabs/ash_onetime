@@ -6,6 +6,8 @@ defmodule Mix.Tasks.AshOnetime.Prune do
   @moduledoc """
   Removes one bounded batch of expired claims and empty response partitions.
 
+  See [Claim cleanup](../../../documentation/topics/operations/operations.md#claim-cleanup).
+
       mix ash_onetime.prune --repo MyApp.Repo
       mix ash_onetime.prune --repo MyApp.Repo --prefix tenant_1 --batch-size 500
   """

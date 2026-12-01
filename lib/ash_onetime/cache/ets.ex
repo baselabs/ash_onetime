@@ -6,6 +6,8 @@ defmodule AshOnetime.Cache.Ets do
   @moduledoc """
   Bounded, TTL-aware ETS cache for completed responses.
 
+  See [Response configuration](../../../documentation/topics/strategies/idempotency.md#response-configuration).
+
   Entries carry monotonic expiry deadlines. `get/1` rejects and lazily deletes expired
   entries; `put/3` evicts the oldest deadline when the entry cap is reached.
   PostgreSQL remains authoritative: `AshOnetime.Cache` validates every returned entry.

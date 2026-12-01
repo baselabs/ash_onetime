@@ -6,6 +6,8 @@ defmodule AshOnetime.Token do
   @moduledoc """
   Mints, signs, and verifies bounded self-identifying canonical tokens.
 
+  See [Tokens and key custody](../../documentation/topics/strategies/tokens.md).
+
   The signed body binds the algorithm, key identifier, namespace, keyed-effect
   key, issuance instant, and optional expiry instant. Verification requires an
   expected algorithm and namespace supplied outside the token.

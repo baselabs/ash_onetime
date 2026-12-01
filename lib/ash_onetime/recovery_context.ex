@@ -1,6 +1,12 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.RecoveryContext do
   @moduledoc """
   Captures the ownership and facts needed to recover a protected external effect by claim id.
+
+  See [Recovery by claim ID](../../documentation/topics/admission/external-effects.md#recovery-by-claim-id).
 
   Capture a stable description of the admitted effect and its owner. Use string-keyed maps,
   lists, binaries, integers, booleans and nil within the limits of Canonical format 1.

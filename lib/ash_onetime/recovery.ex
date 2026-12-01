@@ -1,6 +1,12 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Recovery do
   @moduledoc """
-  Read the external-effect ledger through consumer Ash actions.
+  Reads the external-effect ledger through authorized Ash actions.
+
+  See [Recovery by claim ID](../../documentation/topics/admission/external-effects.md#recovery-by-claim-id).
 
   A claim id identifies a recovery point. Each call still needs the recovery action's
   policies and the persisted ownership check. Pass the actor, tenant and any dynamic
