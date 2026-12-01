@@ -38,7 +38,7 @@ defmodule AshOnetime.Resource.VerifierTest do
     use Spark.Dsl.Extension, transformers: [DropIndex]
   end
 
-  test "the native postcompile hook rejects a resource whose protection index was removed" do
+  test "verifier rejects a resource missing its persisted protection index" do
     assert_dsl_error %DslError{path: [:onetime]} do
       defmodule MissingIndexResource do
         use Ash.Resource,

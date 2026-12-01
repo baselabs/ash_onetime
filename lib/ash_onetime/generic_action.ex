@@ -4,6 +4,13 @@ defmodule AshOnetime.GenericAction do
   @behaviour Ash.Resource.Preparation
 
   alias Ash.Resource.Actions.Implementation
+  alias Ash.Resource.Actions.RunReactor
+
+  @infer_generic_action_reactors? Application.compile_env(
+                                    :ash,
+                                    :infer_generic_action_reactors?,
+                                    true
+                                  )
 
   @opt_schema [protection: [type: {:struct, AshOnetime.Resource.Protection}, required: true]]
 
@@ -181,7 +188,11 @@ defmodule AshOnetime.GenericAction do
 
   defp run_original(input, {module, original_opts}, context)
        when is_atom(module) and is_list(original_opts) and module != __MODULE__ do
-    Implementation.run(module, input, original_opts, context)
+    if @infer_generic_action_reactors? and RunReactor.reactor?(module) do
+      RunReactor.run(input, Keyword.put(original_opts, :reactor, module), context)
+    else
+      Implementation.run(module, input, original_opts, context)
+    end
   end
 
   defp run_original(_input, _original, _context),

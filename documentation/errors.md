@@ -187,5 +187,6 @@ on a replay", and empty details. It rolls back explicitly even when the caller s
 The `:executing_only_*` codes use fixed messages and empty details. No executing-only value,
 envelope or key ever reaches an error.
 
-`outcome_unrecorded` is also appears in external-recovery telemetry when the independent outcome write fails. The independent outcome worker could not confirm its commit;
-the external processing claim remains retained and a retry must recover it.
+`outcome_unrecorded` also appears in external-recovery telemetry when the independent
+outcome worker cannot confirm its commit. The processing claim remains retained, and
+a retry must recover it.

@@ -49,12 +49,13 @@ defmodule AshOnetime.Transaction do
                      ]
                  )
   @nonce_locator_options Spark.Options.new!(@locator_options)
+  # Hold owns reference type and byte validation after the request options are checked.
   @release_options Spark.Options.new!(
                      partition: [type: :string, required: true],
                      prefix: @prefix_option,
-                     reference: [type: :string, required: true]
+                     reference: [type: :any, required: true]
                    )
-  @completion_options Spark.Options.new!(hold: [type: :string])
+  @completion_options Spark.Options.new!(hold: [type: :any])
 
   defmodule Admission do
     @moduledoc false

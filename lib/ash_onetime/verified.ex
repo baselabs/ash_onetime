@@ -28,6 +28,9 @@ defmodule AshOnetime.Verified do
              expires_at: [type: {:or, [{:struct, DateTime}, {:literal, nil}]}, default: nil]
            )
 
+  @required_keys for {key, spec} <- @options.schema, spec[:required], do: key
+  @known_keys Keyword.keys(@options.schema)
+
   @opaque t :: %__MODULE__{
             key: binary(),
             issued_at: DateTime.t(),
@@ -95,16 +98,22 @@ defmodule AshOnetime.Verified do
     end
   end
 
-  defp option_error(key, fields) when key in @enforce_keys do
-    if Keyword.has_key?(fields, key),
-      do: invalid_field(key),
-      else: {:error, "verified facts require #{inspect([key])}"}
+  defp option_error(key, fields) do
+    supplied = Keyword.keys(fields)
+    missing = @required_keys -- supplied
+    unknown = supplied -- @known_keys
+
+    cond do
+      missing != [] ->
+        {:error, "verified facts require #{inspect(missing)}"}
+
+      unknown != [] ->
+        {:error, "verified facts accept only #{inspect(@known_keys)}; got #{inspect(unknown)}"}
+
+      true ->
+        invalid_field(key)
+    end
   end
-
-  defp option_error(:expires_at, _fields), do: invalid_field(:expires_at)
-
-  defp option_error(_key, _fields),
-    do: {:error, "verified facts accept only :key, :issued_at, :verifier_id and :expires_at"}
 
   defp invalid_field(:key), do: {:error, "key must be a non-empty binary"}
   defp invalid_field(:issued_at), do: {:error, "issued_at must be a DateTime"}

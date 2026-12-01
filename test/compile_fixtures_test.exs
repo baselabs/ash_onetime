@@ -492,14 +492,6 @@ defmodule AshOnetime.CompileFixturesTest do
   end
   """
 
-  test "protected inferred Reactor actions retain Ash's input verification" do
-    {output, status} = run_matrix_case(:inferred_reactor)
-
-    assert status != 0, output
-    assert fixture_fact(output, "PATH") == "actions -> action -> redeem"
-    assert fixture_fact(output, "MESSAGE") =~ "missing_reactor_argument"
-  end
-
   @spark_matrix_expectations [
     limit_zero: ":max_key_bytes",
     limit_negative: ":max_key_bytes",
@@ -736,6 +728,52 @@ defmodule AshOnetime.CompileFixturesTest do
     assert output =~ "valid options are: [:codec, :fields, :classify, :codec_opts]"
   end
 
+  test "verifier checks the original Reactor inputs" do
+    require AshOnetime.CompileFixture
+    require Spark.Test
+
+    error =
+      Spark.Test.assert_dsl_error %Spark.Error.DslError{path: [:actions, :action, :redeem]} do
+        AshOnetime.CompileFixture.resource AshOnetime.CompileFixtures.MissingReactorInput,
+          actions: :inferred_reactor do
+          onetime do
+            protect :redeem do
+              strategy :one_time_nonce
+              scope([{:static, "tenant"}])
+              key({:verified, :proof, AshOnetime.CompileFixture.Verifier})
+              window(max_age: 60, clock_skew: 5)
+            end
+          end
+        end
+      end
+
+    assert error.message =~ "missing_reactor_argument"
+  end
+
+  test "protected actions compile with a Reactor that calls the same resource" do
+    files =
+      Enum.map(["reactor_ticket.exs", "ticket_reactor.exs"], fn name ->
+        Path.join([__DIR__, "compile_fixtures", name])
+      end)
+
+    ticket = AshOnetime.CompileFixtures.ReactorTicket
+    reactor = AshOnetime.CompileFixtures.TicketReactor
+    assert {:ok, modules, _warnings} = Kernel.ParallelCompiler.compile(files)
+    assert ticket in modules
+    assert reactor in modules
+
+    assert %{run: {AshOnetime.GenericAction, inferred}} =
+             Ash.Resource.Info.action(ticket, :redeem_inferred)
+
+    assert inferred[:original] == {reactor, []}
+
+    assert %{run: {AshOnetime.GenericAction, explicit}} =
+             Ash.Resource.Info.action(ticket, :redeem_explicit)
+
+    assert explicit[:original] == Ash.Resource.Actions.Implementation.Builtins.reactor(reactor)
+    assert :ok = AshOnetime.Resource.Verifier.verify(apply(ticket, :spark_dsl_config, []))
+  end
+
   def run_fixture(fixture, expected) do
     fixture = Path.expand(Path.join("test/compile_fixtures", fixture))
 
@@ -793,27 +831,4 @@ defmodule AshOnetime.CompileFixturesTest do
       facts -> flunk("expected exactly one #{prefix} marker, got #{inspect(facts)}\n#{output}")
     end
   end
-  test "protected actions compile with a Reactor that calls the same resource" do
-    files =
-      Enum.map(["reactor_ticket.exs", "ticket_reactor.exs"], fn name ->
-        Path.join([__DIR__, "compile_fixtures", name])
-      end)
-
-    ticket = AshOnetime.CompileFixtures.ReactorTicket
-    reactor = AshOnetime.CompileFixtures.TicketReactor
-    assert {:ok, modules, _warnings} = Kernel.ParallelCompiler.compile(files)
-    assert ticket in modules
-    assert reactor in modules
-
-    assert %{run: {AshOnetime.GenericAction, inferred}} =
-             Ash.Resource.Info.action(ticket, :redeem_inferred)
-
-    assert inferred[:original] == {reactor, []}
-
-    assert %{run: {AshOnetime.GenericAction, explicit}} =
-             Ash.Resource.Info.action(ticket, :redeem_explicit)
-
-    assert explicit[:original] == Ash.Resource.Actions.Implementation.Builtins.reactor(reactor)
-  end
-
 end

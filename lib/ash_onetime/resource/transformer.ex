@@ -2,10 +2,7 @@ defmodule AshOnetime.Resource.Transformer do
   @moduledoc false
   use Spark.Dsl.Transformer
 
-  alias Ash.Resource.Actions.Implementation.Builtins
-  alias Ash.Resource.Actions.RunReactor
   alias Ash.Resource.Info, as: ResourceInfo
-  alias Ash.Resource.Verifiers.VerifyGenericActionReactorInputs
   alias AshOnetime.Codec
   alias AshOnetime.KeySource
   alias AshOnetime.Resource.ContextBoundary
@@ -16,7 +13,6 @@ defmodule AshOnetime.Resource.Transformer do
   alias Spark.Dsl.Transformer
   alias Spark.Error.DslError
 
-  @infer_reactors? Application.compile_env(:ash, :infer_generic_action_reactors?, true)
   @max_seconds 2_147_483_647
   @duration_factors [second: 1, minute: 60, hour: 3_600, day: 86_400]
   # The full limit vocabulary (11 keys) is the union of the protect-only ceilings (key/
@@ -251,29 +247,6 @@ defmodule AshOnetime.Resource.Transformer do
       true ->
         :ok
     end
-  end
-
-  # The installed wrapper hides the declared run from Ash's later verification.
-  # Run that verifier against the original action, then normalize inferred Reactors
-  # to the public implementation Ash's reactor/2 built-in constructs.
-  defp native_run(dsl_state, %{run: {module, opts}} = action) do
-    cond do
-      module == RunReactor ->
-        with :ok <- verify_reactor_run(dsl_state, action), do: {:ok, action.run}
-
-      @infer_reactors? and Spark.Dsl.is?(module, Reactor) ->
-        with :ok <- verify_reactor_run(dsl_state, action),
-             do: {:ok, Builtins.reactor(module, opts)}
-
-      true ->
-        {:ok, action.run}
-    end
-  end
-
-  defp verify_reactor_run(dsl_state, action) do
-    dsl_state
-    |> Transformer.remove_entity([:actions], &(&1.name != action.name))
-    |> VerifyGenericActionReactorInputs.verify()
   end
 
   defp wrappable_run?({module, opts}) when is_atom(module) and is_list(opts) do
@@ -1587,22 +1560,20 @@ defmodule AshOnetime.Resource.Transformer do
          Enum.any?(action.preparations, &package_preparation?/1) do
       error(dsl_state, protection, :action, "AshOnetime generic wrapper is already present")
     else
-      with {:ok, original} <- native_run(dsl_state, action) do
-        package_preparation = %Ash.Resource.Preparation{
-          preparation: {AshOnetime.GenericAction, [protection: protection]},
-          on: [:action],
-          only_when_valid?: false,
-          where: []
-        }
+      package_preparation = %Ash.Resource.Preparation{
+        preparation: {AshOnetime.GenericAction, [protection: protection]},
+        on: [:action],
+        only_when_valid?: false,
+        where: []
+      }
 
-        replacement = %{
-          action
-          | run: {AshOnetime.GenericAction, [protection: protection, original: original]},
-            preparations: action.preparations ++ [package_preparation]
-        }
+      replacement = %{
+        action
+        | run: {AshOnetime.GenericAction, [protection: protection, original: action.run]},
+          preparations: action.preparations ++ [package_preparation]
+      }
 
-        {:ok, replace_action(dsl_state, action, replacement)}
-      end
+      {:ok, replace_action(dsl_state, action, replacement)}
     end
   end
 
