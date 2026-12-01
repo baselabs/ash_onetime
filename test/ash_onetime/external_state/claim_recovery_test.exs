@@ -601,9 +601,11 @@ for partitions <- [nil, 2] do
       declared = state(c, id)
       undeclared = AshOnetime.Recovery.state(c.resource, :missing, id, options(c, []))
 
-      assert {:error, %Ash.Error.Invalid{}} = undeclared
+      assert {:error, %Ash.Error.Invalid{} = undeclared_error} = undeclared
+      assert {:error, %Ash.Error.Invalid{} = declared_error} = declared
       assert_error(undeclared, :claim_not_found)
       assert error_leaf(declared) == error_leaf(undeclared)
+      assert Exception.message(declared_error) == Exception.message(undeclared_error)
     end
 
     test "invalid recovery options return fixed package errors", c do

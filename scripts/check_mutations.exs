@@ -73,6 +73,8 @@ defmodule AshOnetime.MutationCheck do
       assertion: "assert_raise",
       required_failures: [
         {"recovery declaration refuses recovery_action_arguments", "assert_raise"},
+        {"recovery declaration refuses nullable_claim_id", "assert_raise"},
+        {"recovery declaration refuses unbounded_pending_limit", "assert_raise"},
         {"recovery declaration refuses pending_wrong_limit", "assert_raise"},
         {"recovery declaration refuses pending_wrong_cursor", "assert_raise"}
       ]
@@ -80,7 +82,7 @@ defmodule AshOnetime.MutationCheck do
     "recovery-action-run" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
       original:
-        "action.run != {runner, [protection: protection.action]} ->\n        {:error, \"recovery action \#{inspect(name)} must use \#{inspect(runner)} for this protection\"}",
+        "action.run != {runner, [protection: protection.action]} ->\n        {:error,\n         \"recovery action \#{inspect(name)} must use \#{inspect(runner)} for this protection\"}",
       mutated: "action.run != {runner, [protection: protection.action]} ->\n        :ok",
       test: "test/ash_onetime/external_state/claim_recovery_test.exs",
       tag: "recovery_action_run",
@@ -95,9 +97,8 @@ defmodule AshOnetime.MutationCheck do
     "recovery-boundary" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
       original:
-        "if Enum.any?(protections, &(&1.action in [declaration.action, declaration.pending])),",
-      mutated:
-        "if (Enum.any?(protections, &(&1.action in [declaration.action, declaration.pending])); false),",
+        "{option, _action} -> {option, {:error, \"recovery actions cannot themselves be protected\"}}",
+      mutated: "{_option, _action} -> :ok",
       test: "test/ash_onetime/external_state/claim_recovery_test.exs",
       tag: "recovery_boundary",
       test_name: "recovery declaration refuses protected_recovery",
@@ -109,10 +110,9 @@ defmodule AshOnetime.MutationCheck do
     },
     "recovery-context-callbacks" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
-      original:
-        "ensure_callbacks(declaration.context, version: 0, capture: 2, authorize: 2, finalize: 3),",
+      original: "ensure_callbacks(context, version: 0, capture: 2, authorize: 2, finalize: 3)",
       mutated:
-        "(ensure_callbacks(declaration.context, version: 0, capture: 2, authorize: 2, finalize: 3); :ok),",
+        "(ensure_callbacks(context, version: 0, capture: 2, authorize: 2, finalize: 3); :ok)",
       test: "test/ash_onetime/external_state/claim_recovery_test.exs",
       tag: "recovery_context_callbacks",
       test_name: "recovery declaration refuses recovery_context_callbacks",
@@ -293,15 +293,20 @@ defmodule AshOnetime.MutationCheck do
       assertion: "assert recovery_error"
     },
     "recovery-foreign-repo" => %{
-      path: "lib/ash_onetime/recovery.ex",
+      path: "lib/ash_onetime/store/postgres.ex",
       original:
-        "if allowed_repo?(repo, target.repo_module) and same_transaction_target?(target) do",
+        "allowed_repo_name?(override, repo) and owner == {:ok, repo} -> {:ok, instance}",
       mutated:
-        "if (allowed_repo?(repo, target.repo_module); same_transaction_target?(target)) do",
+        "(allowed_repo_name?(override, repo) and owner == {:ok, repo}; true) -> {:ok, instance}",
       test: "test/ash_onetime/external_state/claim_recovery_test.exs",
       tag: "recovery_foreign_repo",
       test_name: "foreign Repo module is refused before authorize or a claim read",
-      assertion: "assert recovery_error"
+      assertion: "assert recovery_error",
+      required_failures: [
+        {"foreign Repo module is refused before authorize or a claim read", "assert recovery_error"},
+        {"foreign Repo instance is refused by PID, by name, and as the dynamic default",
+         "assert {:error, %Ash.Error.Invalid{}}"}
+      ]
     },
     "recovery-peer-only" => %{
       path: "lib/ash_onetime/recovery.ex",
@@ -4966,8 +4971,8 @@ defmodule AshOnetime.MutationCheck do
     },
     "prefix-length-bound" => %{
       path: "lib/ash_onetime/store/postgres.ex",
-      original: "  defp valid_prefix?(value), do: is_binary(value) and byte_size(value) in 1..63",
-      mutated: "  defp valid_prefix?(value), do: is_binary(value) and byte_size(value) in 1..64",
+      original: "is_binary(value) and byte_size(value) in 1..63 and String.valid?(value)",
+      mutated: "is_binary(value) and byte_size(value) in 1..64 and String.valid?(value)",
       test: "test/ash_onetime/store/transaction_test.exs",
       tag: "prefix_length_bound_mutation",
       test_name:

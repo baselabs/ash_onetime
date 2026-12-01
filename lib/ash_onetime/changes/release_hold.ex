@@ -70,7 +70,8 @@ defmodule AshOnetime.Changes.ReleaseHold do
 
   defp target(changeset, options) do
     case Postgres.target(options[:resource] || changeset.resource,
-           data_layer_context: get_in(changeset.context, [:data_layer]),
+           action_type: changeset.action.type,
+           data_layer_context: changeset.context[:data_layer],
            tenant: changeset.to_tenant
          ) do
       {:ok, target} -> {:ok, target}

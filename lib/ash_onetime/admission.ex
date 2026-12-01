@@ -782,15 +782,11 @@ defmodule AshOnetime.Admission do
   end
 
   defp target(subject) do
-    options = [
-      data_layer_context: get_in(subject.context, [:data_layer]),
+    Postgres.target(subject.resource,
+      action_type: subject.action.type,
+      data_layer_context: subject.context[:data_layer],
       tenant: Map.get(subject, :to_tenant)
-    ]
-
-    case Postgres.target(subject.resource, options) do
-      {:ok, target} -> {:ok, target}
-      %Result{} = result -> result
-    end
+    )
   end
 
   # rule:admission-classify-admitted

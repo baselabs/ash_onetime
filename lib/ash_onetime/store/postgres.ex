@@ -89,21 +89,16 @@ defmodule AshOnetime.Store.Postgres do
   @spec target(Ash.Resource.t(), keyword()) :: {:ok, Target.t()} | Result.t()
   def target(resource, options \\ []) when is_atom(resource) and is_list(options) do
     repo = AshPostgres.DataLayer.Info.repo(resource, :mutate)
-    dynamic_repo = data_layer_repo(options) || repo.get_dynamic_repo()
+    context = Keyword.get(options, :data_layer_context) || %{}
     context_multitenant? = Ash.Resource.Info.multitenancy_strategy(resource) == :context
     logical_partition = Keyword.get(options, :logical_partition, @default_logical_partition)
 
-    prefix =
-      if context_multitenant? do
-        Keyword.get(options, :tenant)
-      else
-        AshPostgres.DataLayer.Info.schema(resource)
-      end
+    repo_opts = AshSql.repo_opts(repo, AshPostgres.SqlImplementation, nil, options[:tenant], resource)
+    prefix = options[:prefix] || action_schema(context, options[:action_type]) || repo_opts[:prefix]
 
-    if (context_multitenant? and not valid_prefix?(prefix)) or
-         not valid_logical_partition?(logical_partition) do
-      Result.failure(:missing_prefix, :not_started, :not_applicable)
-    else
+    with true <- (is_nil(prefix) and not context_multitenant?) or valid_prefix?(prefix),
+         true <- valid_logical_partition?(logical_partition),
+         {:ok, dynamic_repo} <- resolve_repo(repo, context[:repo]) do
       {:ok,
        %Target{
          repo_module: repo,
@@ -112,10 +107,49 @@ defmodule AshOnetime.Store.Postgres do
          logical_partition: logical_partition,
          context_multitenant?: context_multitenant?
        }}
+    else
+      false -> Result.failure(:missing_prefix, :not_started, :not_applicable)
+      {:error, reason} -> Result.failure(reason, :not_started, :not_applicable)
     end
   rescue
     _exception -> Result.failure(:invalid_request, :not_started, :not_applicable)
   end
+
+  # Native update and destroy use repo_opts without the insert-time schema override.
+  defp action_schema(_context, action_type) when action_type in [:update, :destroy], do: nil
+  defp action_schema(context, _action_type), do: context[:schema]
+
+  defp resolve_repo(repo, override) do
+    default? = override in [nil, repo]
+    instance = if default?, do: repo.get_dynamic_repo(), else: override
+    owner = instance_repo(instance)
+
+    # AshPostgres calls the selected Repo module, which uses its own dynamic Repo.
+    # The ledger follows the declared module and accepts only its instances.
+    # rule:recovery-foreign-repo
+    cond do
+      allowed_repo_name?(override, repo) and owner == {:ok, repo} -> {:ok, instance}
+      default? and owner == :unavailable -> {:error, :checkout_unavailable}
+      true -> {:error, :invalid_request}
+    end
+  end
+
+  defp allowed_repo_name?(name, repo) when is_atom(name) and name not in [nil, repo],
+    do: not (Code.ensure_loaded?(name) and function_exported?(name, :__adapter__, 0))
+
+  defp allowed_repo_name?(_name, _repo), do: true
+
+  defp instance_repo(instance) when is_atom(instance) or is_pid(instance) do
+    if pid = GenServer.whereis(instance) do
+      {:ok, Ecto.Adapter.lookup_meta(pid).repo}
+    else
+      :unavailable
+    end
+  rescue
+    ArgumentError -> :unavailable
+  end
+
+  defp instance_repo(_instance), do: :invalid
 
   @impl AshOnetime.Store
   def claim(%Target{} = target, %Request{} = request) do
@@ -2300,19 +2334,14 @@ defmodule AshOnetime.Store.Postgres do
 
   defp quote_identifier(value), do: ~s("#{String.replace(value, "\"", "\"\"")}")
 
-  def data_layer_repo(options) do
-    case Keyword.get(options, :data_layer_context, %{}) do
-      %{repo: repo} when is_atom(repo) or is_pid(repo) -> repo
-      %{data_layer: %{repo: repo}} when is_atom(repo) or is_pid(repo) -> repo
-      _other -> nil
-    end
-  end
-
   # PostgreSQL silently truncates identifiers at 63 bytes (NAMEDATALEN), so two context
   # tenants sharing a 63-byte prefix would route to the same physical schema. Fail closed
   # on an over-long prefix, matching the cleanup-side bound (cleanup_worker.ex, prune task).
   # rule:prefix-length-bound
-  defp valid_prefix?(value), do: is_binary(value) and byte_size(value) in 1..63
+  defp valid_prefix?(value) do
+    is_binary(value) and byte_size(value) in 1..63 and String.valid?(value) and
+      not String.contains?(value, <<0>>)
+  end
 
   defp valid_logical_partition?(value) do
     is_binary(value) and byte_size(value) in 1..@max_logical_partition_bytes and
