@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 # Hex 2.7.0 only. Run from an empty directory with mix run --no-mix-exs.
 # Planning and read-back are keyless; only upload reads HEX_API_KEY.
 defmodule AshOnetime.PublishHexArtifacts do

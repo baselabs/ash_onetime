@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule Mix.Tasks.AshOnetime.Prune do
   @moduledoc """
   Removes one bounded batch of expired claims and empty response partitions.

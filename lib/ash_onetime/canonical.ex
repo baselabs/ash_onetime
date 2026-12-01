@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Canonical do
   @moduledoc """
   Bounded, deterministic encoding for an explicit closed value algebra.

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Verified do
   @moduledoc """
   Trusted local facts returned by a configured token verifier or minter.

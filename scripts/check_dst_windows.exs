@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 Code.require_file("../test/support/dst_window.ex", __DIR__)
 
 defmodule AshOnetime.DSTWindowCheck do

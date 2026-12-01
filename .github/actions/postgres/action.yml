@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 name: Disposable PostgreSQL
 description: Start or remove this job's platform or declared compatibility engine and optional logical server
 inputs:

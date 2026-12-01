@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Store.CommittedWorkerUncertaintyTest do
   # How the committed-claim worker reports a store failure, each case reached on its real path
   # through a protected external-effect action: a backend terminated mid-statement

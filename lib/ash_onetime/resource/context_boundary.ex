@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Resource.ContextBoundary do
   @moduledoc """
   The normalized context-boundary declaration produced by the `context_boundary` section.

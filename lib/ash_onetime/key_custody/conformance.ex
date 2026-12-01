@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.KeyCustody.Conformance do
   @moduledoc """
   Portable conformance suite for trusted key custody implementations.

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
   @moduledoc false
   alias AshOnetime.Test.ExitBoundary.Compiled

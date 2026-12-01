@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Delivery.RecoveredRollbackTest do
   # Ash rolls an action back and an after-transaction hook turns the error into success.
   # The value of the rolled-back execution must not be delivered, or a retry under the

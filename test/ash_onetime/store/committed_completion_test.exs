@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Store.CommittedCompletionTest do
   # §2.7: `deliver/2` opens an envelope only on the committed completion of its exact
   # claim. The read runs outside any transaction, so it sees only committed rows, and it

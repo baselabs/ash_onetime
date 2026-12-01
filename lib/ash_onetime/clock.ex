@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Clock do
   @moduledoc """
   Trusted clock boundary used when minting and verifying tokens.

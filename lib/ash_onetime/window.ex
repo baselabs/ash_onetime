@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Window do
   @moduledoc """
   Inclusive acceptance windows and independent nonce retention deadlines.

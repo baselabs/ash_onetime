@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 name: CI
 
 # One qualification run per kci/<sha> candidate; qualified is its verdict.

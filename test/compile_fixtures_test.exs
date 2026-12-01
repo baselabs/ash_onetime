@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 Code.require_file(Path.join(__DIR__, "compile_fixtures/support.exs"))
 
 defmodule AshOnetime.CompileFixturesTest do

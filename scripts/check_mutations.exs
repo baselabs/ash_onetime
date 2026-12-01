@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 Code.require_file("delivery_comparator_mutations.exs", __DIR__)
 Code.require_file("delivery_comparator_controls.exs", __DIR__)
 Code.require_file("mutation_failures.exs", __DIR__)

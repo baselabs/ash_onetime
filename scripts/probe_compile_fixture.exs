@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 [fixture, expected] = System.argv()
 expected = Module.concat([expected])
 Code.require_file(Path.join(Path.dirname(fixture), "support.exs"))

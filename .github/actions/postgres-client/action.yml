@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 name: PostgreSQL client
 description: Install the pinned PostgreSQL client tools from PGDG and put them first on PATH
 inputs:

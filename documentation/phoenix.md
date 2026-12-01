@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 Russ Palermo
+
+SPDX-License-Identifier: MIT
+-->
+
 # Phoenix integration
 
 `ash_onetime` does not depend on Phoenix. The integration surface is a [Plug](https://hexdocs.pm/plug)

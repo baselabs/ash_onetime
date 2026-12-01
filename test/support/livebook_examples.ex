@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 # Consumer modules mirroring selected idempotency and nonce walkthrough shapes.
 # Defined under test/support so they compile before protocol consolidation. The mirror test
 # exercises these modules; scripts/check_livebooks.exs separately executes notebook source.

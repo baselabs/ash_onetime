@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 Russ Palermo
+
+SPDX-License-Identifier: MIT
+-->
+
 # Tokens and key custody
 
 `AshOnetime.Token` signs bounded canonical envelopes. The expected algorithm, namespace and

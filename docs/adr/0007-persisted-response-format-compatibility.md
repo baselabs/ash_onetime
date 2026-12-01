@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 Russ Palermo
+
+SPDX-License-Identifier: MIT
+-->
+
 # ADR 0007: Persisted response-format compatibility
 
 Retained responses must replay across compatible 1.x releases. A codec must keep decoding

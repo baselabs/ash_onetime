@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 Russ Palermo
+
+SPDX-License-Identifier: MIT
+-->
+
 # Errors and HTTP mapping
 
 `AshOnetime.Error` is a [Splode](https://hexdocs.pm/splode) error of class `:invalid`, so

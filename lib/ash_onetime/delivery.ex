@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Delivery do
   @moduledoc """
   The executing-only values one `AshOnetime.deliver/2` call received.

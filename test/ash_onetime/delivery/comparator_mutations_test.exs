@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 Code.require_file("../../../scripts/delivery_comparator_mutations.exs", __DIR__)
 
 defmodule AshOnetime.Delivery.ComparatorMutationsTest do

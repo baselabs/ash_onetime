@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 Russ Palermo
+
+SPDX-License-Identifier: MIT
+-->
+
 # Repository instructions
 
 `ash_onetime` is a standalone Ash extension for explicit keyed-effect semantics.

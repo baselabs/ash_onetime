@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 #
 # Exit codes:
 #   0 - no resolvable drift (blocked pins are printed, not fatal — their

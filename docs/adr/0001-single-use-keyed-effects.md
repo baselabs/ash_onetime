@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 Russ Palermo
+
+SPDX-License-Identifier: MIT
+-->
+
 # ADR 0001: Single-use keyed effects
 
 Every protected action declares `:idempotency` or `:one_time_nonce`, with no default.

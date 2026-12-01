@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Test.ExitBoundary.Wire do
   alias AshOnetime.Test.ExitBoundary.Capture
   @moduledoc false

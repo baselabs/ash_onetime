@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 Russ Palermo
+
+SPDX-License-Identifier: MIT
+-->
+
 # Telemetry
 
 `ash_onetime` emits a closed, value-free telemetry surface for keyed-effect admission. Every

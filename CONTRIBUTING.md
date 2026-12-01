@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 Russ Palermo
+
+SPDX-License-Identifier: MIT
+-->
+
 # Contributing
 
 The tests require a dedicated PostgreSQL server: `DATABASE_URL` must name

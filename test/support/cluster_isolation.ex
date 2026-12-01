@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 # Cluster-wide role/parameter grants can affect unrelated databases even when
 # DATABASE_URL names ash_onetime_test. A port or CI flag alone proves nothing.
 # ASH_ONETIME_TEST_SERVER names the throwaway server's hostname, which starts with

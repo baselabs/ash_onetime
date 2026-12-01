@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.MixAshPinValidationTest do
   # ASH_ONETIME_ASH_VERSION must be a plain release in [3.38.1, 4.0.0).
   # Reject invalid pins during project configuration before they reach package metadata.

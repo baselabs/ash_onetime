@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 Russ Palermo
+
+SPDX-License-Identifier: MIT
+-->
+
 # One-time nonces
 
 A one-time nonce is spend-once, reject-on-reuse protection. It is the strategy for replay

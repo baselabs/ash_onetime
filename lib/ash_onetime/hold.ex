@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Hold do
   @moduledoc """
   Chooses whether a completed idempotent action retains its claim for an open operation.

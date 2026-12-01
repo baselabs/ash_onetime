@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 Russ Palermo
+
+SPDX-License-Identifier: MIT
+-->
+
 # ADR 0010: Pre-peer claim lock for external effects
 
 Before any peer call, a committed worker grants an attempt under FOR UPDATE. The caller locks

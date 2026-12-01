@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Delivery.AshFactsTest do
   # The Ash facts of §2.7.7 that deliver/2 relies on, observed at Ash 3.37.4 from inside
   # real `deliver/2` calls against the real store:

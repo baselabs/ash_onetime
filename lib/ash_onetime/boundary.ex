@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Boundary do
   @moduledoc """
   Conditional append over a context: admit only if nothing relevant changed since read.

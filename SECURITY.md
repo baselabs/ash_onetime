@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 Russ Palermo
+
+SPDX-License-Identifier: MIT
+-->
+
 # Security policy
 
 Please report suspected vulnerabilities privately to the maintainers through GitHub's

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Test.ExitBoundary.References do
   alias AshOnetime.Test.ExitBoundary
   alias AshOnetime.Test.ExitBoundary.Domain

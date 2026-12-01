@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule Mix.Tasks.AshOnetime.Doctor do
   @moduledoc """
   Checks the install health of `ash_onetime`: the Ash security floor, Oban queue configuration,

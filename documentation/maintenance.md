@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 Russ Palermo
+
+SPDX-License-Identifier: MIT
+-->
+
 # Maintenance and durable recovery points
 
 PostgreSQL decides maintenance eligibility. Every installation has its own owner-owned

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 if Code.ensure_loaded?(Plug.Conn) do
   defmodule AshOnetime.Plug do
     @moduledoc """

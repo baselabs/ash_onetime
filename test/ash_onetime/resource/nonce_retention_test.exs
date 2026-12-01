@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Resource.NonceRetentionTest do
   use AshOnetime.Test.StoreCase, async: false
 

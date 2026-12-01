@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 Russ Palermo
+
+SPDX-License-Identifier: MIT
+-->
+
 # ADR 0012: Monitored-worker callback bounding
 
 Custody, verifier, and minter callbacks use supervised, monitored, unlinked workers.

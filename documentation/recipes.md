@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 Russ Palermo
+
+SPDX-License-Identifier: MIT
+-->
+
 # Recipes
 
 Four end-to-end patterns — payment idempotency, webhook deduplication, redemption-link

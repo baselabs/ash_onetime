@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 Russ Palermo
+
+SPDX-License-Identifier: MIT
+-->
+
 # Custom lifecycle callbacks on protected actions
 
 A protected action replays a **stored response** on a repeat of the same key. That replay

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Resource.Response do
   @moduledoc """
   The normalized response contract for a protected action: the codec, the projected field

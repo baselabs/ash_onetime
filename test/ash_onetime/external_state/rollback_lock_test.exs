@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 for partitioning <- [nil, 2], migration <- [:install, :external_state, :maintenance] do
   defmodule Module.concat(
               AshOnetime.ExternalState.RollbackLockTest,

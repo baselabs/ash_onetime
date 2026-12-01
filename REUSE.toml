@@ -1,0 +1,25 @@
+version = 1
+
+# Generated files, machine-readable inputs, and fixtures whose bytes are part
+# of the test, template, or toolchain contract.
+[[annotations]]
+path = [
+  ".env.example",
+  ".github/*.json",
+  ".github/postgres.ref",
+  ".github/service-pins",
+  ".tool-versions",
+  "documentation/dsls/**",
+  "locks/**/mix.lock",
+  "mix.lock",
+  "priv/templates/**",
+  "priv/vectors/*.json",
+  "scripts/toolchain.sh",
+  "test/compile_fixtures/**",
+  "test/support/exit_boundary/*.tsv",
+  "test/support/fixtures/**",
+  "test/support/priv/**",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Russ Palermo"
+SPDX-License-Identifier = "MIT"

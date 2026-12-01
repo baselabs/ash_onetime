@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 """Build and inspect what a release uploads, the same way in qualification and publication.
 
     python3 scripts/release_archives.py version

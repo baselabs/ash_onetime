@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Test.ExitBoundary.DatabaseOrigins do
   alias AshOnetime.Store.Claim
   alias AshOnetime.Test.ExitBoundary.Capture

@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 Russ Palermo
+
+SPDX-License-Identifier: MIT
+-->
+
 # ash_onetime
 
 `ash_onetime` is an Ash extension for explicit keyed-effect semantics. It separates

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Delivery.TransactionRollbackTest do
   # A value delivered inside a transaction that later rolls back must not be delivered a
   # second time when the same key is retried. Each case runs on every route and asserts

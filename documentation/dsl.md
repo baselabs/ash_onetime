@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 Russ Palermo
+
+SPDX-License-Identifier: MIT
+-->
+
 # Resource DSL
 
 Add `AshOnetime.Resource` to an AshPostgres resource, then protect each effectful,

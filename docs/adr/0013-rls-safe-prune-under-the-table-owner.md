@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 Russ Palermo
+
+SPDX-License-Identifier: MIT
+-->
+
 # ADR 0013: RLS-safe prune under the table owner
 
 Destructive emptiness decisions must see every tenant's rows or refuse. Partition age,

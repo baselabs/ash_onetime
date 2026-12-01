@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 Russ Palermo
+
+SPDX-License-Identifier: MIT
+-->
+
 # ADR 0006: Point-event observability
 
 Library telemetry emits point events, never span start/stop/exception triples.

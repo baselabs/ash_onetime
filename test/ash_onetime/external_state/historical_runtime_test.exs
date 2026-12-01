@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 AshOnetime.Test.ShippedRuntime.load!()
 
 for partitioning <- [nil, 2] do

@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 Russ Palermo
+
+SPDX-License-Identifier: MIT
+-->
+
 # ADR 0003: Independent-commit nonce
 
 Nonce protections default to `commit: :with_action`: a body failure rolls back the spend.

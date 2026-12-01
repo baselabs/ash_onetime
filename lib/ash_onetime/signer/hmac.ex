@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Signer.HMAC do
   @moduledoc """
   HMAC-SHA-256 signer restricted to explicitly same-service key material.

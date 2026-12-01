@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Delivery.EnvelopeDeliveryTest do
   # The envelope negatives end to end (§2.7.3): on every route, a real `deliver/2` call
   # whose envelope is tampered with after the action committed returns

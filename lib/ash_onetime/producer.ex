@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Producer do
   @moduledoc """
   Produces the `executing_only` values of a locally executed protected action.

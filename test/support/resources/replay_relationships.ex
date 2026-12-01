@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Russ Palermo
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Test.ReplayRelationships.Domain do
   @moduledoc false
   use Ash.Domain, validate_config_inclusion?: false

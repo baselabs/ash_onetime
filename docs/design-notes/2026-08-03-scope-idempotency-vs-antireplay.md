@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 Russ Palermo
+
+SPDX-License-Identifier: MIT
+-->
+
 # Scope: idempotency and anti-replay
 
 Idempotency and nonce protection serve different rules. Idempotency executes once per key
