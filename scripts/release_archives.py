@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-# SPDX-FileCopyrightText: 2026 Russ Palermo
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
 #
 # SPDX-License-Identifier: MIT
 
