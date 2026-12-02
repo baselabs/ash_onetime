@@ -117,21 +117,31 @@ their original deadlines; changing configuration affects newly admitted claims.
 
 Each store keeps one nonce cleanup bound: the latest cutoff nonce cleanup has used.
 Cleanup moves the bound to its cutoff before it deletes, in the same transaction, even
-when nothing is eligible. Admission refuses a proof whose cleanup deadline is at or
-before the bound. It returns `:invalid_nonce_window`, or `:nonce_already_used` while the
-proof's claim still exists.
+when nothing is eligible. Admission refuses a proof whose acceptance deadline,
+`issued_at + max_age + clock_skew + cleanup margin`, is at or before the bound. Composite
+proofs use the latest sibling deadline. It returns `:invalid_nonce_window`, or
+`:nonce_already_used` while the proof's claim still exists.
 
-Admission compares the deadline derived from the proof, not the stored `retain_until`.
-The stored deadline is at least one cleanup margin past the database admission time, so
-it follows the database clock. When that clock runs ahead of the clock that accepts
-proofs, or later moves back, cleanup can remove a claim whose proof is still accepted.
-The bound keeps that proof refused. The bound only passes the database clock when an
-operator hands over a later cutoff, so a fresh proof is refused only after the database
-clock has passed its cleanup deadline.
+Admission compares that deadline, not the stored `retain_until`. The stored deadline
+follows the database clock, since it is at least one cleanup margin past the database
+admission time. When that clock runs ahead of the clock that accepts proofs, or later
+moves back, cleanup can remove a claim whose proof is still accepted. The bound keeps that
+proof refused. Every removed claim kept at least the acceptance deadline, because
+`retain_for` is at least `max_age`. A retry that presents a longer `retain_for` therefore
+stays refused. The guarantee assumes an operation keeps its `max_age` and `clock_skew`;
+widening either widens acceptance itself.
+
+The bound passes the database clock only when an operator hands over a later cutoff or a
+trusted replica removes an unexpired claim. Otherwise a fresh proof is refused only after
+the database clock has passed its acceptance deadline.
 
 Cleanup holds the bound's [advisory key](../operations/operations.md#advisory-lock-keys)
 until it commits, and admission waits for it before reading the bound. A direct `DELETE`
-of a nonce claim is refused unless its `retain_until` is at or before the bound.
+of a nonce claim is refused unless its `retain_until` is at or before the bound. A trusted
+replica delete, by a role that can `SET ROLE` to the owner with
+`session_replication_role = replica`, first moves the bound to the claim's `retain_until`.
+The nonce guard refuses any update to a claim outside such a trusted replica session, so a
+stored deadline cannot be shortened to pass that check.
 
 ## DPoP replay fencing (`commit: :independent`)
 

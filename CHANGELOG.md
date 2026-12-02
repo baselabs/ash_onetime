@@ -12,12 +12,14 @@ All notable changes to this project are documented in this file.
 
 - Nonce cleanup can no longer reopen a spent proof when the database clock runs ahead of
   the acceptance clock or later moves back. Each store keeps a nonce cleanup bound that
-  cleanup moves to its cutoff before deleting. Admission refuses a proof whose own cleanup
-  deadline is at or before the bound with `:invalid_nonce_window`, and a direct delete of a
-  claim above the bound is refused. Fresh installs and the external-state migration create
-  the bound; maintenance status reports it as `nonce_cleanup_bound`. The
-  `ash_onetime_raise_nonce_cleanup_bound(timestamptz)` routine hands over a cutoff recorded
-  elsewhere and never lowers the bound.
+  cleanup moves to its cutoff before deleting. Admission refuses a proof whose acceptance
+  deadline (`issued_at + max_age + clock_skew + cleanup margin`) is at or before the bound
+  with `:invalid_nonce_window`. A direct delete of a claim above the bound is refused, a
+  trusted replica delete moves the bound first, and the nonce guard refuses claim updates
+  outside a trusted replica session. Fresh installs and the external-state migration create
+  the bound; trust refuses a bound without its row, and maintenance status reports it as
+  `nonce_cleanup_bound`. The `ash_onetime_raise_nonce_cleanup_bound(timestamptz)` routine
+  hands over a cutoff recorded elsewhere and never lowers the bound.
 - Maintenance status reports capped cleanup and DEFAULT counts, per-store backlog
   ages, and partition coverage on the UTC write calendar. Install refreshes emit
   retention gauges and report when the observation is unavailable.

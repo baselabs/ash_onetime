@@ -204,6 +204,15 @@ owner, with `PGOPTIONS='-c session_replication_role=replica'`, without `--disabl
 The claims and nonce guards then admit apply without repeating payload deletion. Fact tables
 remain append-only. Run the live doctor once for each runtime role after restore.
 
+The destination keeps its own `ash_onetime_nonce_cleanup_bound` row. Read the source's
+`cutoff` before dumping and exclude the bound's data with
+`--exclude-table-data=SCHEMA.ash_onetime_nonce_cleanup_bound`. After the restore, and before
+nonce admission resumes, pass the source cutoff to
+`ash_onetime_raise_nonce_cleanup_bound(timestamptz)` as the maintenance role. The bound then
+keeps the greater of the two cutoffs. A full restore carries the source row itself.
+Keep the bound out of logical replication publications: it accepts updates only under its
+advisory key, and a replicated nonce claim delete already moves the subscriber's bound.
+
 ## Database restore
 
 Review the restore point before restoring a backup or snapshot. A restore removes

@@ -176,8 +176,10 @@ its transaction.
 Nonce admission and nonce cleanup share the class `1095716418` (`0x414F4E42`). The
 second integer is the OID of the schema's `ash_onetime_nonce_cleanup_bound` relation
 cast to `integer`. Admission holds the key shared until its transaction ends. Cleanup,
-`ash_onetime_raise_nonce_cleanup_bound(timestamptz)`, and any update of the bound hold it
-exclusively until they commit. A cleanup waiting for the key holds back new nonce
+`ash_onetime_raise_nonce_cleanup_bound(timestamptz)`, and a trusted replica delete hold it
+exclusively until they commit. The bound refuses any update from a transaction that does
+not hold the key exclusively. The cleanup step cleans nonces first, so it takes the key
+before it locks any claim row. A cleanup waiting for the key holds back new nonce
 admissions in that schema until it gets the key or its five-second lock timeout expires.
 Keep transactions that admit nonces short.
 

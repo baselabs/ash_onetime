@@ -43,12 +43,20 @@ mix ash_onetime.gen.migrations --repo MyApp.Repo --operation-hold --maintenance 
 
 The external-state migration also creates the `ash_onetime_nonce_cleanup_bound` relation
 and sets the bound to the migration's transaction time. Every role can read it; only the
-installation owner's routines change it. If the application keeps its own record of
-removed nonce claims, such as a trigger on `ash_onetime_nonce_claims`, replace it after the
-external-state migration and before the maintenance migration. In one migration, drop
-that trigger and pass the latest recorded cutoff to the install schema's
-`ash_onetime_raise_nonce_cleanup_bound(timestamptz)`. The maintenance migration refuses
-extra triggers on package relations.
+installation owner's routines change it. The external-state migration also extends the nonce
+guard to refuse updates to `ash_onetime_nonce_claims`, except from a trusted replica session.
+
+If the application keeps its own record of removed nonce claims, such as a trigger on
+`ash_onetime_nonce_claims`, hand that record over in this order. Both package migrations
+refuse an extra trigger on a package relation.
+
+1. Stop nonce admission and nonce cleanup. Keep the recorded cutoffs in the application's
+   own table, then drop its trigger and trigger function.
+2. Apply the external-state and maintenance migrations.
+3. As the maintenance role, pass the latest recorded cutoff to
+   `ash_onetime_raise_nonce_cleanup_bound(timestamptz)` in the routine schema. Then drop the
+   application's table.
+4. Resume nonce admission.
 
 Use `--prefix` for a named schema and `--tenants` for a tenant migration directory.
 Apply the files with `mix ecto.migrate` or your application's tenant migration command.
