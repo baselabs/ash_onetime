@@ -118,7 +118,7 @@ horizon with SQLSTATE `22023`; the Store reports `:invalid_request`.
 If an accepted horizon reaches before PostgreSQL's finite timestamp range, no finite
 claim is old enough; the reap returns zero rather than raising a timestamp underflow.
 
-Operational notes:
+## Pruning with a busy parent
 
 - **One lock budget per prune run.** `config :ash_onetime, :partition_prune_lock_timeout_ms, 2_000`
   (1 to 5,000 ms; invalid values return `:invalid_request`) bounds the whole call, including lock and trust preflight, not
@@ -141,11 +141,11 @@ Operational notes:
   windows; or run cleanup with `partition_limit: 0` during them (claim cleanup still runs); or
   lower `:partition_prune_lock_timeout_ms` (a few hundred milliseconds still clears ordinary
   short transactions). Pruning catches up on the first run after the holder ends.
-- **One pruner per payload table.** Overlapping cleanups (an Oban run and the mix task, or two
-  schedules) both hold the parent's row lock from claim deletion, so both requesting the DROP
-  lock would deadlock. The prune takes a transaction-scoped advisory key on the parent's OID just
-  before locking; a cleanup that finds it taken stops its partition pass and still commits its
-  claim cleanup. The owner-owned routine takes the key on behalf of authorized callers.
+- **One pruner per payload table.** The prune tries the two-integer transaction key
+  `(1095716946, parent_oid::integer)` before taking relation locks. Competing pruners
+  skip instead of queuing to upgrade the parent lock. An orchestrated pass reports
+  `:skipped` for prune and keeps the earlier cleanup's commit. The owner-owned routine
+  uses the same key for direct callers. See [Advisory lock keys](operations.md#advisory-lock-keys).
 - **Successful drops hold their locks until the transaction ends**, and the advisory key with
   them. Each maintenance step owns and commits its transaction after the pass, and refuses nested
   calls. Direct routine callers must commit promptly.

@@ -101,6 +101,36 @@ last verified status for that schema through its earliest deadline. Other schema
 continue to refresh. An unregistered schema returns `:maintenance_undeclared`.
 A registered schema without a current verdict returns `:maintenance_unverified`.
 
+## Advisory lock keys
+
+Maintenance reserves the two-integer keys below. The first integer is the step
+class. The second is the OID of the schema's `ash_onetime_response_payloads`
+parent cast to `integer`, preserving all 32 bits.
+
+| Step | Class |
+|---|---:|
+| Roll | `1095717452` (`0x414F524C`) |
+| Cleanup | `1095713612` (`0x414F434C`) |
+| Reap | `1095717441` (`0x414F5241`) |
+| Prune | `1095716946` (`0x414F5052`) |
+
+`AshOnetime.Maintenance.run/2` tries the key before running the step in the
+same transaction. If another transaction holds it, that step reports `:skipped`
+with empty counts and refusals. The pass continues and a skip leaves the
+step's last-success time alone. Status uses the recorded success to judge
+readiness.
+
+The roll and prune SQL routines also acquire their respective keys for direct
+calls. Roll waits for its key within the statement deadline. Prune tries its
+key without waiting. An orchestrated call already owns the routine's key in
+its transaction.
+
+Context-boundary appends reserve a single `bigint` per tenant and tag. The
+high 32 bits hold `hashtext(tenant)` and the low 32 bits hold `hashtext(tag)`.
+PostgreSQL separates the two key spaces and releases these locks when their
+transactions end. Keep host advisory locks outside these keys. See the
+[upgrading guide](upgrading.md#deployment-order) for the writer cutover.
+
 ## Operation holds
 
 A completed idempotency claim with `hold_reference` is retained regardless of `retain_until`.

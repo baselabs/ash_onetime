@@ -16,9 +16,9 @@ defmodule AshOnetime.Maintenance do
   @doc """
   Runs the selected schemas and steps in roll, cleanup, reap, prune order.
 
-  Each step commits independently. The optional `:timeout` overrides the install's
-  `run_timeout_ms` for each schema's full pass. A report is returned even if validation or a
-  step fails.
+  Each step commits independently. A step reports `:skipped` when another transaction
+  holds its advisory key. The optional `:timeout` overrides the install's `run_timeout_ms`
+  for each schema's full pass. A report is returned even if validation or a step fails.
   """
   @spec run(module(), keyword()) :: {:ok, Report.t()} | {:error, Report.t()}
   def run(install, options \\ []) do

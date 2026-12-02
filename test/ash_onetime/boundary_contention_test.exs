@@ -108,8 +108,10 @@ defmodule AshOnetime.BoundaryContentionTest do
     query = {:all, [tag: "cart:overlap", type: "hold"]}
 
     tasks =
-      for _ <- 1..@writers,
-          do: spawn_append(tenant, query, 0, [%{type: "hold", tags: ["cart:overlap"]}])
+      for index <- 1..@writers do
+        facts = [%{type: "hold", tags: ["cart:writer#{index}", "cart:overlap"]}]
+        spawn_append(tenant, query, 0, facts)
+      end
 
     results = Enum.map(tasks, &Task.await(&1, 10_000))
 
@@ -280,5 +282,50 @@ defmodule AshOnetime.BoundaryContentionTest do
       other ->
         other
     end
+  end
+
+  @tag :boundary_key_space_mutation
+  test "boundary appends hold only the packed bigint key" do
+    tenant = unique_tenant("boundary-key-space")
+
+    RealConnection.with_connection(fn ->
+      # A negative tag hash proves its low bits do not overwrite the tenant's high bits.
+      %{rows: [[tag]]} =
+        SQL.query!(
+          Repo,
+          """
+          SELECT 'cart:key' || candidate FROM generate_series(1, 100) AS candidate
+          WHERE hashtext('cart:key' || candidate) < 0
+          LIMIT 1
+          """,
+          []
+        )
+
+      assert {:ok, :checked} =
+               Repo.transaction(fn ->
+                 assert {:ok, [_fact]} =
+                          Boundary.append_if(
+                            BoundaryResource,
+                            {:tag, tag},
+                            0,
+                            [%{type: "hold", tags: [tag]}],
+                            tenant: tenant
+                          )
+
+                 assert %{rows: [[true, true, 1]]} =
+                          SQL.query!(
+                            Repo,
+                            """
+                            SELECT classid = hashtext($1::text)::oid,
+                                   objid = hashtext($2::text)::oid, objsubid
+                            FROM pg_locks
+                            WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND granted
+                            """,
+                            [tenant, tag]
+                          )
+
+                 :checked
+               end)
+    end)
   end
 end

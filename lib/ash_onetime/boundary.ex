@@ -162,9 +162,7 @@ defmodule AshOnetime.Boundary do
 
   def append_if(_resource, _query, _cutoff, _facts, _options), do: invalid_request()
 
-  # The advisory-lock acquisition order: sorted and deduplicated so every writer
-  # takes the same lock set in the same order and overlapping contexts cannot
-  # deadlock. Pinned directly by the boundary test suite.
+  # Sort and deduplicate tags so writers acquire shared tag locks in a common order.
   @doc false
   def sorted_lock_tags(tags), do: tags |> Enum.uniq() |> Enum.sort()
 
@@ -271,7 +269,12 @@ defmodule AshOnetime.Boundary do
       case dispatched(
              target,
              # rule:boundary-lock-noop
-             "SELECT pg_advisory_xact_lock(hashtext($1::text), hashtext($2::text))",
+             """
+             SELECT pg_catalog.pg_advisory_xact_lock(
+               (pg_catalog.hashtext($1::text)::bigint << 32) |
+               (pg_catalog.hashtext($2::text)::bigint & 4294967295)
+             )
+             """,
              [
                tenant,
                tag

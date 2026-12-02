@@ -4048,12 +4048,41 @@ defmodule AshOnetime.MutationCheck do
     },
     "boundary-lock-noop" => %{
       path: "lib/ash_onetime/boundary.ex",
-      original: ~S|"SELECT pg_advisory_xact_lock(hashtext($1::text), hashtext($2::text))"|,
-      mutated: ~S|"SELECT $1::text, $2::text"|,
+      original: "SELECT pg_catalog.pg_advisory_xact_lock(",
+      mutated: "SELECT pg_catalog.int8send(",
       test: "test/ash_onetime/boundary_contention_test.exs",
       tag: "boundary_check_mutation",
       test_name: "overlapping contexts admit exactly one append per read epoch",
       assertion: "assert admitted == 1"
+    },
+    "boundary-lock-two-int" => %{
+      path: "lib/ash_onetime/boundary.ex",
+      original:
+        "               (pg_catalog.hashtext($1::text)::bigint << 32) |\n" <>
+          "               (pg_catalog.hashtext($2::text)::bigint & 4294967295)",
+      mutated: "               pg_catalog.hashtext($1::text), pg_catalog.hashtext($2::text)",
+      test: "test/ash_onetime/boundary_contention_test.exs",
+      tag: "boundary_key_space_mutation",
+      test_name: "boundary appends hold only the packed bigint key",
+      assertion: "assert %{rows: [[true, true, 1]]}"
+    },
+    "maintenance-step-lock-duplicate-class" => %{
+      path: "lib/ash_onetime/store/postgres.ex",
+      original: "cleanup: 0x414F434C,",
+      mutated: "cleanup: 0x414F5241,",
+      test: "test/ash_onetime/maintenance_test.exs",
+      tag: "maintenance_step_lock_mutation",
+      test_name: "each maintenance lock skips only its step and schema while held",
+      assertion: "assert outcomes == Keyword.replace!(successful, step, :skipped)"
+    },
+    "maintenance-step-lock-waits" => %{
+      path: "lib/ash_onetime/store/postgres.ex",
+      original: "pg_catalog.pg_try_advisory_xact_lock($1::integer, parent.oid::integer)",
+      mutated: "pg_catalog.pg_advisory_xact_lock($1::integer, parent.oid::integer) IS NOT NULL",
+      test: "test/ash_onetime/maintenance_test.exs",
+      tag: "maintenance_step_lock_mutation",
+      test_name: "each maintenance lock skips only its step and schema while held",
+      assertion: "assert {:ok, {:ok, %Report{schemas: [held, free]}}} = reply"
     },
     "cleanup-boundary" => %{
       path: "priv/templates/migrations/maintenance/eligible.sql",

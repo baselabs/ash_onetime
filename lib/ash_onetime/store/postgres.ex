@@ -850,9 +850,9 @@ defmodule AshOnetime.Store.Postgres do
              partition_limit <= @max_partition_drops do
     with {:ok, deadline} <- Deadline.new([]),
          {:ok, counts, %{}} <-
-           maintenance_step(target, :cleanup, %{batch_size: batch_size}, deadline),
+           direct_maintenance_step(target, :cleanup, %{batch_size: batch_size}, deadline),
          {:ok, prune, refused} <-
-           maintenance_step(target, :prune, %{partition_limit: partition_limit}, deadline) do
+           direct_maintenance_step(target, :prune, %{partition_limit: partition_limit}, deadline) do
       if Map.keys(refused) -- [:lock_unavailable] == [] do
         {:ok, counts |> Map.merge(prune) |> Map.put(:payload_partitions_refused, refused)}
       else
@@ -879,7 +879,8 @@ defmodule AshOnetime.Store.Postgres do
     settings = %{batch_size: batch_size, reap_after: abandonment_seconds}
 
     with {:ok, deadline} <- Deadline.new([]),
-         {:ok, %{reaped: count}, %{}} <- maintenance_step(target, :reap, settings, deadline) do
+         {:ok, %{reaped: count}, %{}} <-
+           direct_maintenance_step(target, :reap, settings, deadline) do
       {:ok, count}
     else
       %Result{} = result -> result
@@ -898,7 +899,7 @@ defmodule AshOnetime.Store.Postgres do
       when is_integer(months_ahead) and months_ahead >= 1 and months_ahead <= @max_months_ahead do
     with {:ok, deadline} <- Deadline.new([]),
          {:ok, counts, %{}} <-
-           maintenance_step(target, :roll, %{months_ahead: months_ahead}, deadline) do
+           direct_maintenance_step(target, :roll, %{months_ahead: months_ahead}, deadline) do
       {:ok, counts}
     else
       %Result{} = result -> result
@@ -1713,12 +1714,39 @@ defmodule AshOnetime.Store.Postgres do
     end
   end
 
+  # Roll and prune reuse the classes already taken by their SQL routines.
+  @maintenance_lock_classes %{
+    roll: 0x414F524C,
+    cleanup: 0x414F434C,
+    reap: 0x414F5241,
+    prune: 0x414F5052
+  }
+
   @doc false
   def maintenance_step(target, step, settings, deadline) do
+    class = Map.fetch!(@maintenance_lock_classes, step)
+
+    # Resolve the physical parent without requiring privileges on its schema or table.
+    lock_sql = """
+    SELECT pg_catalog.pg_try_advisory_xact_lock($1::integer, parent.oid::integer)
+    FROM pg_catalog.pg_class AS parent
+    JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid = parent.relnamespace
+    WHERE namespace.nspname = $2::text AND parent.relname = 'ash_onetime_response_payloads'
+      AND parent.relkind = 'p'
+    """
+
     maintenance_transaction(target, deadline, fn query ->
-      # Every step enters through this transaction boundary.
-      run_maintenance_step(query, step, settings)
+      case query.(lock_sql, [class, target.prefix]) do
+        {:ok, %{rows: [[true]]}} -> run_maintenance_step(query, step, settings)
+        {:ok, %{rows: [[false]]}} -> :skipped
+        {:ok, _} -> {:error, Result.failure(:store_invariant, :sent, :rolled_back)}
+        {:error, _} = error -> error
+      end
     end)
+  end
+
+  defp direct_maintenance_step(target, step, settings, deadline) do
+    maintenance_transaction(target, deadline, &run_maintenance_step(&1, step, settings))
   end
 
   defp run_maintenance_step(query, :roll, settings) do

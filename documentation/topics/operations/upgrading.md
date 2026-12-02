@@ -63,18 +63,25 @@ prerequisites before the new chain:
 
 ### Deployment order
 
-1. Stop old maintenance jobs, workers, and maintenance tasks. Old maintenance locks
-   do not coordinate with the new routines.
+1. Stop old maintenance jobs, workers, and tasks. Wait for their in-flight
+   transactions to commit or roll back before starting the migration.
 2. Apply the migration chain. Use one migrator per installation. The operation-hold
    migration builds indexes concurrently and resumes failed builds. A busy external-state
    or maintenance upgrade can return PostgreSQL `55P03` after its five-second lock wait.
-3. Roll request nodes from 1.9.2 or start the stopped application on the new release.
+3. If the database has context-boundary writers, pause appends and wait for all
+   transactions using the old writer code to commit or roll back. Cover Ash actions,
+   background jobs, and direct `AshOnetime.Boundary.append_if/5` calls. The old
+   two-integer keys and the new bigint keys do not conflict. A mixed deployment
+   can keep serving unrelated traffic during the cutover.
+4. Roll request nodes from 1.9.2 or start the stopped application on the new release.
    The new code refuses schemas missing mandatory state with `:install_mismatch`.
-4. Configure the same role references in the migration and install declaration. The
+   Resume boundary writes only on upgraded nodes. Keep appends disabled on each
+   old node until it is upgraded or removed.
+5. Configure the same role references in the migration and install declaration. The
    migration reads application configuration when it runs. Pass `--role-config OTP_APP:KEY`
    for the maintenance role and `--status-role-config OTP_APP:KEY` for any read-only
    status roles. Supply a role name and a list of role names, respectively.
-5. Supervise the install and replace the old workers and Mix tasks with the declared
+6. Supervise the install and replace the old workers and Mix tasks with the declared
    runner. See [Install and schedule maintenance](operations.md#install-and-schedule-maintenance).
    Run `mix ash_onetime.doctor --live --install MyApp.Onetime` to verify readiness;
    use the Repo check as each runtime role to confirm trigger modes.
@@ -120,6 +127,9 @@ Stop request traffic and maintenance before reversing maintenance, external stat
 and operation holds in that order. Each down migration refuses unresolved peer claims.
 The external-state rollback also refuses expired responses that the old schema cannot
 represent. The operation-hold rollback refuses outstanding holds.
+
+For context-boundary writers, wait for all new writer transactions to commit or
+roll back before routing appends back to the old release.
 
 Keep the owner-only `ash_onetime_external_state_restore` journal intact. It holds the
 routine definitions and execution grants needed to restore the prior schema. The

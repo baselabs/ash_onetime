@@ -70,12 +70,14 @@ defmodule AshOnetime.MaintenanceTest do
     end
   end
 
-  setup do
+  setup context do
     %{schema: schema} = StoreCase.install_store!()
+    other = if context[:second_schema], do: StoreCase.install_store!().schema
+    prefixes = if other, do: [schema, other], else: [schema]
     repo = StoreCase.start_unboxed_repo!()
     previous = Repo.put_dynamic_repo(repo)
     %{rows: [[role]]} = Ecto.Adapters.SQL.query!(repo, "SELECT current_user", [])
-    Application.put_env(:ash_onetime, :maintenance_test_prefixes, [schema])
+    Application.put_env(:ash_onetime, :maintenance_test_prefixes, prefixes)
     Application.put_env(:ash_onetime, :maintenance_test_role, role)
 
     on_exit(fn ->
@@ -84,7 +86,7 @@ defmodule AshOnetime.MaintenanceTest do
     end)
 
     on_exit(fn -> Repo.put_dynamic_repo(previous) end)
-    %{schema: schema, repo: repo}
+    %{schema: schema, other: other, repo: repo}
   end
 
   test "runs the requested steps in canonical order and reports each with telemetry", c do
@@ -288,4 +290,61 @@ defmodule AshOnetime.MaintenanceTest do
     assert message =~ "maintenance_statement_timeout_ms"
   end
 
+  @tag :maintenance_step_lock_mutation
+  @tag :second_schema
+  test "each maintenance lock skips only its step and schema while held", c do
+    # Start with cleanup, which had no step lock before orchestration took these keys.
+    classes = [
+      cleanup: 1_095_713_612,
+      roll: 1_095_717_452,
+      reap: 1_095_717_441,
+      prune: 1_095_716_946
+    ]
+
+    successful = [roll: :ok, cleanup: :ok, reap: :ok, prune: :ok]
+
+    for {step, class} <- classes do
+      assert {:ok, :checked} =
+               Repo.transaction(fn ->
+                 assert %{rows: [[true]]} =
+                          Ecto.Adapters.SQL.query!(
+                            c.repo,
+                            "SELECT pg_try_advisory_xact_lock($1::integer, $2::text::regclass::oid::integer)",
+                            [class, ~s("#{c.schema}".ash_onetime_response_payloads)]
+                          )
+
+                 runner =
+                   Task.async(fn ->
+                     Repo.put_dynamic_repo(c.repo)
+                     Maintenance.run(Declared)
+                   end)
+
+                 reply = Task.yield(runner, 10_000) || Task.shutdown(runner, :brutal_kill)
+                 assert {:ok, {:ok, %Report{schemas: [held, free]}}} = reply
+                 assert held.prefix == c.schema
+                 assert free.prefix == c.other
+                 outcomes = Enum.map(held.steps, &{&1.step, &1.outcome})
+                 assert outcomes == Keyword.replace!(successful, step, :skipped)
+                 assert Enum.map(free.steps, &{&1.step, &1.outcome}) == successful
+                 skipped = Enum.find(held.steps, &(&1.step == step))
+                 assert skipped.counts == %{}
+                 assert skipped.refusals == %{}
+                 :checked
+               end)
+    end
+  end
+
+  test "the two-int lock preserves the full unsigned parent OID" do
+    assert {:ok, [[true, true]]} =
+             Repo.transaction(fn ->
+               Ecto.Adapters.SQL.query!(
+                 Repo,
+                 """
+                 SELECT 4294967295::oid::integer = -1,
+                        pg_try_advisory_xact_lock(1095717452, 4294967295::oid::integer)
+                 """,
+                 []
+               ).rows
+             end)
+  end
 end
