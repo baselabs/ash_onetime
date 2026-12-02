@@ -357,8 +357,12 @@ defmodule AshOnetime.ExternalState.ClaimRecoveryDeclarationTest do
       ] do
     option =
       case name do
-        :recovery_external_only -> nil
-        :recovery_context_callbacks -> :context
+        :recovery_external_only ->
+          nil
+
+        :recovery_context_callbacks ->
+          :context
+
         name ->
           if String.contains?(Atom.to_string(name), "pending"), do: :pending, else: :action
       end
@@ -579,6 +583,7 @@ for partitions <- [nil, 2] do
       Process.put({ClaimRecovery.Policy, :observer}, self())
 
       opts = [scope: %{scope | actor: actor("blocked", false)}, context: opts[:context]]
+
       assert {:error, %Ash.Error.Forbidden{}} =
                AshOnetime.Recovery.state(c.resource, :perform, id, opts)
 
@@ -1292,6 +1297,7 @@ for partitions <- [nil, 2] do
     defp assert_error(result, code) do
       Ash.Test.assert_has_error(result, Ash.Error.Invalid, &match?(%Error{code: ^code}, &1), [])
     end
+
     defp recovery_error({:error, error}), do: Error.code(error)
     defp recovery_error(_success), do: nil
     defp error_leaf({:error, %Error{} = error}), do: error

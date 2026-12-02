@@ -40,13 +40,26 @@ defmodule AshOnetime.Install.Server do
     case Registry.lookup(@registry, {target.repo_module, identity, target.prefix}) do
       [{pid, {install, verdict}}] ->
         cond do
-          not Process.alive?(pid) -> {:error, :maintenance_undeclared}
-          install != target.install -> {:error, :install_mismatch}
-          not running_repo?(target.repo_module, identity) -> {:error, :maintenance_unverified}
-          verdict.expires_at <= System.monotonic_time(:millisecond) -> {:error, :maintenance_unverified}
-          :maintenance_unverified in verdict.reasons -> {:error, :maintenance_unverified}
-          verdict.refused? -> {:error, :maintenance_overdue}
-          true -> :ok
+          not Process.alive?(pid) ->
+            {:error, :maintenance_undeclared}
+
+          install != target.install ->
+            {:error, :install_mismatch}
+
+          not running_repo?(target.repo_module, identity) ->
+            {:error, :maintenance_unverified}
+
+          verdict.expires_at <= System.monotonic_time(:millisecond) ->
+            {:error, :maintenance_unverified}
+
+          :maintenance_unverified in verdict.reasons ->
+            {:error, :maintenance_unverified}
+
+          verdict.refused? ->
+            {:error, :maintenance_overdue}
+
+          true ->
+            :ok
         end
 
       [] ->
@@ -161,7 +174,9 @@ defmodule AshOnetime.Install.Server do
 
   defp check_conflicts(prefixes, state) do
     if Enum.any?(prefixes, fn prefix ->
-         Enum.any?(Registry.lookup(@registry, key(state, prefix)), fn {pid, _} -> pid != self() and Process.alive?(pid) end)
+         Enum.any?(Registry.lookup(@registry, key(state, prefix)), fn {pid, _} ->
+           pid != self() and Process.alive?(pid)
+         end)
        end),
        do: mismatch(),
        else: :ok

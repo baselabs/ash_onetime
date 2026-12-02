@@ -64,7 +64,11 @@ for partitioning <- [nil, 2] do
           )
 
         migration_context = %{c | owner_repo: migrator}
-        source = Generator.render_maintenance_upgrade(Repo, maintenance_role: Migration.role_config(c.maintainer))
+
+        source =
+          Generator.render_maintenance_upgrade(Repo,
+            maintenance_role: Migration.role_config(c.maintainer)
+          )
 
         query =
           "SELECT c.relname,p.polname,#{@attribute} FROM pg_policy p JOIN pg_class c ON c.oid=p.polrelid WHERE c.relnamespace=$1::text::regnamespace ORDER BY c.relname,p.polname"

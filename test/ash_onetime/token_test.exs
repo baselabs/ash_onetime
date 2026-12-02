@@ -375,7 +375,8 @@ defmodule AshOnetime.TokenTest do
     ]
 
     for {token, code} <- invalid do
-      assert {:error, %Error{code: ^code}} = Token.sign(token, Local, custody_context: custody_context())
+      assert {:error, %Error{code: ^code}} =
+               Token.sign(token, Local, custody_context: custody_context())
     end
   end
 
@@ -463,10 +464,14 @@ defmodule AshOnetime.TokenTest do
     assert {:ok, token} = mint_hmac()
 
     assert {:error, %Error{code: :invalid_issued_at}} =
-             Token.sign(%{token | issued_at: malformed}, Local, custody_context: custody_context())
+             Token.sign(%{token | issued_at: malformed}, Local,
+               custody_context: custody_context()
+             )
 
     assert {:error, %Error{code: :invalid_expires_at}} =
-             Token.sign(%{token | expires_at: malformed}, Local, custody_context: custody_context())
+             Token.sign(%{token | expires_at: malformed}, Local,
+               custody_context: custody_context()
+             )
 
     assert {:ok, encoded} = Token.sign(token, Local, custody_context: custody_context())
     Clock.freeze(malformed)

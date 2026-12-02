@@ -36,7 +36,11 @@ defmodule AshOnetime.Maintenance do
         Enum.map(selected, fn prefix ->
           deadline = Deadline.start(budget)
           target = Postgres.for_repo(repo, prefix, install: install)
-          %{prefix: prefix, steps: Enum.map(steps, &step(install, target, &1, settings, deadline))}
+
+          %{
+            prefix: prefix,
+            steps: Enum.map(steps, &step(install, target, &1, settings, deadline))
+          }
         end)
 
       report = report(install, started, schemas)
@@ -145,8 +149,8 @@ defmodule AshOnetime.Maintenance do
   defp validate_options(options, allowed) do
     if Keyword.keyword?(options) and Keyword.keys(options) -- allowed == [] and
          Enum.uniq(Keyword.keys(options)) == Keyword.keys(options),
-      do: :ok,
-      else: {:error, Error.new(:invalid_option, "maintenance options are invalid")}
+       do: :ok,
+       else: {:error, Error.new(:invalid_option, "maintenance options are invalid")}
   end
 
   defp selection(all, nil, _field), do: {:ok, all}
@@ -154,7 +158,8 @@ defmodule AshOnetime.Maintenance do
   defp selection(all, selected, field) do
     if is_list(selected) and selected -- all == [],
       do: {:ok, Enum.filter(all, &(&1 in selected))},
-      else: {:error, Error.new(:invalid_option, "maintenance selection is invalid", %{option: field})}
+      else:
+        {:error, Error.new(:invalid_option, "maintenance selection is invalid", %{option: field})}
   end
 
   defp report(install, started, schemas) do
@@ -172,6 +177,7 @@ defmodule AshOnetime.Maintenance do
   defp permanent?(refusals), do: Map.keys(refusals) -- [:lock_unavailable] != []
 
   defp result_error(%Result{error: %Error{} = error}), do: error
+
   defp result_error(%Result{reason: reason}),
     do: Error.new(reason, "maintenance database call failed")
 end

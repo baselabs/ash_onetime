@@ -45,7 +45,10 @@ defmodule AshOnetime.Test.CatalogInventory do
     )
 
     source =
-      Generator.render(Repo, maintenance_role: Migration.role_config(c.maintainer), hash_partitions: c[:hash_partitions])
+      Generator.render(Repo,
+        maintenance_role: Migration.role_config(c.maintainer),
+        hash_partitions: c[:hash_partitions]
+      )
       |> String.replace("AshOnetime.Test.Repo.Migrations.InstallAshOnetime", module_name)
 
     [{module, _}] = Code.compile_string(source)

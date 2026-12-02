@@ -13,11 +13,19 @@ defmodule AshOnetime.ErrorCatalogTest do
     {"admission.ex", "reason || :store_failure"} => {1, :store_reasons},
     {"callback.ex", "code"} => {1, :callback_codes},
     {"changes/release_hold.ex", "reason"} => {2, :store_reasons},
-    {"codec.ex", "error_code(phase)"} => {1, [:response_payload_invalid, :response_value_invalid]},
+    {"codec.ex", "error_code(phase)"} =>
+      {1, [:response_payload_invalid, :response_value_invalid]},
     {"maintenance.ex", "reason"} => {1, :store_reasons},
     {"recovery.ex", "reason || :store_failure"} => {1, :store_reasons},
     {"token.ex", "error_code"} =>
-      {10, [:clock_fault, :invalid_expires_at, :invalid_issued_at, :invalid_key_id, :invalid_namespace]},
+      {10,
+       [
+         :clock_fault,
+         :invalid_expires_at,
+         :invalid_issued_at,
+         :invalid_key_id,
+         :invalid_namespace
+       ]},
     {"transaction.ex", "reason"} => {1, :store_reasons}
   }
 
