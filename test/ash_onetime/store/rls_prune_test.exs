@@ -1971,7 +1971,7 @@ defmodule AshOnetime.Store.RLSPruneTest do
       insert_payload!(prefix, partition, "tenant-b", Date.add(month, 14))
     end
 
-    trust = ~s("#{Postgres.routine_schema(prefix)}".ash_onetime_maintenance_trust())
+    trust = ~s|"#{Postgres.routine_schema(prefix)}".ash_onetime_maintenance_trust()|
 
     assert {:ok, :checked} =
              Repo.transaction(fn ->
