@@ -163,7 +163,9 @@ BEGIN
     EXIT WHEN halt;
   END LOOP;
   IF NOT guarded THEN
-    LOCK TABLE ONLY @schema@.ash_onetime_maintenance_runs IN SHARE UPDATE EXCLUSIVE MODE NOWAIT;
+    PERFORM set_config('lock_timeout',
+      greatest(1,floor(extract(epoch FROM (deadline-clock_timestamp()))*1000)::integer)::text,true);
+    LOCK TABLE ONLY @schema@.ash_onetime_maintenance_runs IN SHARE UPDATE EXCLUSIVE MODE;
     PERFORM @routines@.ash_onetime_maintenance_trust();
   END IF;
   report := jsonb_build_object('dropped',dropped,'kept',kept,'refusals',refusals,

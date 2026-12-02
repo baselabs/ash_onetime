@@ -1835,4 +1835,86 @@ defmodule AshOnetime.Store.RLSPruneTest do
     SQL.query!(Repo, ~s{DROP SCHEMA IF EXISTS "#{prefix}" CASCADE}, [])
     :ok
   end
+
+  @tag @rls_prune_tier
+  test "prune and covered roll record success after a short runs-table lock" do
+    substrate = rls_substrate!()
+    %{prefix: prefix} = install_rls_store!(install_context(substrate))
+    occupied = partition_name(~D[2026-08-01])
+    insert_payload!(prefix, occupied, "tenant-b", ~D[2026-08-15])
+
+    test = self()
+    schema = ~s("#{Postgres.routine_schema(prefix)}")
+    runs = ~s("#{prefix}".ash_onetime_maintenance_runs)
+    status_repo = start_tenant_repo(owner_url(), "tenant-a")
+
+    status =
+      start_maintenance!(status_repo, fn ->
+        Repo.transaction(fn ->
+          assert %{"checks" => %{"trust" => true}} =
+                   scalar!(Repo, "SELECT #{schema}.ash_onetime_maintenance_status()", [])
+
+          # Exercise the conflicting runs lock even when status uses a read lock.
+          query!(Repo, "LOCK TABLE ONLY #{runs} IN SHARE UPDATE EXCLUSIVE MODE")
+          send(test, :runs_locked)
+
+          receive do
+            :release -> :ok
+          end
+        end)
+      end)
+
+    on_exit(fn -> send(status.pid, :release) end)
+    assert_receive :runs_locked, 5_000
+
+    prune =
+      start_maintenance!(substrate.owner_repo, fn ->
+        SQL.query(substrate.owner_repo, "SELECT #{schema}.ash_onetime_prune_payload_partitions(1,5000)", [])
+      end)
+
+    roll =
+      start_maintenance!(substrate.owner_repo, fn ->
+        Postgres.roll_partitions(Postgres.for_repo(Repo, prefix), 1)
+      end)
+
+    assert runs_waiters(runs, [prune, roll], 600) == 2
+    send(status.pid, :release)
+    assert {:ok, :ok} = Task.await(status, 2_000)
+    assert {:ok, %{rows: [[%{"dropped" => 0, "kept" => 1, "refusals" => %{}}]]}} =
+             Task.await(prune, 5_000)
+
+    assert {:ok, %{partitions_created: 0}} = Task.await(roll, 5_000)
+
+    assert %{rows: [["prune", "1"], ["roll", "0"]]} =
+             query!(
+               Repo,
+               """
+               SELECT step, coalesce(last_counts->>'kept', last_counts->>'partitions_created')
+               FROM #{runs} WHERE step IN ('prune', 'roll') AND last_success_at IS NOT NULL
+               ORDER BY step
+               """
+             )
+  end
+
+  defp runs_waiters(_runs, _tasks, 0), do: 0
+
+  defp runs_waiters(runs, tasks, attempts) do
+    count =
+      scalar!(
+        Repo,
+        """
+        SELECT count(*) FROM pg_locks WHERE relation=$1::text::regclass
+          AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
+          AND mode='ShareUpdateExclusiveLock' AND NOT granted
+        """,
+        [runs]
+      )
+
+    if count == length(tasks) or not Enum.all?(tasks, &Process.alive?(&1.pid)) do
+      count
+    else
+      Process.sleep(5)
+      runs_waiters(runs, tasks, attempts - 1)
+    end
+  end
 end
