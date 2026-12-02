@@ -85,9 +85,10 @@ defmodule AshOnetime.Store.Postgres do
   def for_repo(repo, prefix, options) when is_atom(repo) and is_list(options) do
     # mutation sentinel: for-repo-prefix-bound
     # target/2 already fails closed on an over-long context-tenant prefix. This is the parallel
-    # construction path — the shared entry used by maintenance — so it enforces the same NAMEDATALEN bound here. Without it, a caller
-    # passing a >63-byte prefix would be silently truncated by PostgreSQL and routed to the wrong
-    # tenant's physical schema (a cross-tenant isolation failure), so fail closed instead.
+    # construction path, the shared entry used by maintenance, so it enforces the same
+    # NAMEDATALEN bound here. Without it, a caller passing a >63-byte prefix would be silently
+    # truncated by PostgreSQL and routed to the wrong tenant's physical schema (a cross-tenant
+    # isolation failure), so fail closed instead.
     # rule:for-repo-prefix-bound
     unless is_nil(prefix) or valid_prefix?(prefix) do
       raise ArgumentError,
@@ -230,9 +231,8 @@ defmodule AshOnetime.Store.Postgres do
     request =
       if request.strategy == :idempotency, do: %{request | effect_local: false}, else: request
 
-    with :ok <- verify_install(target) do
-      commit_claim(target, request, lock_timeout_ms)
-    else
+    case verify_install(target) do
+      :ok -> commit_claim(target, request, lock_timeout_ms)
       {:error, %Result{} = result} -> result
     end
   rescue
@@ -314,13 +314,17 @@ defmodule AshOnetime.Store.Postgres do
 
     with_dynamic_repo(target, fn ->
       with_worker_deadline(target, fn ->
-        target.repo_module.transaction(
-          fn -> insert_outcome(target, claim, outcome, lock_timeout_ms) end,
-          timeout: @worker_ecto_timeout
-        )
-        |> committed_transaction_result()
+        outcome_transaction(target, claim, outcome, lock_timeout_ms)
       end)
     end)
+  end
+
+  defp outcome_transaction(target, claim, outcome, lock_timeout_ms) do
+    target.repo_module.transaction(
+      fn -> insert_outcome(target, claim, outcome, lock_timeout_ms) end,
+      timeout: @worker_ecto_timeout
+    )
+    |> committed_transaction_result()
   end
 
   # The table identifier is quoted, the column variants are fixed, and values use parameters.
@@ -798,17 +802,19 @@ defmodule AshOnetime.Store.Postgres do
       when is_binary(id) do
     target = %{target | query_timeout: nil}
 
-    with_checkout(target, fn ->
-      if target.repo_module.in_transaction?() do
-        Result.failure(:in_transaction, :not_started, :open)
-      else
-        with_read_transaction(target, fn -> select_committed_state(target, claim) end)
-      end
-    end)
+    with_checkout(target, fn -> read_committed_completion(target, claim) end)
   end
 
   def committed_completion(_target, _claim),
     do: Result.failure(:invalid_request, :not_started, :not_applicable)
+
+  defp read_committed_completion(target, claim) do
+    if target.repo_module.in_transaction?() do
+      Result.failure(:in_transaction, :not_started, :open)
+    else
+      with_read_transaction(target, fn -> select_committed_state(target, claim) end)
+    end
+  end
 
   defp select_committed_state(target, claim) do
     {logical_partition, operation_hash, scope_hash, key_hash} = logical_key(claim)
@@ -917,9 +923,8 @@ defmodule AshOnetime.Store.Postgres do
   def held_backlog(target, options \\ [])
 
   def held_backlog(%Target{} = target, options) do
-    with {:ok, deadline} <- Deadline.new(options) do
-      maintenance_read(target, deadline, &held_backlog_query(target, &1))
-    else
+    case Deadline.new(options) do
+      {:ok, deadline} -> maintenance_read(target, deadline, &held_backlog_query(target, &1))
       {:error, error} -> Result.failure(error.code, :not_started, :not_applicable)
     end
   end
@@ -958,9 +963,10 @@ defmodule AshOnetime.Store.Postgres do
     do: Result.failure(:invalid_request, :not_started, :not_applicable)
 
   defp backlog(target, sql, count_key, options) do
-    with {:ok, deadline} <- Deadline.new(options) do
-      maintenance_read(target, deadline, &backlog_result(&1.(sql, []), count_key))
-    else
+    case Deadline.new(options) do
+      {:ok, deadline} ->
+        maintenance_read(target, deadline, &backlog_result(&1.(sql, []), count_key))
+
       {:error, error} -> Result.failure(error.code, :not_started, :not_applicable)
     end
   end
@@ -1890,26 +1896,7 @@ defmodule AshOnetime.Store.Postgres do
     do: maintenance_transaction(target, deadline, callback)
 
   defp maintenance_transaction(target, deadline, callback) do
-    with_dynamic_repo(target, fn ->
-      # rule:maintenance-transaction
-      if target.repo_module.in_transaction?() do
-        {:error, Result.failure(:in_transaction, :not_started, :open)}
-      else
-        with {:ok, remaining, _bound} <- Deadline.remaining(deadline) do
-          target.repo_module.transaction(
-            fn ->
-              query = &maintenance_query(target, deadline, &1, &2)
-
-              case callback.(query) do
-                {:error, error} -> target.repo_module.rollback(classify_maintenance_error(error))
-                value -> value
-              end
-            end,
-            timeout: remaining
-          )
-        end
-      end
-    end)
+    with_dynamic_repo(target, fn -> open_maintenance_transaction(target, deadline, callback) end)
     |> case do
       {:ok, value} -> value
       {:error, error} -> classify_maintenance_error(error)
@@ -1918,6 +1905,33 @@ defmodule AshOnetime.Store.Postgres do
     _exception -> Result.failure(:dispatched_unknown, :unknown, :unknown)
   catch
     :exit, _reason -> Result.failure(:disconnected, :unknown, :unknown)
+  end
+
+  defp open_maintenance_transaction(target, deadline, callback) do
+    # rule:maintenance-transaction
+    if target.repo_module.in_transaction?() do
+      {:error, Result.failure(:in_transaction, :not_started, :open)}
+    else
+      run_maintenance_transaction(target, deadline, callback)
+    end
+  end
+
+  defp run_maintenance_transaction(target, deadline, callback) do
+    with {:ok, remaining, _bound} <- Deadline.remaining(deadline) do
+      target.repo_module.transaction(
+        fn -> run_maintenance_callback(target, deadline, callback) end,
+        timeout: remaining
+      )
+    end
+  end
+
+  defp run_maintenance_callback(target, deadline, callback) do
+    query = &maintenance_query(target, deadline, &1, &2)
+
+    case callback.(query) do
+      {:error, error} -> target.repo_module.rollback(classify_maintenance_error(error))
+      value -> value
+    end
   end
 
   # The only interpolation is an integer bound and schema-qualified package routines.
@@ -2267,21 +2281,25 @@ defmodule AshOnetime.Store.Postgres do
     if target.repo_module.in_transaction?() do
       callback.()
     else
-      timeout = target |> query_deadline_key() |> Process.get() |> Deadline.time_left()
+      run_read_transaction(target, callback)
+    end
+  end
 
-      case target.repo_module.transaction(
-             fn ->
-               case callback.() do
-                 {:error, _} = failure -> target.repo_module.rollback(failure)
-                 %Result{status: :failure} = failure -> target.repo_module.rollback(failure)
-                 value -> value
-               end
-             end,
-             timeout: timeout
-           ) do
-        {:ok, value} -> value
-        {:error, failure} -> failure
-      end
+  defp run_read_transaction(target, callback) do
+    timeout = target |> query_deadline_key() |> Process.get() |> Deadline.time_left()
+    transaction = fn -> read_or_rollback(target, callback) end
+
+    case target.repo_module.transaction(transaction, timeout: timeout) do
+      {:ok, value} -> value
+      {:error, failure} -> failure
+    end
+  end
+
+  defp read_or_rollback(target, callback) do
+    case callback.() do
+      {:error, _} = failure -> target.repo_module.rollback(failure)
+      %Result{status: :failure} = failure -> target.repo_module.rollback(failure)
+      value -> value
     end
   end
 
@@ -2360,23 +2378,25 @@ defmodule AshOnetime.Store.Postgres do
     if match?({:error, %Postgrex.Error{}}, result) and options[:mode] != :savepoint do
       result
     else
-      timeout = Deadline.time_left(deadline)
-
-      if timeout == :infinity or timeout > 0 do
-        case SQL.query(
-               repo,
-               @restore_statement_timeout,
-               [Integer.to_string(previous)],
-               [timeout: timeout] ++ options
-             ) do
-          {:ok, _} -> result
-          {:error, _} = error -> error
-        end
-      else
-        {:error, Result.failure(:store_failure, :sent, :rolled_back)}
-      end
+      reset_statement_timeout(repo, previous, options, Deadline.time_left(deadline), result)
     end
   end
+
+  defp reset_statement_timeout(repo, previous, options, timeout, result)
+       when timeout == :infinity or timeout > 0 do
+    case SQL.query(
+           repo,
+           @restore_statement_timeout,
+           [Integer.to_string(previous)],
+           [timeout: timeout] ++ options
+         ) do
+      {:ok, _} -> result
+      {:error, _} = error -> error
+    end
+  end
+
+  defp reset_statement_timeout(_repo, _previous, _options, _timeout, _result),
+    do: {:error, Result.failure(:store_failure, :sent, :rolled_back)}
 
   defp classify_query_error(%Result{} = result), do: result
 

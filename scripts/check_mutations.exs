@@ -3299,9 +3299,9 @@ defmodule AshOnetime.MutationCheck do
     "maintenance-transaction" => %{
       path: "lib/ash_onetime/store/postgres.ex",
       original:
-        "if target.repo_module.in_transaction?() do\n        {:error, Result.failure(:in_transaction, :not_started, :open)}",
+        "if target.repo_module.in_transaction?() do\n      {:error, Result.failure(:in_transaction, :not_started, :open)}",
       mutated:
-        "if false do\n        {:error, Result.failure(:in_transaction, :not_started, :open)}",
+        "if false do\n      {:error, Result.failure(:in_transaction, :not_started, :open)}",
       test: "test/ash_onetime/store/maintenance_test.exs",
       tag: "maintenance_transaction_mutation",
       test_name:

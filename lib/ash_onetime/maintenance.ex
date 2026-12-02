@@ -62,9 +62,8 @@ defmodule AshOnetime.Maintenance do
          {:ok, budget} <- Deadline.budget(options, Install.settings(install).status_timeout_ms),
          :ok <- outside_transaction(repo),
          {:ok, prefixes} <- Install.prefixes(install),
-         {:ok, maintainer, readers} <- Install.roles(install),
-         {:ok, status} <- read_status(install, repo, prefixes, budget, {maintainer, readers}) do
-      {:ok, status}
+         {:ok, maintainer, readers} <- Install.roles(install) do
+      read_status(install, repo, prefixes, budget, {maintainer, readers})
     end
   end
 

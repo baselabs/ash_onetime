@@ -9,6 +9,7 @@ defmodule AshOnetime.MaintenanceTest do
   alias AshOnetime.Maintenance.{Report, Status}
   alias AshOnetime.Store.{Postgres, Result}
   alias AshOnetime.Test.{Repo, StoreCase}
+  alias Ecto.Adapters.SQL
 
   defmodule Declared do
     use AshOnetime.Install, otp_app: :ash_onetime
@@ -74,7 +75,7 @@ defmodule AshOnetime.MaintenanceTest do
     %{schema: schema} = StoreCase.install_store!()
     repo = StoreCase.start_unboxed_repo!()
     previous = Repo.put_dynamic_repo(repo)
-    %{rows: [[role]]} = Ecto.Adapters.SQL.query!(repo, "SELECT current_user", [])
+    %{rows: [[role]]} = SQL.query!(repo, "SELECT current_user", [])
     Application.put_env(:ash_onetime, :maintenance_test_prefixes, [schema])
     Application.put_env(:ash_onetime, :maintenance_test_role, role)
 
@@ -205,7 +206,7 @@ defmodule AshOnetime.MaintenanceTest do
 
     Application.put_env(:ash_onetime, :maintenance_test_prefixes, [c.schema])
 
-    Ecto.Adapters.SQL.query!(
+    SQL.query!(
       c.repo,
       ~s|UPDATE "#{c.schema}".ash_onetime_maintenance_runs SET installed_at = clock_timestamp() - interval '2 seconds' WHERE step = 'install'|,
       []
@@ -227,7 +228,7 @@ defmodule AshOnetime.MaintenanceTest do
 
   test "readiness and refusal are based on the recorded installation time", c do
     for {interval, refused?} <- [{"3 hours", false}, {"8 days", true}] do
-      Ecto.Adapters.SQL.query!(
+      SQL.query!(
         c.repo,
         ~s|UPDATE "#{c.schema}".ash_onetime_maintenance_runs SET installed_at = clock_timestamp() - $1::text::interval WHERE step = 'install'|,
         [interval]
