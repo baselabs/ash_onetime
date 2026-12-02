@@ -118,7 +118,7 @@ opts = [actor: actor, tenant: tenant]
 {:ok, recovered} = AshOnetime.recover_claim(MyApp.Charge, :capture, claim_id, opts)
 ```
 
-Use `AshOnetime.RecoveryContext.capture/2` to record the minimum ownership and context
+Use `c:AshOnetime.RecoveryContext.capture/2` to record the minimum ownership and context
 facts needed for recovery, including the actor's stable owner identifier. The binding
 digest covers those captured facts, the tenant, and the admitted response contract.
 Keep secrets out of the binding. Use `authorize/2` to verify ownership against the
