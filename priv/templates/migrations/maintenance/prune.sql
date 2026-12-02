@@ -46,7 +46,7 @@ BEGIN
   LOOP
     bounds := regexp_match(candidate.boundary, '^FOR VALUES FROM [(]''([0-9]{4}-[0-9]{2}-[0-9]{2})''[)] TO [(]''([0-9]{4}-[0-9]{2}-[0-9]{2})''[)]$');
     -- rule:payload-partition
-    CONTINUE WHEN transaction_timestamp()::date <= bounds[2]::date;
+    CONTINUE WHEN (transaction_timestamp() AT TIME ZONE 'UTC')::date <= bounds[2]::date;
     EXIT WHEN dropped+kept >= partition_limit OR clock_timestamp() >= deadline;
     child_name := format('%I.%I',candidate.nspname,candidate.relname);
 

@@ -32,7 +32,7 @@ BEGIN
   PERFORM set_config('ash_onetime.maintenance','on',true);
   SELECT EXISTS (
     SELECT 1 FROM generate_series(0,months_ahead-1) AS offsets(i)
-    CROSS JOIN LATERAL (SELECT date_trunc('month',transaction_timestamp()) + i*interval '1 month' AS month_start) m
+    CROSS JOIN LATERAL (SELECT date_trunc('month',transaction_timestamp() AT TIME ZONE 'UTC') + i*interval '1 month' AS month_start) m
     WHERE NOT EXISTS (
       SELECT 1 FROM pg_inherits h JOIN pg_class c ON c.oid=h.inhrelid
       WHERE h.inhparent=parent_oid AND c.relnamespace=(SELECT relnamespace FROM pg_class WHERE oid=parent_oid)
@@ -96,7 +96,7 @@ BEGIN
       SELECT m,min(priority) AS priority FROM (
         SELECT unnest(months) AS m,0 AS priority
         UNION ALL
-        SELECT (date_trunc('month',transaction_timestamp())+i*interval '1 month')::date,1
+        SELECT (date_trunc('month',transaction_timestamp() AT TIME ZONE 'UTC')+i*interval '1 month')::date,1
         FROM generate_series(0,months_ahead-1) i
       ) all_months GROUP BY m
       ORDER BY min(priority),m LIMIT 24

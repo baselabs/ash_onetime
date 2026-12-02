@@ -32,7 +32,7 @@ defmodule AshOnetime.Error do
   @framework ~w(
     admission_request_invalid clock_fault corrupt_payload custody_contract_violation
     executing_only_invalid executing_only_lost in_transaction install_mismatch
-    invalid_evaluated_at maintenance_blinded maintenance_not_permitted missing_prefix
+    invalid_evaluated_at maintenance_blinded maintenance_not_installed maintenance_not_permitted missing_prefix
     not_in_transaction prefix_enumeration_failed prune_blocked recovery_context_invalid
     replay_relationship_change response_classifier_failed response_classifier_invalid response_codec_failed
     response_codec_invalid response_codec_mismatch response_completion_failed

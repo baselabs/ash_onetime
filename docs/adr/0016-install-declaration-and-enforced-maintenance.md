@@ -34,6 +34,23 @@ until its earliest deadline. The install refreshes at the earlier of its next ca
 deadline and one quarter of `overdue_after`, capped at five minutes. A live status
 read and the install doctor report the current observations.
 
+Status reports bounded retention counts, exact per-store oldest eligible ages, and
+contiguous coverage on the UTC write calendar. Refresh emits retention measurements
+from the current observation, even when admission still has a cached verdict. A
+failed read preserves its database refusal reason alongside `:maintenance_unverified`.
+
+### Status lock probe
+
+The [two-session probe](../../test/ash_onetime/store/maintenance_test.exs) attempts
+the same `CREATE TRIGGER` under `ACCESS SHARE` and under the status lock. PostgreSQL
+grants trigger DDL's `SHARE ROW EXCLUSIVE` under `ACCESS SHARE`. Partition attachment
+and inheritance also use a lock that `ACCESS SHARE` permits.
+
+Status retains recursive `SHARE UPDATE EXCLUSIVE` in the common order and five-second
+budget. This is the weakest mode that excludes both classes of DDL while allowing
+ordinary reads and writes. The caller's read-only transaction remains usable.
+At unsupported isolation, rolling back to the caller's savepoint restores its settings.
+
 ## Execution and role configuration
 
 One declared runner invokes the same roll, cleanup, reap, and prune sequence. Each
@@ -48,7 +65,7 @@ An invalid finite budget is refused before checkout. Regular Store queries also
 reserve that margin and preserve a tighter caller statement timeout. This updates
 the runtime statement bounds in [ADR 0014](0014-durable-external-claims.md).
 
-Generated migrations resolve role names from `{:config, otp_app, key}` when they
+Generated migrations can resolve role names from `{:config, otp_app, key}` when they
 run. The maintainer can execute the maintenance routines. Declared status roles can
 read status. Each schema's verification checks role existence, role membership,
 schema usage, and routine execution privileges against PostgreSQL.

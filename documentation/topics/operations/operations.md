@@ -31,6 +31,10 @@ mix ash_onetime.gen.migrations --repo MyApp.Repo --role-config my_app:maintenanc
 mix ecto.migrate
 ```
 
+You can also repeat `--status-role ROLE` when generating a migration or running the
+installer. Declare the same readers in `status_roles`. The migration grants those roles
+schema usage and execution of the status routine.
+
 Reference the same configuration keys in the install module.
 
 ```elixir
@@ -100,6 +104,36 @@ Status uses the database's last success or installation time. Admission refuses 
 last verified status for that schema through its earliest deadline. Other schemas
 continue to refresh. An unregistered schema returns `:maintenance_undeclared`.
 A registered schema without a current verdict returns `:maintenance_unverified`.
+
+### Retention observation
+
+Each schema's status facts include `cleanup_backlog` for `idempotency` and `nonce`,
+and `default_rows` for the payload DEFAULT partition. Each count is exact through
+10,000 rows and sets `capped` when the actual count exceeds that limit. Each store
+has an exact `oldest_age_seconds` or `nil` when it has no eligible rows. Eligibility
+uses the same strict retention cutoff as cleanup and excludes held idempotency claims.
+
+`coverage_until` is the exclusive end of the contiguous coverage on the UTC write
+calendar. `partition_horizon_days` measures the remaining coverage from
+`database_date`. A gap in the current month reports zero days.
+
+The install process emits the following gauge measurements after each refresh.
+Both events include `:install` and `:prefix` metadata. The store event also
+includes `:store`, either `:idempotency` or `:nonce`.
+
+| Gauge | Event suffix after `[:ash_onetime, :maintenance, :retention]` | Measurement |
+|---|---|---|
+| `ash_onetime_retention_observation_available` | Same event | `:available` |
+| `ash_onetime_payload_partition_horizon_days` | Same event | `:partition_horizon_days` |
+| `ash_onetime_payload_default_rows` | Same event | `:default_rows` |
+| `ash_onetime_payload_default_rows_capped` | Same event | `:default_rows_capped` |
+| `ash_onetime_cleanup_eligible` | `[:store]` | `:eligible` |
+| `ash_onetime_cleanup_eligible_capped` | `[:store]` | `:eligible_capped` |
+| `ash_onetime_cleanup_oldest_overdue_seconds` | `[:store]` | `:oldest_overdue_seconds` |
+
+An unavailable observation emits only `:available` with value 0. This includes
+failed reads and failed contract checks. A verified empty store reports age 0
+in its gauge. Capped flags emit 1 when true and 0 when false.
 
 ## Advisory lock keys
 

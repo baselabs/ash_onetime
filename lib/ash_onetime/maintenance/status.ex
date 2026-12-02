@@ -94,16 +94,69 @@ defmodule AshOnetime.Maintenance.Status do
   end
 
   @doc false
-  def invalid_schema(prefix, checks, facts, started, settings) do
+  def invalid_schema(prefix, checks, facts, started, settings, read_reasons \\ []) do
     %{
       prefix: prefix,
       ready?: false,
       refused?: true,
-      reasons: [:maintenance_unverified | contract_reasons(checks, true)],
+      reasons: [:maintenance_unverified | read_reasons ++ contract_reasons(checks, true)],
       facts: facts,
       expires_at: started + refresh_interval(settings)
     }
   end
+
+  @doc false
+  def emit_retention(install, %{prefix: prefix, facts: facts, reasons: reasons}) do
+    metadata = %{install: install, prefix: prefix}
+    event = [:ash_onetime, :maintenance, :retention]
+
+    with false <- :maintenance_unverified in reasons,
+         %{
+           "checks" => %{
+             "policy" => true,
+             "acl" => true,
+             "trust" => true,
+             "definers" => true,
+             "prune" => true
+           } = checks,
+           "partition_horizon_days" => days,
+           "default_rows" => %{"count" => count, "capped" => capped},
+           "cleanup_backlog" => %{"idempotency" => idempotency, "nonce" => nonce}
+         } when is_integer(days) and is_integer(count) and is_boolean(capped) <- facts,
+         true <- Enum.all?(checks, fn {_name, passed?} -> passed? == true end),
+         {:ok, idempotency} <- store_measurements(idempotency),
+         {:ok, nonce} <- store_measurements(nonce) do
+      :telemetry.execute(
+        event,
+        %{
+          available: 1,
+          partition_horizon_days: days,
+          default_rows: count,
+          default_rows_capped: flag(capped)
+        },
+        metadata
+      )
+
+      for {store, measurements} <- [idempotency: idempotency, nonce: nonce] do
+        :telemetry.execute(event ++ [:store], measurements, Map.put(metadata, :store, store))
+      end
+    else
+      _ -> :telemetry.execute(event, %{available: 0}, metadata)
+    end
+
+    :ok
+  end
+
+  defp store_measurements(%{"count" => count, "capped" => capped, "oldest_age_seconds" => age})
+       when is_integer(count) and is_boolean(capped) and
+              (is_integer(age) or (count == 0 and is_nil(age))) do
+    {:ok, %{eligible: count, eligible_capped: flag(capped), oldest_overdue_seconds: age || 0}}
+  end
+
+  defp store_measurements(_store), do: :error
+
+  defp flag(true), do: 1
+  defp flag(false), do: 0
 
   defp contract_reasons(checks, default \\ false) do
     for {key, code} <- [

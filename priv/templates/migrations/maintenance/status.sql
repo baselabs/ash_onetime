@@ -6,15 +6,23 @@ DECLARE
   steps jsonb;
   installed timestamptz;
   cleanup_age bigint;
+  idempotency_count bigint;
+  idempotency_age bigint;
+  nonce_count bigint;
+  nonce_age bigint;
+  cleanup_backlog jsonb;
   reap_age bigint;
   reap_eligible_age bigint;
   reap_after bigint := coalesce(nullif(current_setting('ash_onetime.reap_after',true),''),'86400')::bigint;
   external_backlog jsonb;
   held_count bigint;
   held_age bigint;
-  default_rows boolean;
+  default_count bigint;
+  default_rows jsonb;
   default_oid oid;
-  coverage_until date := date_trunc('month',transaction_timestamp())::date;
+  database_date date := (transaction_timestamp() AT TIME ZONE 'UTC')::date;
+  current_month date := date_trunc('month',database_date::timestamp)::date;
+  coverage_until date := current_month;
   part record;
   bounds text[];
   prune_refusals jsonb;
@@ -23,7 +31,7 @@ DECLARE
 BEGIN
   IF (SELECT relowner FROM pg_class WHERE oid=@payload@::regclass)<>@owner@ THEN
     RETURN jsonb_build_object('checks',jsonb_build_object('policy',false,'acl',false,'trust',false,'definers',false),
-      'trust_error','payload parent owner changed');
+      'trust_error','payload parent owner changed','cleanup_backlog',NULL,'default_rows',NULL);
   END IF;
   PERFORM @routines@.ash_onetime_maintenance_lock(false::boolean,5000::integer);
   policy_error := @routines@.ash_onetime_maintenance_policy_error();
@@ -33,7 +41,7 @@ BEGIN
   END;
   IF trust_error IS NOT NULL THEN
     RETURN jsonb_build_object('checks',jsonb_build_object('policy',policy_error IS NULL,'acl',false,'trust',false,'definers',false),
-      'policy_error',policy_error,'trust_error',trust_error);
+      'policy_error',policy_error,'trust_error',trust_error,'cleanup_backlog',NULL,'default_rows',NULL);
   END IF;
   SELECT installed_at,last_counts->'routines' INTO installed,manifest
   FROM @schema@.ash_onetime_maintenance_runs WHERE step='install';
@@ -59,12 +67,26 @@ BEGIN
   -- expression can be supplied by a consumer, and that RLS is not blinding us.
   IF policy_error IS NULL AND trust_error IS NULL AND definitions_ok THEN
     PERFORM set_config('ash_onetime.maintenance','on',true);
-    SELECT extract(epoch FROM (transaction_timestamp()-min(retain_until)))::bigint INTO cleanup_age FROM (
+    -- The ordered samples contain the oldest eligible row. Keep the strict
+    -- cutoff used by cleanup_eligible so the retention indexes bound the scans.
+    SELECT count(*), extract(epoch FROM (transaction_timestamp()-min(retain_until)))::bigint
+      INTO idempotency_count,idempotency_age FROM (
       SELECT retain_until FROM @schema@.ash_onetime_idempotency_claims
       WHERE state='complete' AND hold_reference IS NULL AND retain_until<transaction_timestamp()
-      UNION ALL
-      SELECT retain_until FROM @schema@.ash_onetime_nonce_claims WHERE retain_until<transaction_timestamp()
-    ) backlog;
+      ORDER BY retain_until LIMIT 10001
+    ) eligible;
+    SELECT count(*), extract(epoch FROM (transaction_timestamp()-min(retain_until)))::bigint
+      INTO nonce_count,nonce_age FROM (
+      SELECT retain_until FROM @schema@.ash_onetime_nonce_claims
+      WHERE retain_until<transaction_timestamp()
+      ORDER BY retain_until LIMIT 10001
+    ) eligible;
+    cleanup_age := greatest(idempotency_age,nonce_age);
+    cleanup_backlog := jsonb_build_object(
+      'idempotency',jsonb_build_object('count',least(idempotency_count,10000),
+        'capped',idempotency_count>10000,'oldest_age_seconds',idempotency_age),
+      'nonce',jsonb_build_object('count',least(nonce_count,10000),
+        'capped',nonce_count>10000,'oldest_age_seconds',nonce_age));
     SELECT extract(epoch FROM (transaction_timestamp()-min(inserted_at)))::bigint,
       extract(epoch FROM (transaction_timestamp()-min(greatest(
         retain_until,inserted_at+make_interval(secs=>reap_after::double precision)))))::bigint
@@ -91,9 +113,12 @@ BEGIN
       WHERE c.state='processing' AND NOT c.effect_local
     ) external;
     SELECT partdefid INTO default_oid FROM pg_partitioned_table WHERE partrelid=@payload@::regclass;
-    IF default_oid<>0 THEN EXECUTE format('SELECT EXISTS (SELECT 1 FROM %s)',default_oid::regclass) INTO default_rows;
-    ELSE default_rows := false;
+    default_count := 0;
+    IF default_oid<>0 THEN
+      EXECUTE format('SELECT count(*) FROM (SELECT 1 FROM %s LIMIT 10001) sample',
+                     default_oid::regclass) INTO default_count;
     END IF;
+    default_rows := jsonb_build_object('count',least(default_count,10000),'capped',default_count>10000);
   END IF;
   FOR part IN SELECT pg_get_expr(c.relpartbound,c.oid) AS boundary
     FROM pg_inherits i JOIN pg_class c ON c.oid=i.inhrelid
@@ -108,7 +133,10 @@ BEGIN
   PERFORM set_config('ash_onetime.maintenance',coalesce(previous_setting,''),true);
   RETURN jsonb_build_object('table_schema',@schema_name@,'routine_schema',@routine_schema_name@,'installed_at',installed,'steps',steps,'checks',checks,
     'policy_error',policy_error,'trust_error',trust_error,'oldest_cleanup_age_seconds',cleanup_age,
-    'oldest_reapable_age_seconds',reap_age,'oldest_reap_eligible_age_seconds',reap_eligible_age,'coverage_until',coverage_until,'default_has_rows',default_rows,
+    'oldest_reapable_age_seconds',reap_age,'oldest_reap_eligible_age_seconds',reap_eligible_age,
+    'database_date',database_date,'coverage_until',coverage_until,
+    'partition_horizon_days',greatest(coverage_until-database_date,0),
+    'default_has_rows',default_count>0,'default_rows',default_rows,'cleanup_backlog',cleanup_backlog,
     'permanent_prune_refusals',coalesce(prune_refusals,'{}')-'lock_unavailable',
     'external_backlog',external_backlog,
     'held_backlog',jsonb_build_object('held_count',held_count,'oldest_age_seconds',held_age));

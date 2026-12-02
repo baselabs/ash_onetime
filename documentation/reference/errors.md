@@ -102,6 +102,7 @@ records the catalog and its versioning rule.
 | `:lock_timeout` | `:timeout` | 503 | `:unknown` | A row lock could not be acquired within the timeout. |
 | `:lock_unavailable` | `:unavailable` | 503 | `:unknown` | A maintenance lock could not be acquired within the remaining lock budget. |
 | `:maintenance_blinded` | `:failure` | 500 | `:framework` | Row security no longer satisfies the maintenance policy contract. |
+| `:maintenance_not_installed` | `:failure` | 500 | `:framework` | The schema's maintenance status routine is missing. |
 | `:maintenance_not_permitted` | `:failure` | 500 | `:framework` | The connecting role lacks the privileges required for maintenance or status. |
 | `:maintenance_overdue` | `:unavailable` | 503 | `:unknown` | Maintenance is past its refusal deadline or partition coverage is below the admission floor. |
 | `:maintenance_timeout` | `:timeout` | 503 | `:unknown` | SQLSTATE 57014 cancels a maintenance statement at its caller-armed deadline. Fixed message: "maintenance statement timed out"; details `%{}`. Transient; the step rolls back. |

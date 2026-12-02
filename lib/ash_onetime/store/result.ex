@@ -46,6 +46,7 @@ defmodule AshOnetime.Store.Result do
           | :maintenance_unverified
           | :maintenance_timeout
           | :lock_unavailable
+          | :maintenance_not_installed
           | :maintenance_not_permitted
           | :maintenance_blinded
           | :untrusted_dependency

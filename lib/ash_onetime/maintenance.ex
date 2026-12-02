@@ -81,7 +81,9 @@ defmodule AshOnetime.Maintenance do
 
         case Postgres.maintenance_status(target, deadline, settings.reap_after, roles) do
           {:ok, facts} -> Status.schema(prefix, facts, settings, started)
-          %Result{} -> Status.invalid_schema(prefix, %{}, %{}, started, settings)
+
+          %Result{reason: reason} ->
+            Status.invalid_schema(prefix, %{}, %{}, started, settings, [reason])
         end
       end)
 

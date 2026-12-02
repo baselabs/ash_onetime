@@ -48,6 +48,7 @@ if Code.ensure_loaded?(Igniter) do
           claim_partitions: :integer,
           partition_start: :string,
           role_config: :string,
+          status_role: :keep,
           status_role_config: :string,
           timestamp: :string,
           with_plug: :boolean,

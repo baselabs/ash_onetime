@@ -65,6 +65,23 @@ defmodule Mix.Tasks.AshOnetime.Gen.MigrationsTest do
     end
   end
 
+  test "generation preserves every explicit status role", %{temporary: path} do
+    file =
+      GenerateMigrations.run([
+        "--repo",
+        inspect(Repo),
+        "--migrations-path",
+        path,
+        "--status-role",
+        "first_status",
+        "--status-role",
+        "second_status"
+      ])
+
+    assert File.read!(file) ==
+             GenerateMigrations.render(Repo, status_roles: ["first_status", "second_status"])
+  end
+
   test "maintenance generation requires its predecessors and carries role references",
        %{temporary: path} do
     arguments = [

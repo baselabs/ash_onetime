@@ -1510,7 +1510,7 @@ defmodule AshOnetime.Store.Postgres do
   defp database_date(target, mode) do
     timestamp = if mode == :external, do: "statement_timestamp()", else: "transaction_timestamp()"
 
-    case dispatched_query(target, "SELECT #{timestamp}::date", []) do
+    case dispatched_query(target, "SELECT (#{timestamp} AT TIME ZONE 'UTC')::date", []) do
       {:ok, %{rows: [[%Date{} = date]]}} -> {:ok, date}
       {:ok, _result} -> {:error, Result.failure(:store_invariant, :sent, :open)}
       {:error, %Result{} = result} -> {:error, result}
@@ -1843,10 +1843,11 @@ defmodule AshOnetime.Store.Postgres do
     maintenance_transaction(target, deadline, fn query ->
       sql = """
       SELECT (#{routine_relation("ash_onetime_maintenance_status")}() ||
-                pg_catalog.jsonb_build_object('observed_at', pg_catalog.statement_timestamp()))
+                pg_catalog.jsonb_build_object('observed_at', pg_catalog.transaction_timestamp()))
       """
 
-      with :ok <- maintenance_privileges(query, target.prefix, roles),
+      with {:ok, schema} <- maintenance_schema(target, deadline),
+           :ok <- maintenance_privileges(query, schema, roles),
            {:ok, _} <-
              query.("SELECT pg_catalog.set_config('ash_onetime.reap_after', $1::text, true)", [
                Integer.to_string(reap_after)
@@ -1880,9 +1881,10 @@ defmodule AshOnetime.Store.Postgres do
     ), status AS (
       SELECT pg_catalog.to_regprocedure(pg_catalog.format('%I.ash_onetime_maintenance_status()', $3::text)) AS oid
     )
-    SELECT EXISTS (
+    SELECT (SELECT oid IS NOT NULL FROM status),
+           EXISTS (
              SELECT FROM maintainer, status
-             WHERE pg_catalog.has_schema_privilege(maintainer.oid, $3::text, 'USAGE')
+             WHERE pg_catalog.has_schema_privilege(maintainer.oid, pg_catalog.to_regnamespace($3::text), 'USAGE')
                AND pg_catalog.has_function_privilege(maintainer.oid, status.oid, 'EXECUTE')
                AND NOT EXISTS (
                  SELECT FROM pg_catalog.unnest($4::text[]) step
@@ -1895,7 +1897,7 @@ defmodule AshOnetime.Store.Postgres do
            )
            AND NOT EXISTS (
              SELECT FROM readers, status WHERE readers.oid IS NULL
-                OR pg_catalog.has_schema_privilege(readers.oid, $3::text, 'USAGE') IS DISTINCT FROM true
+                OR pg_catalog.has_schema_privilege(readers.oid, pg_catalog.to_regnamespace($3::text), 'USAGE') IS DISTINCT FROM true
                 OR pg_catalog.has_function_privilege(readers.oid, status.oid, 'EXECUTE') IS DISTINCT FROM true
            )
            AND (SELECT pg_catalog.has_function_privilege(current_user, oid, 'EXECUTE') FROM status)
@@ -1904,7 +1906,10 @@ defmodule AshOnetime.Store.Postgres do
     maintenance_privilege_result(query.(sql, [maintainer, readers, schema, identities]))
   end
 
-  defp maintenance_privilege_result({:ok, %{rows: [[true]]}}), do: :ok
+  defp maintenance_privilege_result({:ok, %{rows: [[true, true]]}}), do: :ok
+
+  defp maintenance_privilege_result({:ok, %{rows: [[false, _]]}}),
+    do: {:error, Result.failure(:maintenance_not_installed, :sent, :rolled_back)}
 
   defp maintenance_privilege_result({:ok, _}),
     do: {:error, Result.failure(:maintenance_not_permitted, :sent, :rolled_back)}

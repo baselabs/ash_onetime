@@ -22,6 +22,8 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
   `--fact-tables` additionally generates the append-only fact tables backing
   `context_boundary` declarations (one migration creating every named table).
   Use `--tenants` to write to the repo tenant migration directory.
+  Repeat `--status-role ROLE` to name status readers, or use
+  `--status-role-config OTP_APP:KEY` to resolve their names at migration time.
   """
 
   use Mix.Task
@@ -38,6 +40,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
     operation_hold: :boolean,
     maintenance: :boolean,
     role_config: :string,
+    status_role: :keep,
     status_role_config: :string,
     prefix: :string,
     claims: :string,
@@ -212,7 +215,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
         response_partitions: response_partitions(partition_start),
         relative_partitions: not Keyword.has_key?(options, :partition_start),
         maintenance_role: role_ref!(options[:maintenance_role]),
-        status_roles: role_ref!(options[:status_roles]),
+        status_roles: status_roles!(options[:status_roles]),
         install_prefix: Keyword.get(options, :prefix)
       )
 
@@ -260,7 +263,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
     |> EEx.eval_file(
       module: Module.concat([repo, Migrations, AddAshOnetimeMaintenance]),
       maintenance_role: role,
-      status_roles: role_ref!(options[:status_roles]),
+      status_roles: status_roles!(options[:status_roles]),
       install_prefix: Keyword.get(options, :prefix)
     )
     |> Code.format_string!()
@@ -269,10 +272,19 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
 
   @doc false
   def role_options(options) do
+    readers = Keyword.get_values(options, :status_role)
+    reader_config = options[:status_role_config]
+
+    if readers != [] and not is_nil(reader_config) do
+      Mix.raise("--status-role cannot be combined with --status-role-config")
+    end
+
+    status_roles = if readers == [], do: parse_role_ref!(reader_config), else: status_roles!(readers)
+
     [
       prefix: options[:prefix],
       maintenance_role: parse_role_ref!(options[:role_config]),
-      status_roles: parse_role_ref!(options[:status_role_config])
+      status_roles: status_roles
     ]
   end
 
@@ -292,6 +304,19 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
   defp role_ref!({:config, app, key} = ref) when is_atom(app) and is_atom(key), do: ref
   defp role_ref!(_ref),
     do: raise(ArgumentError, "roles require a {:config, otp_app, key} config reference")
+
+  defp status_roles!(roles) when is_list(roles) do
+    if Enum.all?(roles, fn role ->
+         is_binary(role) and byte_size(role) in 1..63 and String.valid?(role) and
+           not String.contains?(role, <<0>>)
+       end) do
+      Enum.uniq(roles)
+    else
+      Mix.raise("invalid PostgreSQL status role name")
+    end
+  end
+
+  defp status_roles!(roles), do: role_ref!(roles)
 
   @doc """
   Renders the context-boundary fact-table migration deterministically for explicit

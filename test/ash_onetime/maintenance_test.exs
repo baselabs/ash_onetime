@@ -183,6 +183,43 @@ defmodule AshOnetime.MaintenanceTest do
     assert %Result{reason: :maintenance_undeclared} = Store.claim(bound, request)
   end
 
+  test "refresh publishes retention gauges only for a verified observation", c do
+    Application.put_env(:ash_onetime, :enforce_maintenance, true)
+    on_exit(fn -> Application.put_env(:ash_onetime, :enforce_maintenance, false) end)
+
+    prefix = c.schema
+    handler = make_ref()
+    event = [:ash_onetime, :maintenance, :retention]
+
+    :ok =
+      :telemetry.attach_many(handler, [event, event ++ [:store]], fn _, measures, meta, pid ->
+        send(pid, {:retention, meta, measures})
+      end, self())
+
+    on_exit(fn -> :telemetry.detach(handler) end)
+    assert {:ok, pid} = Install.start_link(Declared)
+    on_exit(fn -> if Process.alive?(pid), do: GenServer.stop(pid) end)
+
+    assert_received {:retention, %{prefix: ^prefix}, %{available: 1, default_rows: 0}}
+
+    for store <- [:idempotency, :nonce] do
+      assert_received {:retention, %{prefix: ^prefix, store: ^store},
+                       %{eligible: 0, eligible_capped: 0, oldest_overdue_seconds: 0}}
+    end
+
+    sql = ~s|CREATE POLICY status_unavailable ON "#{prefix}".ash_onetime_nonce_claims AS RESTRICTIVE TO PUBLIC USING (false)|
+    Ecto.Adapters.SQL.query!(c.repo, sql, [])
+    assert :ok = Install.refresh(Declared)
+    assert_received {:retention, %{prefix: ^prefix}, %{available: 0} = failure}
+    assert failure == %{available: 0}
+    refute_received {:retention, %{prefix: ^prefix, store: _}, _}
+
+    Application.put_env(:ash_onetime, :maintenance_test_prefixes, :invalid)
+    assert {:error, %Error{code: :prefix_enumeration_failed}} = Install.refresh(Declared)
+    assert_received {:retention, %{prefix: ^prefix}, %{available: 0}}
+    refute_received {:retention, %{prefix: ^prefix, store: _}, _}
+  end
+
   @tag :maintenance_verdict_expiry
   test "refresh registers schema additions and refuses when its last verified verdict expires", c do
     Application.put_env(:ash_onetime, :enforce_maintenance, true)

@@ -399,6 +399,7 @@ end
 
 defp maintenance_role_config(nil, default), do: default
 defp maintenance_role_config({:config, app, key}, _default), do: Application.fetch_env!(app, key)
+defp maintenance_role_config(roles, _default) when is_list(roles), do: roles
 
 defp maintenance_role_name?(name) do
   is_binary(name) and byte_size(name) in 1..63 and String.valid?(name) and

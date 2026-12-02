@@ -105,7 +105,15 @@ defmodule AshOnetime.Install.Server do
          {:ok, status} <- read_status(state, repo, prefixes, budget, {maintainer, readers}),
          schemas = retain_verified_schemas(status.schemas, state.schemas),
          :ok <- register(schemas, state) do
+      Enum.each(status.schemas, &Status.emit_retention(install, &1))
       {:ok, %{state | schemas: schemas}}
+    else
+      {:error, _error} = error ->
+        for schema <- state.schemas do
+          Status.emit_retention(install, %{schema | facts: %{}})
+        end
+
+        error
     end
   end
 

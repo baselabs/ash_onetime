@@ -184,7 +184,7 @@ defmodule <%= inspect(module) %> do
     execute("DO " <> maintenance_literal("""
     DECLARE
       install_schema text;
-      first_month date := date_trunc('month',transaction_timestamp())::date;
+      first_month date := date_trunc('month',transaction_timestamp() AT TIME ZONE 'UTC')::date;
       month_date date;
       next_month date;
       ordinal integer;

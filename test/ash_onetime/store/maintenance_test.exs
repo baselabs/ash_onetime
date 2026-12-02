@@ -141,8 +141,7 @@ defmodule AshOnetime.Store.MaintenanceTest do
       else
         Generator.render(Repo,
           maintenance_role: Migration.role_config(maintainer),
-          status_roles:
-            if(context[:status_reader], do: Migration.role_config([outsider])),
+          status_roles: if(context[:status_reader], do: [outsider]),
           hash_partitions: context[:hash_partitions],
           prefix: if(context[:quoted_schema], do: schema, else: nil)
         )
@@ -2393,6 +2392,14 @@ defmodule AshOnetime.Store.MaintenanceTest do
                2
     end
 
+    sql!(c.runtime_repo, "SET ash_onetime.maintenance='on'")
+    facts = status_facts(c)
+    assert %{"count" => 2, "capped" => false} = facts["cleanup_backlog"]["idempotency"]
+    assert %{"count" => 2, "capped" => false} = facts["cleanup_backlog"]["nonce"]
+    assert scalar(c.runtime_repo, "SELECT count(*) FROM #{rel(c, "ash_onetime_nonce_claims")}") ==
+             2
+
+    sql!(c.runtime_repo, "RESET ash_onetime.maintenance")
     sql!(c.runtime_repo, "RESET ash_onetime.tenant")
     assert scalar(c.runtime_repo, "SELECT #{rel(c, "ash_onetime_cleanup_idempotency")}(100)") == 2
     assert scalar(c.runtime_repo, "SELECT #{rel(c, "ash_onetime_cleanup_nonce")}(100)") == 2
@@ -2433,6 +2440,44 @@ defmodule AshOnetime.Store.MaintenanceTest do
                "SELECT #{rel(c, "ash_onetime_maintenance_status")}()",
                []
              )
+
+    for name <- ~w(idempotency_claims nonce_claims response_payloads response_payloads_default maintenance_runs) do
+      table = rel(c, "ash_onetime_" <> name)
+      refute scalar(
+               c.outsider_repo,
+               "SELECT has_table_privilege('#{table}', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')"
+             )
+
+      refute scalar(
+               c.outsider_repo,
+               "SELECT has_any_column_privilege('#{table}', 'SELECT,INSERT,UPDATE,REFERENCES')"
+             )
+    end
+
+    for {name, args} <- calls(), name != "ash_onetime_maintenance_status" do
+      assert {:error, %Postgrex.Error{postgres: %{pg_code: "42501"}}} =
+               SQL.query(c.outsider_repo, "SELECT #{rel(c, name)}(#{args})", [])
+    end
+
+    seed_retention!(c, 2, "-2 days")
+    nonce = rel(c, "ash_onetime_nonce_claims")
+    sql!(c.owner_repo, "GRANT SELECT ON #{nonce} TO #{q(c.outsider)}")
+
+    sql!(
+      c.owner_repo,
+      "CREATE POLICY status_tenant ON #{nonce} TO #{q(c.outsider)} USING (logical_partition=current_setting('ash_onetime.tenant',true))"
+    )
+
+    sql!(c.outsider_repo, "SET ash_onetime.tenant='first'")
+    sql!(c.outsider_repo, "SET ash_onetime.maintenance='on'")
+    assert scalar(c.outsider_repo, "SELECT count(*) FROM #{nonce}") == 1
+    assert %{"count" => 2} = status_facts(c, c.outsider_repo)["cleanup_backlog"]["nonce"]
+
+    status = rel(c, "ash_onetime_maintenance_status")
+    sql!(c.owner_repo, "GRANT EXECUTE ON FUNCTION #{status}() TO PUBLIC")
+    assert %{"checks" => %{"acl" => false}} = status_facts(c, c.outsider_repo)
+    sql!(c.owner_repo, "REVOKE EXECUTE ON FUNCTION #{status}() FROM PUBLIC")
+    assert %{"checks" => %{"acl" => true}} = status_facts(c, c.outsider_repo)
 
     previous = Repo.put_dynamic_repo(c.outsider_repo)
 
@@ -2648,6 +2693,7 @@ defmodule AshOnetime.Store.MaintenanceTest do
 
       assert_refusal(c, "ash_onetime_cleanup_nonce", "1", reason)
       assert_refusal(c, "ash_onetime_reap_idempotency", "1,86400", reason)
+      assert %{"checks" => %{"policy" => false}, "cleanup_backlog" => nil} = status_facts(c)
 
       refute scalar(
                Repo,
@@ -2715,6 +2761,334 @@ defmodule AshOnetime.Store.MaintenanceTest do
              Repo,
              "SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND classid=19283 AND objid=42 AND granted"
            ) == 0
+  end
+
+  for variant <- [:public, :inherited, :default] do
+    @variant variant
+    @tag :maintenance_policy_mutation
+    test "status refuses restrictive #{@variant} policies", c do
+      subject =
+        if @variant == :inherited do
+          sql!(Repo, "GRANT #{q(c.outsider)} TO #{q(c.maintainer)}")
+          sql!(Repo, "GRANT #{q(c.maintainer)} TO #{q(c.owner)}")
+          q(c.outsider)
+        else
+          "PUBLIC"
+        end
+
+      relation =
+        if @variant == :default,
+          do: rel(c, "ash_onetime_response_payloads_default"),
+          else: rel(c, "ash_onetime_nonce_claims")
+
+      sql!(
+        c.owner_repo,
+        "CREATE POLICY status_restrictive ON #{relation} AS RESTRICTIVE TO #{subject} USING (false)"
+      )
+
+      assert %{"checks" => %{"policy" => false}, "cleanup_backlog" => nil, "default_rows" => nil} =
+               status_facts(c)
+    end
+  end
+
+  test "status maps privilege, isolation and lock refusals distinctly", c do
+    roles = {c.maintainer, []}
+
+    read = fn repo ->
+      previous = Repo.put_dynamic_repo(repo)
+
+      try do
+        target = Postgres.for_repo(Repo, c.schema)
+        deadline = AshOnetime.Maintenance.Deadline.start({12_000, 60_000})
+        Postgres.maintenance_status(target, deadline, 86_400, roles)
+      after
+        Repo.put_dynamic_repo(previous)
+      end
+    end
+
+    assert %Result{reason: :maintenance_not_permitted} = read.(c.outsider_repo)
+
+    sql!(
+      c.runtime_repo,
+      "SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL REPEATABLE READ"
+    )
+
+    assert %Result{reason: :unsupported_isolation} = read.(c.runtime_repo)
+
+    sql!(
+      c.runtime_repo,
+      "SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL READ COMMITTED"
+    )
+
+    {:ok, blocker} = subject(c.owner)
+    sql!(blocker, "BEGIN")
+
+    try do
+      payload = rel(c, "ash_onetime_response_payloads")
+      sql!(blocker, "LOCK TABLE ONLY #{payload} IN ACCESS EXCLUSIVE MODE")
+      start = System.monotonic_time(:millisecond)
+      assert %Result{reason: :lock_unavailable} = read.(c.runtime_repo)
+      assert System.monotonic_time(:millisecond) - start < 6_000
+    after
+      sql!(blocker, "ROLLBACK")
+    end
+
+    assert {:ok, %{"checks" => %{"policy" => true}}} = read.(c.runtime_repo)
+  end
+
+  @tag retention_boundaries: true
+  test "status matches cleanup eligibility and excludes the exact retention boundary", c do
+    assert {:ok, :checked} =
+             Repo.transaction(fn ->
+               seed_retention!(c, 2, "-48 hours", "-1 second")
+               seed_retention!(c, 1, "0 seconds")
+               seed_retention!(c, 1, "1 day")
+
+               StoreCase.restore_fixture!(Repo, """
+               UPDATE #{rel(c, "ash_onetime_idempotency_claims")} SET hold_reference='fixture'
+               WHERE logical_partition='second' AND retain_until<transaction_timestamp()
+               """)
+
+               StoreCase.restore_fixture!(Repo, """
+               INSERT INTO #{rel(c, "ash_onetime_idempotency_claims")}
+                 (id,operation_hash,scope_hash,key_hash,fingerprint,state,admitted_at,retain_until,
+                  response_retain_until,inserted_at)
+               VALUES (gen_random_uuid(),sha256('pending'),sha256('scope'::bytea),sha256('key'),
+                 sha256('fingerprint'),'processing',now()-interval '4 days',
+                 now()-interval '3 days',now()-interval '3 days',now()-interval '4 days')
+               """)
+
+               facts = status_facts(c, Repo)
+               assert facts["cleanup_backlog"]["idempotency"] == retention_count(1, false, 172_800)
+               assert facts["cleanup_backlog"]["nonce"] == retention_count(2, false, 172_801)
+
+               for {store, expected} <- [{"idempotency", 1}, {"nonce", 2}] do
+                 assert scalar(Repo, "SELECT #{rel(c, "ash_onetime_cleanup_" <> store)}(10000)") ==
+                          expected
+               end
+
+               assert status_facts(c, Repo)["cleanup_backlog"] == %{
+                        "idempotency" => retention_count(0, false, nil),
+                        "nonce" => retention_count(0, false, nil)
+                      }
+
+               :checked
+             end)
+  end
+
+  @tag retention_caps: true
+  @tag hash_partitions: 2
+  test "status distinguishes exactly ten thousand from a capped backlog", c do
+    seed_retention!(c, 10_000, "-2 days")
+    seed_default!(c, 10_000)
+
+    facts = status_facts(c)
+    assert facts["default_rows"] == %{"count" => 10_000, "capped" => false}
+
+    for store <- ["idempotency", "nonce"] do
+      assert %{"count" => 10_000, "capped" => false} = facts["cleanup_backlog"][store]
+    end
+
+    seed_retention!(c, 1, "-3 days")
+    seed_default!(c, 1)
+
+    facts = status_facts(c)
+    assert facts["default_rows"] == %{"count" => 10_000, "capped" => true}
+
+    for store <- ["idempotency", "nonce"] do
+      assert %{"count" => 10_000, "capped" => true, "oldest_age_seconds" => age} =
+               facts["cleanup_backlog"][store]
+
+      assert age >= 259_199
+    end
+  end
+
+  test "status reports exact aggregate counts from an install without row security", c do
+    for name <- ~w(idempotency_claims nonce_claims response_payloads response_payloads_default) do
+      sql!(
+        c.owner_repo,
+        "ALTER TABLE #{rel(c, "ash_onetime_" <> name)} DISABLE ROW LEVEL SECURITY"
+      )
+    end
+
+    seed_retention!(c, 3, "-2 days")
+    seed_default!(c, 2)
+    facts = status_facts(c)
+    assert %{"trust" => true, "policy" => true} = facts["checks"]
+    assert %{"count" => 3, "capped" => false} = facts["cleanup_backlog"]["idempotency"]
+    assert %{"count" => 3, "capped" => false} = facts["cleanup_backlog"]["nonce"]
+    assert facts["default_rows"] == %{"count" => 2, "capped" => false}
+  end
+
+  @tag retention_calendar: true
+  test "status stops at partition gaps and shares the write calendar across TimeZones", c do
+    today = scalar(c.runtime_repo, "SELECT (transaction_timestamp() AT TIME ZONE 'UTC')::date")
+    month = Date.beginning_of_month(today)
+    next = Date.shift(month, month: 1)
+
+    for offset <- [1, 0] do
+      partition = Date.shift(month, month: offset) |> Calendar.strftime("%Y_%m")
+      sql!(c.owner_repo, "DROP TABLE #{rel(c, "ash_onetime_response_payloads_" <> partition)}")
+      coverage = if offset == 1, do: next, else: month
+      days = if offset == 1, do: Date.diff(next, today), else: 0
+
+      for zone <- ["Pacific/Kiritimati", "Etc/GMT+12"] do
+        dst_transaction(c, zone, fn target ->
+          sql!(c.runtime_repo, "SAVEPOINT calendar_write")
+          request = StoreCase.idempotency_request("#{offset}-#{zone}")
+
+          assert %Result{status: :admitted, claim: claim} = Postgres.claim(target, request)
+
+          assert %Result{status: :complete, claim: completed} =
+                   Postgres.complete(target, claim, "test", :crypto.hash(:sha256, "ok"), "ok")
+
+          facts = status_facts(c)
+          assert completed.response_partition == today
+          assert facts["database_date"] == Date.to_iso8601(completed.response_partition)
+          assert facts["coverage_until"] == Date.to_iso8601(coverage)
+          assert facts["partition_horizon_days"] == days
+          sql!(c.runtime_repo, "ROLLBACK TO SAVEPOINT calendar_write")
+        end)
+      end
+    end
+  end
+
+  @tag maintenance_isolation_mutation: true
+  test "status refuses repeatable read and its caller can recover at a savepoint", c do
+    sql!(c.runtime_repo, "BEGIN ISOLATION LEVEL REPEATABLE READ")
+
+    try do
+      sql!(c.runtime_repo, "SET LOCAL ash_onetime.maintenance='caller'")
+      sql!(c.runtime_repo, "SET LOCAL lock_timeout='7s'")
+      sql!(c.runtime_repo, "SAVEPOINT status_call")
+
+      assert {:error, %Postgrex.Error{postgres: %{pg_code: "25001"}}} =
+               SQL.query(c.runtime_repo, "SELECT #{rel(c, "ash_onetime_maintenance_status")}()", [])
+
+      sql!(c.runtime_repo, "ROLLBACK TO SAVEPOINT status_call")
+      assert scalar(c.runtime_repo, "SELECT 1") == 1
+      assert scalar(c.runtime_repo, "SHOW ash_onetime.maintenance") == "caller"
+      assert scalar(c.runtime_repo, "SHOW lock_timeout") == "7s"
+    after
+      sql!(c.runtime_repo, "ROLLBACK")
+    end
+  end
+
+  @tag status_ddl_lock: true
+  test "access share admits trigger DDL but the status lock excludes it", c do
+    nonce = rel(c, "ash_onetime_nonce_claims")
+    trigger = """
+    CREATE TRIGGER status_probe BEFORE UPDATE ON #{nonce}
+    FOR EACH ROW EXECUTE FUNCTION pg_catalog.suppress_redundant_updates_trigger()
+    """
+
+    sql!(c.runtime_repo, "BEGIN")
+
+    try do
+      sql!(c.runtime_repo, "LOCK TABLE #{nonce} IN ACCESS SHARE MODE")
+      sql!(c.owner_repo, trigger)
+      sql!(c.runtime_repo, "ROLLBACK")
+      sql!(c.owner_repo, "DROP TRIGGER status_probe ON #{nonce}")
+
+      sql!(c.runtime_repo, "BEGIN READ ONLY")
+      sql!(c.runtime_repo, "SET LOCAL ash_onetime.maintenance='caller'")
+      assert %{"checks" => %{"policy" => true, "trust" => true}} = status_facts(c)
+      assert scalar(c.runtime_repo, "SHOW ash_onetime.maintenance") == "caller"
+
+      assert scalar(c.runtime_repo, """
+             SELECT EXISTS(SELECT 1 FROM pg_locks WHERE pid=pg_backend_pid()
+               AND relation='#{nonce}'::regclass AND mode='ShareUpdateExclusiveLock' AND granted)
+             """)
+
+      assert {:error, %Postgrex.Error{postgres: %{pg_code: "55P03"}}} =
+               bounded_status_ddl(c, trigger)
+    after
+      sql!(c.runtime_repo, "ROLLBACK")
+    end
+  end
+
+  test "a narrowing policy cannot land while status holds the earlier roots", c do
+    seed_retention!(c, 2, "-2 days")
+    runs = rel(c, "ash_onetime_maintenance_runs")
+    nonce = rel(c, "ash_onetime_nonce_claims")
+    policy = "CREATE POLICY status_narrow ON #{nonce} AS RESTRICTIVE TO PUBLIC USING (false)"
+    {:ok, blocker} = subject(c.owner)
+    sql!(blocker, "BEGIN")
+
+    try do
+      sql!(blocker, "LOCK TABLE #{runs} IN ACCESS EXCLUSIVE MODE")
+      worker = Task.async(fn -> status_facts(c) end)
+
+      eventually(fn ->
+        scalar(Repo, """
+        SELECT EXISTS(SELECT 1 FROM pg_locks WHERE relation='#{runs}'::regclass
+          AND mode='ShareUpdateExclusiveLock' AND NOT granted)
+        """)
+      end)
+
+      assert {:error, %Postgrex.Error{postgres: %{pg_code: "55P03"}}} =
+               bounded_status_ddl(c, policy)
+
+      sql!(blocker, "ROLLBACK")
+      facts = Task.await(worker, 10_000)
+      assert facts["checks"]["policy"]
+      assert %{"count" => 2} = facts["cleanup_backlog"]["nonce"]
+
+      sql!(c.owner_repo, policy)
+      assert %{"checks" => %{"policy" => false}, "cleanup_backlog" => nil} = status_facts(c)
+    after
+      sql!(blocker, "ROLLBACK")
+    end
+  end
+
+  defp bounded_status_ddl(c, statement) do
+    {:ok, ddl} = subject(c.owner)
+    sql!(ddl, "SET lock_timeout='100ms'")
+    SQL.query(ddl, statement, [])
+  end
+
+  defp status_facts(c, repo \\ nil) do
+    scalar(repo || c.runtime_repo, "SELECT #{rel(c, "ash_onetime_maintenance_status")}()")
+  end
+
+  defp retention_count(count, capped, age) do
+    %{"count" => count, "capped" => capped, "oldest_age_seconds" => age}
+  end
+
+  defp seed_retention!(c, count, offset, nonce_shift \\ "0 seconds") do
+    for {suffix, extra_columns, extra_values, shift} <- [
+          {"idempotency", "state,response_expired_at,response_retain_until,fingerprint",
+           "'complete',now(),deadline,sha256('fingerprint'::bytea)", "0 seconds"},
+          {"nonce", "issued_at,verifier_id", "now()-interval '10 days','fixture'", nonce_shift}
+        ] do
+      StoreCase.restore_fixture!(
+        Repo,
+        """
+        INSERT INTO #{rel(c, "ash_onetime_" <> suffix <> "_claims")}
+          (id,logical_partition,operation_hash,scope_hash,key_hash,admitted_at,retain_until,
+           inserted_at,#{extra_columns})
+        SELECT gen_random_uuid(),CASE n%2 WHEN 0 THEN 'second' ELSE 'first' END,
+          sha256('operation'::bytea),sha256('scope'::bytea),sha256(gen_random_uuid()::text::bytea),
+          now()-interval '10 days',deadline,now()-interval '10 days',#{extra_values}
+        FROM generate_series(1,$1::integer) n
+        CROSS JOIN LATERAL (SELECT now()+$2::text::interval+$3::text::interval AS deadline) d
+        """,
+        [count, offset, shift]
+      )
+    end
+  end
+
+  defp seed_default!(c, count) do
+    SQL.query!(
+      Repo,
+      """
+      INSERT INTO #{rel(c, "ash_onetime_response_payloads")}
+        (partition_date,claim_id,encoded_response)
+      SELECT date '2000-01-01',gen_random_uuid(),decode('beef','hex')
+      FROM generate_series(1,$1::integer)
+      """,
+      [count]
+    )
   end
 
   @tag status_readonly: true

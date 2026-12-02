@@ -58,6 +58,7 @@ defmodule AshOnetime.Error.Catalog do
     lock_timeout: {:timeout, 503},
     lock_unavailable: {:unavailable, 503},
     maintenance_blinded: {:failure, 500},
+    maintenance_not_installed: {:failure, 500},
     maintenance_not_permitted: {:failure, 500},
     maintenance_overdue: {:unavailable, 503},
     maintenance_timeout: {:timeout, 503},
