@@ -632,7 +632,7 @@ for partitions <- [nil, 2] do
       assert {:ok, %{claim_id: ^id}} = state(c, id, tenant: :tenant_a)
       assert_error(state(c, id, tenant: "tenant_a"), :claim_not_found)
       assert [[_, encoded, _, _, _]] = binding_columns(c, id)
-      assert {:ok, ["atom", "tenant_a"]} = AshOnetime.Canonical.decode(encoded)
+      assert {:ok, ["atom", "tenant_a"]} = AshOnetime.Canonical.Decoder.decode(encoded)
     end
 
     test "admission and recovery honor Ash's schema override", c do
@@ -816,7 +816,7 @@ for partitions <- [nil, 2] do
 
       owned = abandon(c, "owned-page", :before_execute)
       assert [[context, _tenant, _codec, _response, digest]] = binding_columns(c, unowned)
-      assert {:ok, %{"version" => 0}} = AshOnetime.Canonical.decode(context)
+      assert {:ok, %{"version" => 0}} = AshOnetime.Canonical.Decoder.decode(context)
 
       reference = observe_recovery_queries(c)
       cursor = Base.url_encode64(digest, padding: false)
