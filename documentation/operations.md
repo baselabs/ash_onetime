@@ -506,6 +506,11 @@ payload INSERT and claims UPDATE, restoring the caller's previous `lock_timeout`
 successful statement. SQLSTATE `55P03` returns `:request_in_progress` and rolls completion
 back while retaining the committed processing claim for recovery.
 
+Store SQL reserves 5,000 ms between the PostgreSQL statement timeout and the
+effective Ecto timeout. A finite Repo or query timeout must exceed 5,000 ms. A
+caller-owned transaction needs enough time for the Store call to finish. The Store
+keeps any tighter PostgreSQL timeout already set by that caller.
+
 Store maintenance calls each run in a transaction with a separate
 `SET LOCAL statement_timeout` statement before the function call. Configure
 `config :ash_onetime, :maintenance_statement_timeout_ms, 60_000` to cap each server

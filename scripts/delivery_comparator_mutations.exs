@@ -706,9 +706,9 @@ defmodule AshOnetime.DeliveryComparatorMutations do
       label: "R-iso-backend-copy",
       path: "lib/ash_onetime/store/postgres.ex",
       original:
-        "    case SQL.query(target.dynamic_repo, sql, parameters) do\n      {:ok, result} ->\n        {:ok, result}\n",
+        "    case store_query(target, sql, parameters) do\n      {:ok, result} ->\n        {:ok, result}\n",
       mutated:
-        "    case SQL.query(target.dynamic_repo, sql, parameters) do\n      {:ok, result} ->\n        result = case {sql, parameters, result} do\n          {<<\"SELECT state\\n\", _::binary>>, [_, COMPARATOR_BACKEND_OPERATION | _], %Postgrex.Result{connection_id: backend}} ->\n            %{result | connection_id: if(backend == COMPARATOR_BACKEND_A, do: COMPARATOR_BACKEND_B, else: COMPARATOR_BACKEND_A)}\n          _ -> result\n        end\n        {:ok, result}\n",
+        "    case store_query(target, sql, parameters) do\n      {:ok, result} ->\n        result = case {sql, parameters, result} do\n          {<<\"SELECT state\\n\", _::binary>>, [_, COMPARATOR_BACKEND_OPERATION | _], %Postgrex.Result{connection_id: backend}} ->\n            %{result | connection_id: if(backend == COMPARATOR_BACKEND_A, do: COMPARATOR_BACKEND_B, else: COMPARATOR_BACKEND_A)}\n          _ -> result\n        end\n        {:ok, result}\n",
       action: :external_issue,
       branch: :execute,
       fault: nil,

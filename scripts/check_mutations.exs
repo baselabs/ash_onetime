@@ -3284,6 +3284,16 @@ defmodule AshOnetime.MutationCheck do
       test_name: "enforced admission binds the actual Repo instance and a live schema registration",
       assertion: "assert %Result{reason: :maintenance_undeclared} = Store.claim(target, request)"
     },
+    "store-statement-timeout" => %{
+      path: "lib/ash_onetime/store/postgres.ex",
+      original: "SQL.query(repo, @arm_statement_timeout, [bound], [timeout: remaining] ++ options)",
+      mutated:
+        ~S|SQL.query(repo, "SELECT 0::bigint, $1::bigint", [bound], [timeout: remaining] ++ options)|,
+      test: "test/ash_onetime/store/statement_deadline_test.exs",
+      tag: "store_statement_timeout_mutation",
+      test_name: "every Store SQL entry point arms statements on their own connection",
+      assertion: "assert armed?"
+    },
     "maintenance-transaction" => %{
       path: "lib/ash_onetime/store/postgres.ex",
       original:

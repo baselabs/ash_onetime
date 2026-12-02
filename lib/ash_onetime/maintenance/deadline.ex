@@ -46,8 +46,22 @@ defmodule AshOnetime.Maintenance.Deadline do
     end
   end
 
-  def remaining({deadline, cap}) do
-    available = deadline - System.monotonic_time(:millisecond)
+  def store(:infinity), do: {:ok, {:infinity, @maximum}}
+
+  def store(timeout) when is_integer(timeout) and timeout > @headroom,
+    do: {:ok, start({timeout, @maximum})}
+
+  def store(_timeout),
+    do: {:error, Result.failure(:invalid_request, :not_started, :not_applicable)}
+
+  def time_left({:infinity, _cap}), do: :infinity
+
+  def time_left({deadline, _cap}), do: deadline - System.monotonic_time(:millisecond)
+
+  def remaining({:infinity, cap}), do: {:ok, :infinity, cap}
+
+  def remaining({_deadline, cap} = deadline) do
+    available = time_left(deadline)
 
     if available > @headroom,
       do: {:ok, available, min(available - @headroom, cap)},

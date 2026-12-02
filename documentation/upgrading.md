@@ -522,6 +522,10 @@ Keep `:maintenance_statement_timeout_ms` at its existing per-statement server ca
 Declare `run_timeout_ms` and `status_timeout_ms` when your per-schema budgets differ
 from the defaults. A direct call can override its budget with `timeout:`.
 
+Set finite Repo and Store query timeouts above 5,000 ms. The Store uses that
+margin to let PostgreSQL cancel and report a statement before Ecto times out.
+See [Operations](operations.md#row-level-security).
+
 For token signing, pass the third argument to `AshOnetime.Token.sign/3` as
 `custody_context: context`. Verification uses the same keyword.
 
