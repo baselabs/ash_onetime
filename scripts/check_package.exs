@@ -53,7 +53,7 @@ defmodule AshOnetime.PackageCheck do
     for entry <- Enum.sort(Map.keys(entries)) do
       unless MapSet.member?(allowed, entry) or
                Regex.match?(~r{\Adist/[^/]+\.(?:css|js|woff2)\z}, entry),
-        do: raise("unexpected docs archive file: #{entry}")
+             do: raise("unexpected docs archive file: #{entry}")
     end
 
     for entry <- ["index.html" | expected_extras] do
@@ -95,7 +95,9 @@ defmodule AshOnetime.PackageCheck do
       name = Keyword.get_lazy(options, :filename, fn -> extra_name(source) end)
 
       extensions =
-        if Path.extname(source) == ".livemd", do: [".html", ".md", ".livemd"], else: [".html", ".md"]
+        if Path.extname(source) == ".livemd",
+          do: [".html", ".md", ".livemd"],
+          else: [".html", ".md"]
 
       Enum.map(extensions, &(name <> &1))
     end
@@ -178,7 +180,9 @@ defmodule AshOnetime.PackageCheck do
 
   defp local_target(path, link_path) do
     absolute =
-      if String.starts_with?(link_path, "/"), do: link_path, else: "/#{Path.dirname(path)}/#{link_path}"
+      if String.starts_with?(link_path, "/"),
+        do: link_path,
+        else: "/#{Path.dirname(path)}/#{link_path}"
 
     target = absolute |> Path.expand() |> String.trim_leading("/")
 
@@ -227,6 +231,7 @@ defmodule AshOnetime.PackageCheck do
   end
 
   defp archive!([archive]), do: archive
+
   defp archive!(_arguments),
     do: raise("usage: check_package.exs ARCHIVE | --docs DOCS_ARCHIVE")
 
