@@ -16,6 +16,13 @@ defmodule AshOnetime.Cache.EtsTest do
     :ok
   end
 
+  test "rejects a zero cap and misspelled options before starting the process" do
+    assert {:error, %Spark.Options.ValidationError{key: :max_entries}} =
+             Ets.start_link(max_entries: 0)
+
+    assert {:error, %Spark.Options.ValidationError{}} = Ets.start_link(max_entires: 1)
+  end
+
   describe "get/put/delete" do
     test "a stored entry is returned by get and removed by delete" do
       entry = %Entry{claim_id: Ecto.UUID.generate(), payload: "payload-1"}

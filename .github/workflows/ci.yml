@@ -158,14 +158,40 @@ jobs:
           postgres-client: ${{ needs.toolchain.outputs.postgres_client }}
           pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
 
+  hex-archives:
+    name: Qualify Hex archives
+    needs: toolchain
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90 # no green run yet
+    env:
+      # Remove when the pinned Elixir fixes Mix's process lock waiting on itself.
+      MIX_OS_CONCURRENCY_LOCK: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/beam
+        with:
+          elixir: ${{ needs.toolchain.outputs.elixir }}
+          otp: ${{ needs.toolchain.outputs.otp }}
+      - name: Install the shared Hex action's client
+        run: mix local.hex 2.7.0 --force
+      - uses: baselabs/.github/.github/actions/hex-publish@654fcd0ef63daf8e3f79dfeb4ca900adffd0d4e2
+        with:
+          operation: qualify
+          package: ash_onetime
+          package-directory: .
+
   release-checks:
     name: "Release gates"
-    needs: toolchain
+    needs: [toolchain, hex-archives]
     runs-on: ubuntu-24.04
     # Slowest green: 14 min 43 s warm, run 46350018069. Add 3 min cold.
     timeout-minutes: 36
 
     env:
+      # Remove when the pinned Elixir fixes Mix's process lock waiting on itself.
+      MIX_OS_CONCURRENCY_LOCK: "0"
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-release"
 
     steps:
@@ -382,7 +408,7 @@ jobs:
   # failed job refuses; no job is allowed to be absent.
   qualified:
     if: always()
-    needs: [toolchain, postgres-compatibility, compat, release-checks, compatibility, security, comparator-native, proofs, comparator-controls, format]
+    needs: [toolchain, postgres-compatibility, compat, hex-archives, release-checks, compatibility, security, comparator-native, proofs, comparator-controls, format]
     runs-on: ubuntu-24.04
     # Slowest green: 3 s, run 46329253514. Five minutes is the floor.
     timeout-minutes: 5

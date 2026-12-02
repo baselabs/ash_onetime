@@ -7,15 +7,15 @@ defmodule AshOnetime.PhoenixDocumentationTest do
 
   alias AshOnetime.Error
 
-  @phoenix_guide "documentation/phoenix.md"
-  @errors_guide "documentation/errors.md"
+  @phoenix_guide "documentation/how-to/phoenix.md"
+  @errors_guide "documentation/reference/errors.md"
 
   @tag documentation_fallback_mutation: true
   test "introductory error examples handle every documented code without losing errors" do
     documented = documented_statuses!()
 
     examples =
-      for path <- [@errors_guide, "documentation/getting-started.md", "documentation/recipes.md"],
+      for path <- fallback_guides(),
           [source] <-
             Regex.scan(
               ~r/case AshOnetime\.Error\.code\(error\) do\n.*?\n    end/s,
@@ -45,7 +45,7 @@ defmodule AshOnetime.PhoenixDocumentationTest do
           assert returned == error
 
         {status, public_message} ->
-          assert status_number!(status) in Map.fetch!(documented, code)
+          assert status_number!(status) == Map.fetch!(documented, code)
           assert is_binary(public_message)
           refute public_message =~ "internal diagnostic"
       end
@@ -58,17 +58,16 @@ defmodule AshOnetime.PhoenixDocumentationTest do
 
     # Known-positive rows prove the table parser sees each status family before its
     # complete output is used to check the guide helper.
-    assert documented[:verification_failed] == [401]
-    assert documented[:request_in_progress] == [409]
-    assert documented[:verification_timeout] == [503]
-    assert documented[:store_invariant] == [500]
-    assert documented[:checkout_unavailable] == [503]
+    assert documented[:verification_failed] == 401
+    assert documented[:request_in_progress] == 409
+    assert documented[:verification_timeout] == 503
+    assert documented[:store_invariant] == 500
+    assert documented[:checkout_unavailable] == 503
 
-    for {code, allowed_http_statuses} <- documented do
+    for {code, expected_status} <- documented do
       actual = helper.status(code) |> status_number!()
 
-      assert actual in allowed_http_statuses,
-             "#{inspect(code)} maps to #{actual}, expected one of #{inspect(allowed_http_statuses)}"
+      assert actual == expected_status
 
       assert helper.public_code(code) == Atom.to_string(code)
     end
@@ -103,6 +102,21 @@ defmodule AshOnetime.PhoenixDocumentationTest do
     refute rendered =~ "provider returned a classified reason"
   end
 
+  test "the error guide records the class of each documented package code" do
+    rows =
+      Regex.scan(
+        ~r/^\| `:(\w+)` \| `:\w+` \| \d{3} \| `:(\w+)` \|/m,
+        File.read!(@errors_guide)
+      )
+
+    assert length(rows) == map_size(documented_statuses!())
+
+    for [_row, code, class] <- rows do
+      error = Error.new(String.to_atom(code), "fixed message")
+      assert Atom.to_string(error.class) == class
+    end
+  end
+
   defp compile_guide_helper! do
     source = File.read!(@phoenix_guide)
 
@@ -122,18 +136,12 @@ defmodule AshOnetime.PhoenixDocumentationTest do
 
   defp documented_statuses! do
     source = File.read!(@errors_guide)
-    table_rows = Regex.scan(~r/^\| `:([a-z0-9_]+)` \| `:[a-z_]+` \| ([^|]+) \|/m, source)
+    table_rows = Regex.scan(~r/^\| `:([a-z0-9_]+)` \| `:[a-z_]+` \| (\d{3}) \|/m, source)
 
     rows =
       table_rows
-      |> Map.new(fn [_row, code, statuses] ->
-        numbers =
-          statuses
-          |> then(&Regex.scan(~r/\d{3}/, &1))
-          |> List.flatten()
-          |> Enum.map(&String.to_integer/1)
-
-        {String.to_atom(code), numbers}
+      |> Map.new(fn [_row, code, status] ->
+        {String.to_atom(code), String.to_integer(status)}
       end)
 
     assert map_size(rows) > 0, "known-positive Error-table parser returned no rows"
@@ -142,6 +150,7 @@ defmodule AshOnetime.PhoenixDocumentationTest do
   end
 
   defp status_number!(status) when is_integer(status), do: status
+  defp status_number!(:bad_request), do: 400
   defp status_number!(:unauthorized), do: 401
   defp status_number!(:not_found), do: 404
   defp status_number!(:conflict), do: 409
@@ -149,4 +158,13 @@ defmodule AshOnetime.PhoenixDocumentationTest do
   defp status_number!(:unprocessable_entity), do: 422
   defp status_number!(:internal_server_error), do: 500
   defp status_number!(:service_unavailable), do: 503
+
+  defp fallback_guides do
+    [
+      @errors_guide,
+      "documentation/tutorials/get-started-with-ash-onetime.md",
+      "documentation/how-to/payment-idempotency.md",
+      "documentation/how-to/single-use-redemption-links.md"
+    ]
+  end
 end

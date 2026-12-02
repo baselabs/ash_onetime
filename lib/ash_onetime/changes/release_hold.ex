@@ -6,6 +6,8 @@ defmodule AshOnetime.Changes.ReleaseHold do
   @moduledoc """
   Releases operation holds inside an Ash settling action's transaction.
 
+  See [Operation holds](../../../documentation/topics/strategies/idempotency.md#keep-an-open-operation-s-record).
+
       change {AshOnetime.Changes.ReleaseHold, reference: :operation_reference}
       change {AshOnetime.Changes.ReleaseHold,
               reference: & &1.operation_reference, resource: ProtectedResource, action: :open}
@@ -16,9 +18,10 @@ defmodule AshOnetime.Changes.ReleaseHold do
   context to resolve the target as the hold's protected action would. Set `:action` to name that
   action when the resource's hold protections resolve to more than one target.
 
-  The action must run in a READ COMMITTED transaction. Release runs as the caller's role,
-  obeys row security, and commits or rolls back with the settling action. References must
-  be unique within the installation's logical partition (a UUID meets this requirement).
+  The action must run in a READ COMMITTED transaction. Release uses the settling action's
+  timeout, obeys row security as the caller's role, and commits or rolls back with the action.
+  References must be unique within the installation's logical partition (a UUID meets this
+  requirement).
   Update actions using this change must set `require_atomic? false` so Ash runs their
   transactional action hooks.
   """
@@ -29,37 +32,55 @@ defmodule AshOnetime.Changes.ReleaseHold do
   alias AshOnetime.Resource.Info
   alias AshOnetime.Store.{Postgres, Result}
 
+  @opt_schema [
+    reference: [type: {:or, [:atom, {:fun, 1}]}, required: true],
+    resource: [type: :module],
+    action: [type: :atom]
+  ]
+
+  @doc false
+  def opt_schema, do: @opt_schema
+
+  opt_schema = @opt_schema
+
+  defmodule Opts do
+    @moduledoc false
+    use Spark.Options.Validator, schema: opt_schema
+  end
+
   @impl true
   def init(options) do
-    if valid_options?(options) and valid_source?(options[:reference]) and
-         valid_name?(options, :resource) and valid_name?(options, :action) do
-      {:ok, options}
+    with true <- Keyword.keyword?(options) and map_size(Map.new(options)) == length(options),
+         {:ok, validated} <- Opts.validate(options) do
+      validate_names(Opts.to_options(validated))
     else
-      {:error,
-       "ReleaseHold requires reference: attribute_or_function and accepts resource: module and action: atom"}
+      false -> {:error, "ReleaseHold options must be a keyword list with unique keys"}
+      {:error, error} -> {:error, Exception.message(error)}
     end
   end
 
-  defp valid_options?(options) do
-    Keyword.keyword?(options) and
-      length(Keyword.keys(options)) == length(Enum.uniq(Keyword.keys(options))) and
-      Enum.all?(Keyword.keys(options), &(&1 in [:reference, :resource, :action]))
+  defp validate_names(options) do
+    cond do
+      is_nil(options[:reference]) ->
+        {:error, "reference must be an attribute or function"}
+
+      Keyword.fetch(options, :resource) == {:ok, nil} ->
+        {:error, "resource must be a module"}
+
+      Keyword.fetch(options, :action) == {:ok, nil} ->
+        {:error, "action must be an atom naming a protected action"}
+
+      true ->
+        {:ok, options}
+    end
   end
-
-  defp valid_source?(source),
-    do: (is_atom(source) and not is_nil(source)) or is_function(source, 1)
-
-  defp valid_name?(options, key),
-    do:
-      not Keyword.has_key?(options, key) or
-        (is_atom(options[key]) and not is_nil(options[key]))
 
   @impl true
   def change(changeset, options, _context) do
     Ash.Changeset.after_action(changeset, fn pending, record ->
       with {:ok, target} <- target(pending, options),
            {:ok, reference} <- reference(record, options[:reference]),
-           {:ok, _count} <- release(target, reference) do
+           {:ok, _count} <- release(%{target | query_timeout: pending.timeout}, reference) do
         {:ok, record}
       end
     end)

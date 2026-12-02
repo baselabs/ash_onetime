@@ -15,9 +15,9 @@ tests read `/etc/hostname` from the server and refuse a mismatch. In GitHub Acti
 hostname must also carry the run and attempt (`ao-<run_id>-<run_attempt>-`), which CI's
 per-job containers do.
 
-Every database job uses [the shared PostgreSQL action](.github/actions/postgres/action.yml).
+Every database job uses the shared PostgreSQL action in `.github/actions/postgres/action.yml`.
 Qualification and all other database lanes use the single checked-in
-[engine reference](.github/postgres.ref), which currently selects PostgreSQL
+engine reference (`.github/postgres.ref`), which currently selects PostgreSQL
 18.6. The action pulls that reference by digest. It never pulls a moving tag or reads
 private infra or runner configuration.
 
@@ -54,7 +54,7 @@ Native prerequisites use that same declaration to run the transport, driver, poo
 programs separately on every major. Each native test has one `connection_streams` partition
 value; its job selects that value, and the controls lane excludes the entire tag.
 
-[`.github/postgres-compat.json`](.github/postgres-compat.json) declares each supported
+`.github/postgres-compat.json` declares each supported
 non-platform major once, with its upstream patch tag, image digest and exact PGDG client
 package. The shared toolchain reader validates the compatibility matrix and emits the
 platform-plus-compatibility list used by every comparator group. The platform major is
@@ -84,7 +84,7 @@ action, never by starting a replacement server elsewhere.
 Develop on macOS, Linux, or WSL2. In WSL2, clone inside the Linux filesystem,
 not under `/mnt/c`. CI runs on Linux.
 
-This project follows the [shared Ash contribution guide](https://github.com/ash-project/.github/blob/main/CONTRIBUTING.md).
+This project follows the [shared Ash contribution guide](https://github.com/ash-project/.github/blob/53ac085de07b1533c2bbc5ec96e87abb8e1084f4/CONTRIBUTING.md).
 Run `mix check` with the dedicated PostgreSQL fixture and `pipx` available before submitting
 a change. It runs both compile and Dialyzer environments, ExUnit, formatting, strict Credo,
 DSL documentation checks, dependency audits, Sobelow, and REUSE through `pipx` with
@@ -104,7 +104,6 @@ MIX_ENV=test mix ash.codegen --check                      # committed test-repo 
 MIX_ENV=test mix run scripts/check_mutations.exs -- all   # with CI's DATABASE_URL
                                                           # CI runs it as shards: -- --shard I/N all
 elixir scripts/check_livebooks.exs --local                # executes source cells against PostgreSQL
-python3 scripts/release_archives.py build _build/release # package and docs archives, inspected
 mix run scripts/check_optional_matrix.exs
 ```
 
@@ -120,30 +119,22 @@ To reset notebook installs, remove `_build/livebook-install` (or your `MIX_INSTA
 Each notebook rolls back and removes its UUID-named schema after accounting for its work.
 External operations complete through the protected action, including durable business
 rejections. An unresolved operation retains its recovery point and refuses rollback; see
-[upgrading](documentation/upgrading.md).
+[upgrading](documentation/topics/operations/upgrading.md).
 
-Infra dispatches releases through the `Publish to Hex` workflow after the version commit
-qualifies on the default branch. No one publishes from a workstation. The workflow requires
-an existing package on Hex, an untagged version and dated release notes. It builds and inspects
-the package and docs archives before the one keyed step uploads only missing archives,
-without loading a Mix project. It refuses retired releases or differing package bytes. Docs
-bytes are never compared, and readable served docs are kept. Each docs archive carries root
-`release.json` naming the package, version and build commit. Keyless read-back requires
-`index.html` and provenance naming the dispatched commit or an ancestor on the default branch;
-that is the published commit. It never replaces a served archive. If Hex holds either upload
-for approval, infra finishes it by dispatching again on the same commit after approval.
+The shared Hex action builds and records the package and docs archives in qualification.
+The release gates inspect those archives, including the files and links in the docs archive,
+before the qualification verdict.
 
-Only after both archives are served and verified does the publish job upload `release-assets`,
-containing the package archive, downloaded served docs archive, recomputed `SHA256SUMS` and
-checkout changelog `NOTES.md`. Held runs upload no artifact. Infra compares the package with
-that artifact, tags the published commit and creates the GitHub release from those files.
-Consumers verify files from that GitHub release; the workflow artifact expires. No workflow
-creates a GitHub release or runs on a tag.
+Maintainers dispatch `Publish to Hex` from the default branch with the qualified
+`release_commit`. The shared Hex action uploads the qualified archives through workload
+identity and verifies the served bytes. If Hex holds an upload for approval, dispatch the
+same release commit again after approval. The read-back job uploads the verified archives and
+`SHA256SUMS` as `release-assets`. Maintainers tag the commit recorded in the served docs and
+create the GitHub release.
 
-The separate, keyless `published-livebooks` job waits until the archives are served, then runs
-`elixir scripts/check_livebooks.exs --published` against its own platform engine. It starts
-from Hex rather than the checkout and executes all notebook cells against the package users
-will install. Qualification executes the notebooks only with `--local`.
+After read-back, the Published Livebooks job runs `elixir scripts/check_livebooks.exs
+--published` against its own PostgreSQL engine. It installs the package from Hex and
+requires its version to match the release commit.
 
 Open work is tracked in [GitHub issues](https://github.com/baselabs/ash_onetime/issues).
 

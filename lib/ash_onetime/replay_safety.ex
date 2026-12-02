@@ -3,7 +3,11 @@
 # SPDX-License-Identifier: MIT
 
 defmodule AshOnetime.ReplaySafety do
-  @moduledoc "Declaration for lifecycle callbacks that are safe during stored-result replay."
+  @moduledoc """
+  Declaration for lifecycle callbacks that are safe during stored-result replay.
+
+  See [Custom lifecycle callbacks](../../documentation/topics/admission/custom-lifecycle.md).
+  """
 
   @type mode :: :pure | :replay_aware
   @type capabilities :: %{

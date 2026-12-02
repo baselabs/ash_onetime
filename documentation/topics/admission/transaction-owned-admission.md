@@ -6,15 +6,13 @@ SPDX-License-Identifier: MIT
 
 # Transaction-owned admission
 
-Available from `ash_onetime` 1.1.0.
-
-`AshOnetime.Transaction` is the public boundary for a host that already owns one authoritative
-Ecto transaction. It applies the same PostgreSQL-authoritative idempotency and nonce semantics
-without wrapping the host effect in an Ash action.
+Use `AshOnetime.Transaction` when application code already owns the Ecto transaction
+for a PostgreSQL effect. It reserves idempotency keys and consumes nonces directly
+inside that transaction.
 
 Admission and completion never start or commit a transaction. Those calls require an existing
-PostgreSQL `READ COMMITTED` transaction; the deadline read can also run outside one. Admission, the host mutation, its audit record, and the
-exact replay bytes therefore commit or roll back together.
+PostgreSQL `READ COMMITTED` transaction. The deadline read can also run outside one. Admission, the application
+mutation, and the replay bytes commit or roll back together.
 
 ## Idempotency
 
@@ -37,9 +35,7 @@ MyApp.Repo.transaction(fn ->
     {:execute, admission} ->
       exact_response_bytes = MyApp.Management.execute_and_encode!()
       :ok = Transaction.complete(admission, exact_response_bytes)
-      # The claim's durable address — persist it for correlation / external
-      # execute-recover peers (the one sanctioned accessor; Admission stays
-      # opaque):
+      # Keep the durable claim ID for application correlation.
       claim_uuid = Transaction.claim_id(admission)
       {:fresh, exact_response_bytes, claim_uuid}
 
@@ -90,10 +86,10 @@ Every verified fact must carry the exact nonce key. A collision returns
 `:nonce_already_used`. The nonce spend rolls back when the caller transaction rolls back.
 Optional `retain_for` (seconds) retains the claim beyond `max_age` without widening acceptance.
 It must be at least `max_age`; `retain_for + clock_skew` is bounded by 2,147,483,647 seconds.
-Omitting it preserves 1.5.0 behavior. Read the stored deadline with
+The default is `max_age`. Read the stored deadline with
 `Transaction.nonce_retention_deadline/2` using operation, partition, scope, key, and optional
 prefix. The read returns `{:ok, datetime}`, `:not_found`, or a typed error and needs no
-transaction. See the [executable retention example](one-time-nonces.md#retain-claims-longer-than-proof-acceptance).
+transaction. See the [executable retention example](../strategies/one-time-nonces.md#retain-claims-longer-than-proof-acceptance).
 
 ## Authority identity
 
@@ -119,7 +115,7 @@ mix ecto.migrate
 
 The upgrade backfills existing rows to `global`. Its down migration refuses while non-global
 claims or payloads exist, preventing a rollback from merging distinct authorities. See
-[Upgrading](upgrading.md) and [Operations](operations.md).
+[Upgrading](../operations/upgrading.md) and [Operations](../operations/operations.md).
 
 ## Operation holds
 
@@ -136,6 +132,6 @@ transaction cannot release an uncommitted hold on another connection; coordinate
 ordering with admission's commit.
 
 If the caller never releases, records remain forever by design. Monitor `Store.held_backlog/1`
-and the live doctor. See [Idempotency](idempotency.md#keep-an-open-operations-record) for the
+and the live doctor. See [Idempotency](../strategies/idempotency.md#keep-an-open-operation-s-record) for the
 Ash-native change and the DELETE guard's administrative boundary, and
-[Upgrading](upgrading.md#v1100--operation-holds-november-13-2026) for existing installations.
+[Upgrading](../operations/upgrading.md#database-migrations) for existing installations.

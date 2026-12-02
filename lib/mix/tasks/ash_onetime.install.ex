@@ -5,9 +5,11 @@
 if Code.ensure_loaded?(Igniter) do
   defmodule Mix.Tasks.AshOnetime.Install do
     @moduledoc """
-    Installs `ash_onetime` formatting and its deterministic migration.
+    Adds AshOnetime's formatter import and generates the installation migration.
 
-        mix igniter.install ash_onetime --repo MyApp.Repo
+    See [First protected action](../../../documentation/tutorials/get-started-with-ash-onetime.md).
+
+        mix igniter.install ash_onetime --repo MyApp.Repo --role-config my_app:maintenance_role
 
     Plug and Oban remain opt-in through `--with-plug` and `--with-oban`. Pass
     `--resource MyApp.MyResource` (repeatable) to wire `AshOnetime.Resource` into a resource
@@ -30,7 +32,7 @@ if Code.ensure_loaded?(Igniter) do
       #   strategy :idempotency | :one_time_nonce
       # end
       #
-      # See documentation/getting-started.md for the full protect-block shape.
+      # See documentation/tutorials/get-started-with-ash-onetime.md for the full protect-block shape.
     end
     """
 
@@ -45,6 +47,8 @@ if Code.ensure_loaded?(Igniter) do
           claims: :string,
           claim_partitions: :integer,
           partition_start: :string,
+          role_config: :string,
+          status_role_config: :string,
           timestamp: :string,
           with_plug: :boolean,
           with_oban: :boolean
@@ -60,11 +64,12 @@ if Code.ensure_loaded?(Igniter) do
 
       with {:ok, hash_partitions} <- claim_partitions(options),
            {:ok, partition_start} <- partition_start(options[:partition_start]),
-           {:ok, timestamp} <- migration_timestamp(options[:timestamp]) do
+           {:ok, timestamp} <- migration_timestamp(options[:timestamp]),
+           {:ok, role_options} <- migration_roles(options) do
         source =
-          GenerateMigrations.render(repo,
-            hash_partitions: hash_partitions,
-            partition_start: partition_start
+          GenerateMigrations.render(
+            repo,
+            role_options ++ [hash_partitions: hash_partitions, partition_start: partition_start]
           )
 
         path =
@@ -82,6 +87,12 @@ if Code.ensure_loaded?(Igniter) do
       else
         {:error, message} -> Igniter.add_issue(igniter, message)
       end
+    end
+
+    defp migration_roles(options) do
+      {:ok, GenerateMigrations.role_options(options)}
+    rescue
+      error in Mix.Error -> {:error, Exception.message(error)}
     end
 
     defp claim_partitions(options) do

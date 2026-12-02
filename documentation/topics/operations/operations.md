@@ -1,0 +1,194 @@
+<!--
+SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+
+SPDX-License-Identifier: MIT
+-->
+
+# Operations
+
+Operate the PostgreSQL claim store after installation. This guide covers planned
+cleanup, partition health, and checkout capacity for concurrent protected actions.
+
+## Install and schedule maintenance
+
+Set the role references to the OTP application and configuration keys used by your
+deployment. Both Igniter and the migration task accept `--role-config` and
+`--status-role-config`. Define the roles in PostgreSQL and supply their names in
+application configuration before running the migration.
+
+```elixir
+config :my_app, :maintenance_role, "store_maintenance"
+config :my_app, :status_roles, ["store_status"]
+```
+
+For manual generation, run the following commands. To opt into hash-partitioned claim
+tables, pass `--claims hash --claim-partitions COUNT`. Use `--fact-tables name1,name2`
+to generate [context boundary](../admission/context-boundary.md) fact tables.
+For existing stores, follow the [upgrade guide](upgrading.md).
+
+```sh
+mix ash_onetime.gen.migrations --repo MyApp.Repo --role-config my_app:maintenance_role --status-role-config my_app:status_roles
+mix ecto.migrate
+```
+
+Reference the same configuration keys in the install module.
+
+```elixir
+defmodule MyApp.Onetime do
+  use AshOnetime.Install, otp_app: :my_app
+
+  install do
+    repo MyApp.Repo
+    prefix "public"
+    maintenance_role {:config, :my_app, :maintenance_role}
+    status_roles {:config, :my_app, :status_roles}
+  end
+
+  maintenance do
+    runner :external
+  end
+end
+```
+
+Add `MyApp.Onetime` after `MyApp.Repo` in your supervision tree. Declare
+`install MyApp.Onetime` in each protected resource's `onetime` block. Pass
+`install: MyApp.Onetime` to `AshOnetime.Transaction.idempotency/2` and
+`AshOnetime.Transaction.nonce/2`. A context-multitenant resource uses its tenant's
+schema. For multiple schemas, declare `prefixes {Module, :function, []}` in place of
+`prefix`, and call `AshOnetime.Install.refresh(MyApp.Onetime)` after adding a schema.
+
+Use one command from a job scheduler, or call `AshOnetime.Maintenance.run(MyApp.Onetime)`
+from your release.
+
+```sh
+mix ash_onetime.maintain --install MyApp.Onetime
+mix ash_onetime.doctor --live --install MyApp.Onetime
+```
+
+For Oban, declare `runner :oban` and start the configured `oban_instance` before the install.
+Use `AshOnetime.Oban.config([MyApp.Onetime], oban_config)` on scheduling nodes. Any node
+that can lead needs the install's cron entry. A queue-only or web-only node uses
+`peer: false`. Check the production configuration with
+`AshOnetime.Test.assert_maintenance_configured(MyApp.Onetime, oban_config)`.
+
+| Setting | Default and rule |
+|---|---|
+| Claim retention | Per protected action or Transaction call. Response retention follows the claim unless the action declares an earlier response expiry. |
+| `every` | One hour. Oban requires a cadence representable by a static cron expression. |
+| `overdue_after` | Twice `every`. A missed or falling-behind step affects readiness. |
+| `refuse_after` | Seven days. Must exceed `overdue_after`. |
+| `months_ahead` | Six months, within 1 to 24. Roll fills forward months and recovers rows from `_default`. |
+| `minimum_window` | Readiness requires contiguous coverage through one calendar month after the overdue horizon. The setting can raise that floor. |
+| `batch_size` | 500 rows per routine, within 1 to 10,000. |
+| `partition_limit` | Eight partitions per pass, within 1 to 128. |
+| `reap_after` | Seven days, with a one-day minimum. Size it above legitimate local processing. |
+| Prune lock budget | 2,000 ms. Set `:partition_prune_lock_timeout_ms` in the package configuration. |
+| `run_timeout_ms` | 65,000 ms for the four steps in each schema. Used by scheduled and direct runs. |
+| `status_timeout_ms` | 65,000 ms for each schema's status read. Used by refresh and direct reads. |
+
+Both budgets accept values from 5,001 through 2,147,483,647 ms. A caller can override
+the corresponding budget for each schema with `timeout:`. PostgreSQL uses the smaller
+of the statement cap and the remaining budget minus 5,000 ms.
+
+A pass rolls, cleans up, reaps, and prunes, in that order. Each step has its own
+transaction. The report lists counts, refusals, and duration per step and schema.
+`:prefixes` and `:steps` select subsets for operator runs. Check readiness with
+`AshOnetime.Maintenance.status/1` or `AshOnetime.Maintenance.ready?/1`.
+
+Status uses the database's last success or installation time. Admission refuses after
+`refuse_after` or when coverage falls below one calendar month ahead. A failed read keeps the
+last verified status for that schema through its earliest deadline. Other schemas
+continue to refresh. An unregistered schema returns `:maintenance_undeclared`.
+A registered schema without a current verdict returns `:maintenance_unverified`.
+
+## Operation holds
+
+A completed idempotency claim with `hold_reference` is retained regardless of `retain_until`.
+The caller must release it in the operation's settling transaction. If it never releases, the
+record and its payload are kept forever by design.
+
+External completion restarts retention from its statement time using the configured
+elapsed seconds. Hold release restarts the same elapsed window and preserves any later
+existing deadline. Both are independent of the connection's `TimeZone`, including daylight
+saving transitions; a configured day of 86,400 seconds remains 86,400 elapsed seconds.
+
+Monitor held operations:
+
+```elixir
+AshOnetime.Store.held_backlog(target)
+
+# {:ok, %{held_count: count, oldest_age_seconds: seconds_or_nil}}
+```
+
+The age is measured from the oldest held claim's admission. With no held claims it is `nil`.
+`mix ash_onetime.doctor --repo MyApp.Repo --live` prints the same figures and verifies the
+operation-hold column, validated CHECK, partial indexes, guard/cleanup definitions and ALWAYS
+firing modes on package triggers, including fact tables and partitions. Run it once for each
+runtime role using that role's database connection; it refuses owner-equivalent runtime roles
+and names them. It also names every event trigger with an untrusted function owner or holder,
+even when disabled. With
+row security applying to its current role (row security enabled and FORCE or a non-owner,
+without superuser/BYPASSRLS), it explicitly labels them **rows visible to this role, not an
+installation total**. The Store read likewise observes only visible rows. Use a maintenance
+role with the appropriate policy when an installation-wide view is needed.
+
+Cleanup and the DEFAULT drain exclude held rows; reap never selects complete rows. The
+BEFORE DELETE guard stops ordinary DELETEs even by an owner or superuser with SQLSTATE `23514`.
+Claims and nonce DELETE guards fire ALWAYS. In replica mode a writer able to SET to the
+relation owner may delete at once, leaving payload deletion to logical apply; all other
+writers still face the origin rules. Fact append-only triggers always refuse mutations.
+TRUNCATE, DROP and disabled triggers remain outside these guards.
+The payload prune retains an occupied month even when its held claim's deadline is long past.
+
+Existing installations need the [operation-hold upgrade](upgrading.md#database-migrations).
+References are unique within the installation's logical partition; release clears every visible
+claim sharing the reference, so use a UUID per operation. See
+[Idempotency](../strategies/idempotency.md#keep-an-open-operation-s-record) for the transaction and Ash change
+APIs and the settle-before-commit race.
+
+## Claim cleanup and forward response partitions
+
+The [maintenance guide](maintenance.md) describes the eligible claims for each step.
+Use the install's `reap_after` to set the local abandonment horizon above legitimate
+processing times. Observe backlog with `AshOnetime.Store.processing_backlog(target)`.
+It reports `processing_count` and `oldest_age_seconds`, with a nil age when empty.
+
+The payload table is range-partitioned by month. Roll creates forward months and
+recovers rows from `_default`, up to 24 months per call. It preserves claim locators,
+copies parent policies and flags, and restores the FORCE flag on `_default`. New
+children carry only owner privileges, including their column ACLs.
+
+Inspect coverage and the `_default` backlog with the live doctor. For scheduling and
+pool failures, use the [operational runbooks](../../how-to/operational-runbooks.md).
+
+## Runtime settings
+
+A context-multitenant prefix must be 1 to 63 bytes. PostgreSQL truncates identifiers at
+63 bytes, so admission refuses an invalid prefix with `:missing_prefix`.
+
+Configure a completed-response cache with `config :ash_onetime, :cache, MyCache` and set
+`:cache_timeout` in milliseconds. The default is `AshOnetime.Cache.None`. Implement
+`AshOnetime.Cache` to use another backend. See [Idempotency](../strategies/idempotency.md)
+for the authoritative cache checks.
+
+See [Phoenix integration](../../how-to/phoenix.md) for header extraction and
+[Telemetry](telemetry.md) for the event catalog.
+
+## DPoP replay fence operational characteristics
+
+A `:one_time_nonce` protection with `commit: :independent` needs a second connection from
+the same pool while the Ash action holds its connection. Size pool capacity for the action
+and its concurrent claims. A checkout failure refuses admission with `:checkout_unavailable`.
+
+The committed-claim worker's deadline is 30 seconds. Expiration emits
+`[:ash_onetime, :store_uncertainty]` with `result_class: :worker_timeout`. Disconnects
+and other unknown dispatches have separate classes and also fail closed. Use the
+[connection pool runbook](../../how-to/operational-runbooks.md#pool-saturation) to investigate.
+
+## Operational guides
+
+- [Maintenance](maintenance.md) explains eligibility and the durable recovery boundary.
+- [Row-level security](row-level-security.md) covers role setup, privileged routines, and pruning.
+- [Operational runbooks](../../how-to/operational-runbooks.md) cover backlog, discarded jobs,
+  checkout saturation, and database restores.
+- [Tokens and key custody](../strategies/tokens.md#verification-key-rotation) covers key rotation.

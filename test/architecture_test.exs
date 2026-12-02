@@ -13,6 +13,7 @@ defmodule AshOnetime.ArchitectureTest do
     AshOnetime.Callback,
     AshOnetime.Boundary,
     AshOnetime.Boundary.Change,
+    AshOnetime.Boundary.Change.Opts,
     AshOnetime.Boundary.Query,
     AshOnetime.Cache,
     AshOnetime.Cache.Config,
@@ -22,7 +23,9 @@ defmodule AshOnetime.ArchitectureTest do
     AshOnetime.Canonical,
     AshOnetime.Canonical.Decoder,
     AshOnetime.Change,
+    AshOnetime.Change.Opts,
     AshOnetime.Changes.ReleaseHold,
+    AshOnetime.Changes.ReleaseHold.Opts,
     AshOnetime.Clock,
     AshOnetime.Codec,
     AshOnetime.Codec.ActionResult,
@@ -36,6 +39,7 @@ defmodule AshOnetime.ArchitectureTest do
     AshOnetime.ExternalRecovery,
     AshOnetime.Fingerprint,
     AshOnetime.GenericAction,
+    AshOnetime.GenericAction.Opts,
     AshOnetime.Hold,
     AshOnetime.KeyCustody,
     AshOnetime.KeyCustody.Conformance,
@@ -193,9 +197,15 @@ defmodule AshOnetime.ArchitectureTest do
       read: 3,
       sorted_lock_tags: 1
     ],
-    AshOnetime.Changes.ReleaseHold => [atomic: 3, batch_change: 3, change: 3, init: 1],
+    AshOnetime.Changes.ReleaseHold => [
+      atomic: 3,
+      batch_change: 3,
+      change: 3,
+      init: 1,
+      opt_schema: 0
+    ],
     AshOnetime.Hold => [validate_reference: 1],
-    AshOnetime.Boundary.Change => [atomic: 3, batch_change: 3, change: 3, init: 1],
+    AshOnetime.Boundary.Change => [atomic: 3, batch_change: 3, change: 3, init: 1, opt_schema: 0],
     AshOnetime.Boundary.Query => [predicate: 2, validate: 1],
     AshOnetime.Admission => [
       bounded_callback_context: 1,
@@ -475,6 +485,7 @@ defmodule AshOnetime.ArchitectureTest do
       render_logical_partition_upgrade: 2,
       render_maintenance_upgrade: 2,
       render_operation_hold_upgrade: 2,
+      role_options: 1,
       run: 1,
       timestamp: 0
     ],
@@ -583,7 +594,7 @@ defmodule AshOnetime.ArchitectureTest do
   end
 
   test "AshOnetime.Error is a Splode error so its typed code survives the Ash pipeline" do
-    # AshOnetime.Error must be a Splode leaf of class :invalid.
+    # AshOnetime.Error must be a Splode leaf.
     # Ash must preserve its typed code through the error pipeline.
     # Load the module before checking exported functions.
     # An unloaded module otherwise appears to export nothing.

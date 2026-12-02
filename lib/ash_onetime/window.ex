@@ -6,6 +6,8 @@ defmodule AshOnetime.Window do
   @moduledoc """
   Inclusive acceptance windows and independent nonce retention deadlines.
 
+  See [Nonce retention](../../documentation/topics/strategies/one-time-nonces.md#retain-claims-longer-than-proof-acceptance).
+
   Acceptance uses `max_age`; cleanup uses `retain_for` (defaulting to `max_age`).
   Retention never widens acceptance.
   """

@@ -160,42 +160,146 @@ defmodule AshOnetime.MixProject do
   defp docs do
     [
       main: "readme",
-      source_ref: if(Version.parse!(@version).pre == [], do: "v#{@version}", else: "main"),
+      source_url_pattern: docs_source_url_pattern(),
       source_url: @source_url,
       extras: [
-        "README.md",
-        "documentation/getting-started.md",
-        "documentation/dsl.md",
-        "documentation/idempotency.md",
-        "documentation/one-time-nonces.md",
-        "documentation/tokens.md",
-        "documentation/external-effects.md",
-        "documentation/context-boundary.md",
-        "documentation/replay.md",
-        "documentation/custom-lifecycle.md",
-        "documentation/transaction-owned-admission.md",
-        "documentation/errors.md",
-        "documentation/operations.md",
-        "documentation/maintenance.md",
-        "documentation/security.md",
-        "documentation/recipes.md",
-        "documentation/phoenix.md",
-        "documentation/telemetry.md",
-        "documentation/upgrading.md",
-        "documentation/faq.md",
-        "documentation/livebooks/idempotency.livemd",
-        "documentation/livebooks/nonces.livemd",
-        "documentation/livebooks/external-recovery.livemd",
-        "documentation/livebooks/context-boundary.livemd",
+        {"README.md", title: "Home"},
+        "documentation/tutorials/get-started-with-ash-onetime.md",
+        {"documentation/livebooks/idempotency.livemd", filename: "idempotency-livebook"},
+        {"documentation/livebooks/nonces.livemd", filename: "nonces-livebook"},
+        {"documentation/livebooks/external-recovery.livemd", filename: "external-recovery-livebook"},
+        {"documentation/livebooks/context-boundary.livemd", filename: "context-boundary-livebook"},
+        "documentation/topics/about/what-is-ash-onetime.md",
+        "documentation/topics/about/faq.md",
+        "documentation/topics/strategies/idempotency.md",
+        "documentation/topics/strategies/one-time-nonces.md",
+        "documentation/topics/strategies/tokens.md",
+        "documentation/topics/strategies/replay.md",
+        "documentation/topics/admission/context-boundary.md",
+        "documentation/topics/admission/transaction-owned-admission.md",
+        "documentation/topics/admission/external-effects.md",
+        "documentation/topics/admission/custom-lifecycle.md",
+        "documentation/topics/operations/operations.md",
+        "documentation/topics/operations/maintenance.md",
+        "documentation/topics/operations/row-level-security.md",
+        "documentation/topics/operations/telemetry.md",
+        "documentation/topics/operations/upgrading.md",
+        "documentation/topics/security/security-model.md",
+        "documentation/topics/security/compatibility-and-security-floors.md",
+        "documentation/how-to/integration-recipes.md",
+        "documentation/how-to/payment-idempotency.md",
+        "documentation/how-to/webhook-deduplication.md",
+        "documentation/how-to/single-use-redemption-links.md",
+        "documentation/how-to/transactional-outbox.md",
+        "documentation/how-to/phoenix.md",
+        "documentation/how-to/operational-runbooks.md",
+        "documentation/reference/resource-dsl.md",
         {"documentation/dsls/DSL-AshOnetime.Resource.md",
          search_data: Spark.Docs.search_data_for(AshOnetime.Resource)},
         {"documentation/dsls/DSL-AshOnetime.Install.md",
          search_data: Spark.Docs.search_data_for(AshOnetime.Install.Dsl)},
-        "CONTRIBUTING.md",
-        "SECURITY.md",
+        "documentation/reference/errors.md",
         "usage-rules.md",
-        "CHANGELOG.md"
+        "CHANGELOG.md",
+        "CONTRIBUTING.md",
+        "SECURITY.md"
+      ],
+      groups_for_extras: [
+        Tutorials: ~r"^documentation/(tutorials|livebooks)/",
+        Overview: ~r"^documentation/topics/about/",
+        Strategies: ~r"^documentation/topics/strategies/",
+        Admission: ~r"^documentation/topics/admission/",
+        Operations: ~r"^documentation/topics/operations/",
+        Security: ~r"^documentation/topics/security/",
+        "How-to": ~r"^documentation/how-to/",
+        Reference: ~r"^(documentation/(reference|dsls)/|usage-rules\.md$)",
+        About: ["CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md"]
+      ],
+      groups_for_modules: [
+        Admission: [
+          AshOnetime,
+          AshOnetime.Error,
+          AshOnetime.Fingerprint,
+          AshOnetime.KeySource,
+          AshOnetime.Scope,
+          AshOnetime.Transaction,
+          AshOnetime.Boundary,
+          AshOnetime.Boundary.Change,
+          AshOnetime.Boundary.Query
+        ],
+        "Resource declarations": [
+          AshOnetime.Resource,
+          AshOnetime.Resource.Info,
+          AshOnetime.Resource.ContextBoundary,
+          AshOnetime.Resource.Protection,
+          AshOnetime.Resource.Recovery,
+          AshOnetime.Resource.Response,
+          AshOnetime.ReplaySafety,
+          AshOnetime.Hold,
+          AshOnetime.Changes.ReleaseHold
+        ],
+        "Responses and delivery": [
+          AshOnetime.Cache,
+          AshOnetime.Cache.Entry,
+          AshOnetime.Cache.Ets,
+          AshOnetime.Cache.None,
+          AshOnetime.Codec,
+          AshOnetime.Codec.ActionResult,
+          AshOnetime.Codec.JSON,
+          AshOnetime.Codec.Resource,
+          AshOnetime.Delivery,
+          AshOnetime.Producer,
+          AshOnetime.ResponseClassifier
+        ],
+        "External recovery": [
+          AshOnetime.ExternalEffect,
+          AshOnetime.Recovery,
+          AshOnetime.Recovery.Page,
+          AshOnetime.Recovery.Pending,
+          AshOnetime.Recovery.Result,
+          AshOnetime.Recovery.Run,
+          AshOnetime.RecoveryContext,
+          AshOnetime.RecoveryInput
+        ],
+        "Tokens and verification": [
+          AshOnetime.Canonical,
+          AshOnetime.Clock,
+          AshOnetime.KeyCustody,
+          AshOnetime.KeyCustody.Conformance,
+          AshOnetime.KeyCustody.Local,
+          AshOnetime.KeyCustody.Local.Material,
+          AshOnetime.Signer,
+          AshOnetime.Signer.Ed25519,
+          AshOnetime.Signer.HMAC,
+          AshOnetime.Token,
+          AshOnetime.Verified,
+          AshOnetime.Verifier,
+          AshOnetime.Window
+        ],
+        Integrations: [
+          AshOnetime.Plug,
+          AshOnetime.Telemetry,
+          AshOnetime.Oban,
+          AshOnetime.Oban.MaintenanceWorker,
+          AshOnetime.Test
+        ],
+        Maintenance: [
+          AshOnetime.Install,
+          AshOnetime.Maintenance,
+          AshOnetime.Maintenance.Report,
+          AshOnetime.Maintenance.Status
+        ]
       ]
     ]
+  end
+
+  defp docs_source_url_pattern do
+    with true <- File.exists?(".git"),
+         git when is_binary(git) <- System.find_executable("git"),
+         {sha, 0} <- System.cmd(git, ["rev-parse", "--verify", "HEAD"]) do
+      "#{@source_url}/blob/#{String.trim(sha)}/%{path}#L%{line}"
+    else
+      _ -> nil
+    end
   end
 end

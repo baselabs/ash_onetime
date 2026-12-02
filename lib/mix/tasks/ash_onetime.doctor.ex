@@ -6,6 +6,8 @@ defmodule Mix.Tasks.AshOnetime.Doctor do
   @moduledoc """
   Checks the Ash security floor and reports installation health.
 
+  See [Operations](../../../documentation/topics/operations/operations.md).
+
       mix ash_onetime.doctor --live --install MyApp.Onetime
 
   The live install check reports the same readiness verdict as
@@ -53,9 +55,11 @@ defmodule Mix.Tasks.AshOnetime.Doctor do
         [
           &check_ash_floor/0,
           fn -> check_prefix(prefix) end,
-          fn -> if options[:live],
+          fn ->
+            if options[:live],
               do: check_schema(repo, prefix, Keyword.take(options, [:timeout])),
-              else: :ok end
+              else: :ok
+          end
         ]
       end
 
@@ -507,7 +511,7 @@ defmodule Mix.Tasks.AshOnetime.Doctor do
     if Enum.any?(verdicts, &match?({:fail, _}, &1)) do
       Mix.shell().error(
         "      The schema is not current for this package version — run the outstanding " <>
-          "ash_onetime migrations (see documentation/upgrading.md)."
+          "ash_onetime migrations (see documentation/topics/operations/upgrading.md)."
       )
 
       :fail

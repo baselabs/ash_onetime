@@ -6,6 +6,8 @@ defmodule AshOnetime.Cache.Ets do
   @moduledoc """
   Bounded, TTL-aware ETS cache for completed responses.
 
+  See [Response configuration](../../../documentation/topics/strategies/idempotency.md#response-configuration).
+
   Entries carry monotonic expiry deadlines. `get/1` rejects and lazily deletes expired
   entries; `put/3` evicts the oldest deadline when the entry cap is reached.
   PostgreSQL remains authoritative: `AshOnetime.Cache` validates every returned entry.
@@ -44,6 +46,7 @@ defmodule AshOnetime.Cache.Ets do
 
   @table __MODULE__
   @default_max_entries 10_000
+  @options Spark.Options.new!(max_entries: [type: :pos_integer, default: @default_max_entries])
 
   # The table stores entries as `{key, %Entry{}, expiry_monotonic}` plus a `{:__config__, n}`
   # row carrying the max-entries cap. The owning GenServer is the table owner and its only
@@ -82,18 +85,20 @@ defmodule AshOnetime.Cache.Ets do
 
     * `:max_entries` — the bounded entry cap (default 10_000).
 
-  Returns `{:ok, pid}` or `{:error, {:already_started, pid}}`.
+  Returns `{:ok, pid}`, `{:error, {:already_started, pid}}`, or a Spark option error.
   """
-  @spec start_link(keyword()) :: GenServer.on_start()
+  @spec start_link(keyword()) ::
+          GenServer.on_start() | {:error, Spark.Options.ValidationError.t()}
   def start_link(opts \\ []) do
-    max_entries = Keyword.get(opts, :max_entries, @default_max_entries)
-    GenServer.start_link(__MODULE__, max_entries, name: @table)
+    with {:ok, options} <- Spark.Options.validate(opts, @options) do
+      GenServer.start_link(__MODULE__, options[:max_entries], name: @table)
+    end
   end
 
   @doc """
   Returns the configured max-entries cap.
   """
-  @spec max_entries() :: non_neg_integer()
+  @spec max_entries() :: pos_integer()
   def max_entries do
     case :ets.lookup(@table, :__config__) do
       [{:__config__, max_entries}] -> max_entries
@@ -197,7 +202,7 @@ defmodule AshOnetime.Cache.Ets do
 
   defp maybe_evict(cap) do
     # Subtract 1 for the :__config__ row that is not a cache entry.
-    if cap > 0 and :ets.info(@table, :size) - 1 >= cap, do: evict_oldest(), else: :ok
+    if :ets.info(@table, :size) - 1 >= cap, do: evict_oldest(), else: :ok
   end
 
   defp evict_oldest do

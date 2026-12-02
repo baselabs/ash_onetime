@@ -2,13 +2,13 @@
 #
 # SPDX-License-Identifier: MIT
 
-Code.require_file("package_entries.exs", __DIR__)
 Code.require_file("reference_projects.exs", __DIR__)
 
 defmodule AshOnetime.PackageCheck do
   @moduledoc false
 
   @outer_entries ["CHECKSUM", "VERSION", "contents.tar.gz", "metadata.config"]
+  @forbidden_prefixes ["_build/", "config/", "deps/", "scripts/", "test/"]
   @required_entries [
     "LICENSE",
     "README.md",
@@ -16,17 +16,178 @@ defmodule AshOnetime.PackageCheck do
     "CONTRIBUTING.md",
     "SECURITY.md",
     "usage-rules.md",
-    "documentation/dsl.md",
-    "documentation/idempotency.md",
-    "documentation/one-time-nonces.md",
-    "documentation/external-effects.md",
-    "documentation/operations.md",
-    "documentation/security.md",
+    "documentation/reference/resource-dsl.md",
+    "documentation/topics/strategies/idempotency.md",
+    "documentation/topics/strategies/one-time-nonces.md",
+    "documentation/topics/admission/external-effects.md",
+    "documentation/topics/operations/operations.md",
+    "documentation/topics/security/security-model.md",
     "documentation/dsls/DSL-AshOnetime.Resource.md",
-    "documentation/dsls/DSL-AshOnetime.Install.md"
+    "documentation/dsls/DSL-AshOnetime.Install.md",
+    "documentation/reference/errors.md"
   ]
   @secret_literal ~r/\b(?:api[_-]?key|password|private[_-]?key|secret)\s*[:=]\s*["'][^"']+["']/i
   @provider_crypto ~r/defmodule\s+\S*(?:Stripe|GitHub|Slack|Twilio)\S*(?:Signature|Verifier)/i
+  @ex_doc_files ~w(.build .build.markdown .build.epub 404.html api-reference.html
+    api-reference.md index.html llms.txt release.json search.html)
+  @html_tags ~r{<!--.*?-->|<(?:script|style)\b[^>]*>.*?</(?:script|style)\s*>|<[a-z][a-z0-9:-]*(?=[\s/>])((?:[^"'<>]|"[^"]*"|'[^']*')*)>}is
+  @html_attributes ~r{([^\s/="'<>]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'=<>\x60]+))?}
+
+  def run(["--docs", archive]) do
+    config = Mix.Project.config()
+    app = config[:app]
+
+    {:ok, [{:application, ^app, application}]} =
+      :file.consult(~c"#{Mix.Project.app_path()}/ebin/#{app}.app")
+
+    check_docs!(archive, config[:docs].()[:extras], application[:modules], app)
+    IO.puts("docs archive files and links verified")
+  end
+
+  def run(arguments), do: main(arguments)
+
+  def check_docs!(archive, extras, modules, app) do
+    entries = docs_entries!(archive)
+    expected_extras = Enum.flat_map(extras, &extra_files/1)
+    module_files = for module <- modules, ext <- [".html", ".md"], do: inspect(module) <> ext
+    allowed = MapSet.new(@ex_doc_files ++ ["#{app}.epub" | expected_extras] ++ module_files)
+
+    for entry <- Enum.sort(Map.keys(entries)) do
+      unless MapSet.member?(allowed, entry) or
+               Regex.match?(~r{\Adist/[^/]+\.(?:css|js|woff2)\z}, entry),
+        do: raise("unexpected docs archive file: #{entry}")
+    end
+
+    for entry <- ["index.html" | expected_extras] do
+      unless Map.has_key?(entries, entry), do: raise("missing docs archive file: #{entry}")
+    end
+
+    pages =
+      for {path, html} <- entries, Path.extname(path) == ".html", into: %{} do
+        {path, html_links(html)}
+      end
+
+    for {path, page} <- Enum.sort(pages), href <- page.hrefs do
+      check_href!(path, href, entries, pages)
+    end
+
+    :ok
+  end
+
+  defp docs_entries!(archive) do
+    case :erl_tar.extract(String.to_charlist(archive), [:compressed, :memory]) do
+      {:ok, entries} ->
+        Map.new(entries, fn {path, bytes} ->
+          {path |> List.to_string() |> String.replace_prefix("./", ""), bytes}
+        end)
+        |> assert_unique_entries!(length(entries))
+
+      {:error, reason} ->
+        raise "cannot unpack docs archive #{archive}: #{inspect(reason)}"
+    end
+  end
+
+  defp assert_unique_entries!(entries, count) when map_size(entries) == count, do: entries
+  defp assert_unique_entries!(_entries, _count), do: raise("duplicate docs archive files")
+
+  defp extra_files({source, options}) do
+    if Keyword.has_key?(options, :url) do
+      []
+    else
+      name = Keyword.get_lazy(options, :filename, fn -> extra_name(source) end)
+
+      extensions =
+        if Path.extname(source) == ".livemd", do: [".html", ".md", ".livemd"], else: [".html", ".md"]
+
+      Enum.map(extensions, &(name <> &1))
+    end
+  end
+
+  defp extra_files(source), do: extra_files({source, []})
+
+  # ExDoc uses the basename slug when an extra does not set :filename.
+  defp extra_name(source) do
+    source
+    |> Path.basename()
+    |> Path.rootname()
+    |> String.replace(~r/\W+/u, "-")
+    |> String.trim("-")
+    |> String.downcase()
+  end
+
+  defp html_links(html) do
+    for [attributes] <- Regex.scan(@html_tags, html, capture: [1]),
+        [name, value] <- Regex.scan(@html_attributes, attributes, capture: :all_but_first),
+        reduce: %{ids: MapSet.new(), hrefs: []} do
+      page ->
+        case String.downcase(name) do
+          "id" -> %{page | ids: MapSet.put(page.ids, attribute_value(value))}
+          "href" -> %{page | hrefs: [attribute_value(value) | page.hrefs]}
+          _ -> page
+        end
+    end
+  end
+
+  defp attribute_value(<<quote, value::binary>>) when quote in [?", ?'],
+    do: decode_entities(binary_part(value, 0, byte_size(value) - 1))
+
+  defp attribute_value(value), do: decode_entities(value)
+
+  defp decode_entities(value) do
+    Regex.replace(~r/&(?:amp|quot|apos|lt|gt|#\d+|#[xX][0-9a-fA-F]+);/, value, fn
+      "&amp;" -> "&"
+      "&quot;" -> "\""
+      "&apos;" -> "'"
+      "&lt;" -> "<"
+      "&gt;" -> ">"
+      <<"&#", x, code::binary>> when x in [?x, ?X] -> decode_codepoint(code, 16)
+      <<"&#", code::binary>> -> decode_codepoint(code, 10)
+    end)
+  end
+
+  defp decode_codepoint(code, base) do
+    codepoint = code |> String.trim_trailing(";") |> String.to_integer(base)
+
+    if codepoint in 1..0x10FFFF and codepoint not in 0xD800..0xDFFF,
+      do: <<codepoint::utf8>>,
+      else: "�"
+  end
+
+  defp check_href!(path, href, entries, pages) do
+    uri = URI.parse(String.trim(href))
+    link_path = URI.decode(uri.path || "")
+
+    if Regex.match?(~r{(?:\A|/)blob/main(?:/|\z)}, link_path),
+      do: raise("blob/main link in #{path}: #{href}")
+
+    if is_nil(uri.scheme) and is_nil(uri.authority) do
+      target = local_target(path, link_path)
+
+      unless Map.has_key?(entries, target),
+        do: raise("missing docs link target in #{path}: #{href}")
+
+      if uri.fragment not in [nil, ""] do
+        fragment = URI.decode(uri.fragment)
+        ids = get_in(pages, [target, :ids]) || MapSet.new()
+
+        unless MapSet.member?(ids, fragment),
+          do: raise("missing docs link anchor in #{path}: #{href}")
+      end
+    end
+  end
+
+  defp local_target(path, ""), do: path
+
+  defp local_target(path, link_path) do
+    absolute =
+      if String.starts_with?(link_path, "/"), do: link_path, else: "/#{Path.dirname(path)}/#{link_path}"
+
+    target = absolute |> Path.expand() |> String.trim_leading("/")
+
+    if target == "" or String.ends_with?(link_path, "/"),
+      do: Path.join(target, "index.html"),
+      else: target
+  end
 
   def main(arguments) do
     archive = archive!(arguments)
@@ -68,7 +229,8 @@ defmodule AshOnetime.PackageCheck do
   end
 
   defp archive!([archive]), do: archive
-  defp archive!(_arguments), do: raise("usage: mix run scripts/check_package.exs ARCHIVE")
+  defp archive!(_arguments),
+    do: raise("usage: check_package.exs ARCHIVE | --docs DOCS_ARCHIVE")
 
   defp assert_outer!(archive) do
     archive
@@ -106,7 +268,7 @@ defmodule AshOnetime.PackageCheck do
     end
 
     for entry <- entries do
-      case AshOnetime.PackageEntries.refusal(entry) do
+      case entry_refusal(entry) do
         nil -> :ok
         refusal -> raise refusal
       end
@@ -125,6 +287,19 @@ defmodule AshOnetime.PackageCheck do
 
     license = File.read!(Path.join(package, "LICENSE"))
     unless license =~ "MIT License", do: raise("LICENSE is not the MIT license")
+  end
+
+  def entry_refusal(entry) do
+    cond do
+      Enum.any?(@forbidden_prefixes, &String.starts_with?(entry, &1)) ->
+        "forbidden dev/test entry in package: #{entry}"
+
+      Enum.any?(Path.split(entry), &String.starts_with?(&1, ".")) ->
+        "forbidden hidden entry in package: #{entry}"
+
+      true ->
+        nil
+    end
   end
 
   defp smoke_consumer!(package, temporary) do
@@ -279,5 +454,3 @@ defmodule AshOnetime.PackageCheck do
   defp digest_file(path), do: path |> File.read!() |> then(&:crypto.hash(:sha256, &1))
   defp unique, do: System.unique_integer([:positive, :monotonic])
 end
-
-AshOnetime.PackageCheck.main(System.argv())

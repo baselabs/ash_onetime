@@ -36,3 +36,21 @@ defmodule AshOnetime.CompileFixture.Stamp do
     attribute :token, :string, public?: true
   end
 end
+
+defmodule AshOnetime.CompileFixture.ReturnedStruct do
+  use Ash.Type.NewType,
+    subtype_of: :struct,
+    constraints: [instance_of: AshOnetime.CompileFixture.Returned]
+end
+
+defmodule AshOnetime.CompileFixture.RecursiveReturn do
+  use Ash.Type.NewType,
+    subtype_of: :union,
+    lazy_init?: true,
+    constraints: [
+      types: [
+        child: [type: AshOnetime.CompileFixture.RecursiveReturn, init?: false],
+        record: [type: AshOnetime.CompileFixture.ReturnedStruct]
+      ]
+    ]
+end

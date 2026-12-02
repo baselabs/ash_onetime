@@ -201,6 +201,26 @@ defmodule AshOnetime.CompileFixture.MatrixCases do
     executing_only_return({:array, :struct}, items: [instance_of: CompileFixture.Returned])
   end
 
+  defp definition(:executing_only_new_type_attribute) do
+    executing_only_return(CompileFixture.ReturnedStruct, [])
+  end
+
+  defp definition(:executing_only_new_type_array_attribute) do
+    executing_only_return({:array, CompileFixture.ReturnedStruct}, [])
+  end
+
+  defp definition(:executing_only_union_calculation) do
+    executing_only_return(:union, union_constraints(), :label)
+  end
+
+  defp definition(:executing_only_union_array_calculation) do
+    executing_only_return({:array, :union}, [items: union_constraints()], :label)
+  end
+
+  defp definition(:executing_only_recursive_union_attribute) do
+    executing_only_return(CompileFixture.RecursiveReturn, [])
+  end
+
   defp definition(:executing_only_uncompiled_return) do
     executing_only_return(:struct, instance_of: CompileFixture.UncompiledReturn)
   end
@@ -254,6 +274,26 @@ defmodule AshOnetime.CompileFixture.MatrixCases do
 
   defp definition(:executing_only_embedded_generic) do
     {[actions: :executing_only], executing_only_generic(:stamp, executing_only: [:secret])}
+  end
+
+  defp definition(:executing_only_new_type_generic) do
+    executing_only_return(CompileFixture.ReturnedStruct, [], :secret)
+  end
+
+  defp definition(:executing_only_new_type_array_generic) do
+    executing_only_return({:array, CompileFixture.ReturnedStruct}, [], :secret)
+  end
+
+  defp definition(:executing_only_union_generic) do
+    executing_only_return(:union, union_constraints(), :secret)
+  end
+
+  defp definition(:executing_only_union_array_generic) do
+    executing_only_return({:array, :union}, [items: union_constraints()], :secret)
+  end
+
+  defp definition(:executing_only_recursive_union_generic) do
+    executing_only_return(CompileFixture.RecursiveReturn, [], :secret)
   end
 
   # §2.7.6: a generic action's response fields are validated against the persisted
@@ -511,9 +551,19 @@ defmodule AshOnetime.CompileFixture.MatrixCases do
     )
   end
 
-  defp executing_only_return(type, constraints) do
+  defp executing_only_return(type, constraints, name \\ :token) do
     {[actions: {:executing_only_return, {type, constraints}}],
-     executing_only_generic(:issue, executing_only: [:token])}
+     executing_only_generic(:issue, executing_only: [name])}
+  end
+
+  defp union_constraints do
+    [
+      types: [
+        text: [type: :string],
+        stamp: [type: CompileFixture.Stamp],
+        record: [type: :struct, constraints: [instance_of: CompileFixture.Returned]]
+      ]
+    ]
   end
 
   defp returned(action, fields) do

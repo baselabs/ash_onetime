@@ -8,7 +8,10 @@ SPDX-License-Identifier: MIT
 livebook:{"persist_outputs":true}
 -->
 
-# One-time nonces — at-most-once admission
+# One-time nonces Livebook
+
+Spend a signed proof against PostgreSQL, observe reuse rejection, and compare
+action-owned and independent nonce commits.
 
 ```elixir
 Mix.install(
@@ -23,11 +26,11 @@ Mix.install(
 ## What this notebook covers
 
 A one-time nonce protects a request against replay. The first spend of a verified proof
-succeeds; every reuse is rejected. There is no stored result to replay — only a fail-closed
+succeeds and reuse is rejected. The proof has a fail-closed
 spend. Use this when an action must run *at most once* even if the client retries (single-use
 redemptions, anti-replay of a captured request).
 
-This notebook walks through the spend and the reuse rejection — against a real PostgreSQL.
+This notebook walks through the spend and the reuse rejection against PostgreSQL.
 
 > Requires Elixir 1.20+, Ash 3.38.1+, DBConnection 2.10.3+, Postgrex 0.22.4+, and
 > PostgreSQL 18 reachable at `DATABASE_URL`. Use a development database where you can create and remove
@@ -320,7 +323,7 @@ tampered = Base.url_encode64(changed_payload, padding: false) <> "." <> encoded_
 ## Keep the spend after body failure (`commit: :independent`)
 
 By default the nonce spend commits **inside** the action's transaction, so an action-body
-failure rolls the spend back — correct when a retry will bear a fresh proof. For
+failure rolls the spend back. For
 [RFC 9449 (DPoP)](https://datatracker.ietf.org/doc/html/rfc9449#section-11.1) §11.1 replay
 protection, declare `commit: :independent` so the claim commits in its own transaction **before**
 the body runs. A DPoP verifier must separately validate the complete RFC proof; this
@@ -380,7 +383,7 @@ defmodule AshOnetimeDemo.RedeemableFail do
 end
 ```
 
-The body fails, but the spend survived — a retry with the same proof is rejected:
+The body fails after the spend commits. A retry with the same proof is rejected.
 
 ```elixir
 failing_proof = sign_proof.("independent-proof")
@@ -417,8 +420,8 @@ AshOnetime.Error.code(retry)
 :nonce_already_used
 ```
 
-See ADR-0003 (Independent-commit nonce) for the contract and the
-[operations guide](../operations.md#dpop-replay-fence-operational-characteristics) for
+See the [nonce guide](../topics/strategies/one-time-nonces.md) for the contract and the
+[operations guide](../topics/operations/operations.md#dpop-replay-fence-operational-characteristics) for
 pool-sizing notes.
 
 ## Clean up
@@ -438,7 +441,7 @@ File.rm_rf!(temp)
 
 ## Where to next
 
-- [Idempotency](idempotency.livemd) — safe retries with stored-result replay.
-- [External effects and recovery](external-recovery.livemd) — committing side effects safely.
+- [Idempotency](idempotency.livemd)
+- [External effects and recovery](external-recovery.livemd)
 - [One-time nonces guide](https://hexdocs.pm/ash_onetime/one-time-nonces.html).
-- [Transaction-owned admission](https://hexdocs.pm/ash_onetime/transaction-owned-admission.html) — spend nonces inside a host-owned transaction.
+- [Transaction-owned admission](../topics/admission/transaction-owned-admission.md)

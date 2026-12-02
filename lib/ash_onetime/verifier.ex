@@ -4,14 +4,12 @@
 
 defmodule AshOnetime.Verifier do
   @moduledoc """
-  Behavior contract for trusted local verification callbacks.
+  Verifies raw action input and returns trusted local nonce facts.
 
-  The `context` map passed to `verify/2` is the BOUNDED callback context: `%{resource:,
-  action:}` — exactly the trusted local facts the admission path derives itself. Caller-
-  supplied context (actor, tenant, etc.) is NOT forwarded (AGENTS.md: "verification
-  callbacks return trusted local facts; action input cannot supply pre-verified facts"). If
-  a future callback needs actor-binding, that is a deliberate, separately-approved decision,
-  not a latent affordance shipped by the bounded context.
+  See [One-time nonces](../../documentation/topics/strategies/one-time-nonces.md).
+
+  The context passed to `verify/2` contains the protected resource and action.
+  Bind proofs to application-owned authority before invoking the protected action.
 
   Verifiers and minters run in supervised, unlinked workers outside the caller's
   transaction. The default deadline is 5,000 ms (`:callback_timeout_ms` application

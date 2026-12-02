@@ -6,6 +6,8 @@ defmodule AshOnetime.Telemetry do
   @moduledoc """
   Emits the closed, value-free telemetry surface for keyed-effect admission.
 
+  See [Telemetry](../../documentation/topics/operations/telemetry.md).
+
   ## Out-of-the-box metrics attachment
 
   The library emits events but does NOT attach a handler — a fresh application sees nothing
@@ -16,7 +18,7 @@ defmodule AshOnetime.Telemetry do
   downstream `[:ash_onetime, event, :metric]` event carrying the same atoms-only metadata and
   a normalized `:count` or `:duration` measurement. It does NOT depend on `telemetry_metrics`;
   attach your own `Telemetry.Metrics` reporter or custom aggregator to the `:metric` stream —
-  `documentation/telemetry.md` carries the runnable example.
+  The guide includes metric definitions and the complete event catalog.
 
       # in your application startup, once per VM
       AshOnetime.Telemetry.attach()
@@ -355,10 +357,7 @@ defmodule AshOnetime.Telemetry do
   def handler_id(name), do: "#{@default_handler_id}-#{inspect(name)}"
 
   @doc """
-  Attaches the default metrics handler to the closed `[:ash_onetime, *]` event surface —
-  all 13 events, no silent drops: the 12 admission/business events and the
-  `:uncertain_exception` diagnosis event (its `%{strategy:, phase:, exception:}` metadata
-  forwards unchanged, normalized to `count: 1`).
+  Attaches the default metrics handler to all 13 AshOnetime events.
 
   The handler re-emits each event as a downstream `[:ash_onetime, event, :metric]` event
   carrying the same atoms-only metadata and a normalized `:count` or `:duration` measurement.
@@ -369,8 +368,8 @@ defmodule AshOnetime.Telemetry do
   The handler is a pure router — it adds no state and emits nothing the upstream validator did
   not already permit, so the value-free guarantee is preserved. It does NOT depend on
   `telemetry_metrics`; a consumer running a `Telemetry.Metrics` reporter declares the metric
-  definitions in their own `MyApp.Telemetry` (see the `documentation/telemetry.md` runnable
-  example for the canonical counter/summary definitions).
+  definitions in their own application. See
+  [Metrics handler](../../documentation/topics/operations/telemetry.md#metrics-handler).
 
   Idempotent per `name` — safe to call once at boot; a second attach with the same name
   returns `{:error, :already_exists}` without detaching the first.

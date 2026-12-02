@@ -17,4 +17,4 @@ Cleanup, reap, and partition creation use separate queues: `ash_onetime_cleanup`
 Monitor discarded jobs on those queues; a discarded roll requires repair with
 `mix ash_onetime.roll_partitions --repo MyApp.Repo` and investigation of contention.
 Claim cleanup enforces retention; rolling and pruning keep monthly storage manageable.
-See [Operations](../../documentation/operations.md) for discard queries and pool triage.
+See [Operations](../../documentation/topics/operations/operations.md) for discard queries and pool triage.

@@ -58,6 +58,7 @@ defmodule AshOnetime.Store.Postgres do
       :prefix,
       :install,
       :logical_partition,
+      :query_timeout,
       context_multitenant?: false
     ]
 
@@ -67,6 +68,7 @@ defmodule AshOnetime.Store.Postgres do
             prefix: binary() | nil,
             install: module() | nil,
             logical_partition: binary(),
+            query_timeout: timeout() | nil,
             context_multitenant?: boolean()
           }
   end
@@ -308,6 +310,8 @@ defmodule AshOnetime.Store.Postgres do
     do: Result.failure(:invalid_request, :not_started, :not_applicable)
 
   defp committed_outcome_transaction(target, claim, outcome, lock_timeout_ms) do
+    target = %{target | query_timeout: nil}
+
     with_dynamic_repo(target, fn ->
       with_worker_deadline(target, fn ->
         target.repo_module.transaction(
@@ -783,12 +787,13 @@ defmodule AshOnetime.Store.Postgres do
       ", NULL::bytea, " <> outcome
   end
 
-  # The committed completion of one exact claim, read outside any transaction so only
-  # committed rows are visible: `:complete` when the claim row with this id is complete,
-  # `:absent` otherwise (rolled back, still processing, or another attempt's row).
+  # Read committed completion in a separate transaction. The exact complete row
+  # returns `:complete`. A missing row or a different attempt returns `:absent`.
   @spec committed_completion(Target.t(), Claim.t()) :: :complete | :absent | Result.t()
   def committed_completion(%Target{} = target, %Claim{strategy: :idempotency, id: id} = claim)
       when is_binary(id) do
+    target = %{target | query_timeout: nil}
+
     with_checkout(target, fn ->
       if target.repo_module.in_transaction?() do
         Result.failure(:in_transaction, :not_started, :open)
@@ -1512,6 +1517,8 @@ defmodule AshOnetime.Store.Postgres do
   end
 
   defp committed_claim_transaction(target, request, lock_timeout_ms) do
+    target = %{target | query_timeout: nil}
+
     with_dynamic_repo(target, fn ->
       with_worker_deadline(target, fn ->
         run_committed_claim_transaction(target, request, lock_timeout_ms)
@@ -2199,7 +2206,13 @@ defmodule AshOnetime.Store.Postgres do
   defp with_checkout_deadline(target, options, callback) do
     inherited = Process.get(query_deadline_key(target))
 
-    case {inherited, Keyword.fetch(options, :timeout)} do
+    timeout_option =
+      case Keyword.fetch(options, :timeout) do
+        :error when not is_nil(target.query_timeout) -> {:ok, target.query_timeout}
+        option -> option
+      end
+
+    case {inherited, timeout_option} do
       {nil, :error} ->
         %{opts: defaults} = Ecto.Adapter.lookup_meta(target.dynamic_repo)
         timeout = Keyword.get(defaults, :timeout, @ecto_query_timeout)

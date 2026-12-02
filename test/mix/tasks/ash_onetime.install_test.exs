@@ -36,7 +36,11 @@ defmodule Mix.Tasks.AshOnetime.InstallTest do
         "--partition-start",
         Date.to_iso8601(@partition_start),
         "--with-plug",
-        "--with-oban"
+        "--with-oban",
+        "--role-config",
+        "test:maintenance_role",
+        "--status-role-config",
+        "test:status_roles"
       ])
 
     assert igniter.issues == []
@@ -53,7 +57,9 @@ defmodule Mix.Tasks.AshOnetime.InstallTest do
     rendered =
       GenerateMigrations.render(Test.Repo,
         partition_start: @partition_start,
-        hash_partitions: nil
+        hash_partitions: nil,
+        maintenance_role: {:config, :test, :maintenance_role},
+        status_roles: {:config, :test, :status_roles}
       )
 
     assert Code.string_to_quoted!(migration) == Code.string_to_quoted!(rendered)
@@ -72,7 +78,11 @@ defmodule Mix.Tasks.AshOnetime.InstallTest do
         "--partition-start",
         Date.to_iso8601(@partition_start),
         "--with-plug",
-        "--with-oban"
+        "--with-oban",
+        "--role-config",
+        "test:maintenance_role",
+        "--status-role-config",
+        "test:status_roles"
       ])
 
     assert diff(rerun) == ""

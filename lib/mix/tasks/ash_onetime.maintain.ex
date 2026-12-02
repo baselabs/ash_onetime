@@ -7,6 +7,8 @@ defmodule Mix.Tasks.AshOnetime.Maintain do
   @moduledoc """
   Runs the maintenance pass for an installation.
 
+  See [Operations](../../../documentation/topics/operations/operations.md#install-and-schedule-maintenance).
+
       mix ash_onetime.maintain --install MyApp.Onetime
 
   `--timeout` sets the run budget per schema in milliseconds.
@@ -20,6 +22,7 @@ defmodule Mix.Tasks.AshOnetime.Maintain do
   @impl Mix.Task
   def run(arguments) do
     Mix.Task.run("compile")
+
     {options, positional, invalid} =
       OptionParser.parse(arguments, strict: [install: :string, timeout: :integer])
 

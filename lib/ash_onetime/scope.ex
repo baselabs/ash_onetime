@@ -6,10 +6,10 @@ defmodule AshOnetime.Scope do
   @moduledoc """
   Closed, explicit scope algebra for collision isolation.
 
-  The `context` map passed to the `resolve/2` callback is the BOUNDED callback context:
-  `%{resource:, action:}` — the trusted local facts the admission path derives itself
-  (AGENTS.md: "verification callbacks return trusted local facts"). Caller-supplied context
-  (actor, tenant, etc.) is NOT forwarded; see `AshOnetime.Verifier` for the same contract.
+  See [Resource DSL](../../documentation/reference/resource-dsl.md).
+
+  The `resolve/2` callback receives a bounded context containing the protected resource
+  and action. See `AshOnetime.Verifier` for the corresponding verification contract.
   """
 
   @max_components 16

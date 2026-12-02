@@ -4,7 +4,10 @@
 
 defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
   @moduledoc """
-  Generates the PostgreSQL objects required by `ash_onetime`.
+  Generates installation and upgrade migrations for the PostgreSQL claim store.
+
+  See [Operations](../../../documentation/topics/operations/operations.md) and
+  [Upgrades](../../../documentation/topics/operations/upgrading.md).
 
       mix ash_onetime.gen.migrations --repo MyApp.Repo
       mix ash_onetime.gen.migrations --repo MyApp.Repo --operation-hold
@@ -264,7 +267,8 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
     |> IO.iodata_to_binary()
   end
 
-  defp role_options(options) do
+  @doc false
+  def role_options(options) do
     [
       prefix: options[:prefix],
       maintenance_role: parse_role_ref!(options[:role_config]),
@@ -286,7 +290,8 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
 
   defp role_ref!(nil), do: nil
   defp role_ref!({:config, app, key} = ref) when is_atom(app) and is_atom(key), do: ref
-  defp role_ref!(_ref), do: raise(ArgumentError, "roles require a {:config, otp_app, key} config reference")
+  defp role_ref!(_ref),
+    do: raise(ArgumentError, "roles require a {:config, otp_app, key} config reference")
 
   @doc """
   Renders the context-boundary fact-table migration deterministically for explicit

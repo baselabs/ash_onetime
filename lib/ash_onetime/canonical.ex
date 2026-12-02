@@ -6,6 +6,8 @@ defmodule AshOnetime.Canonical do
   @moduledoc """
   Bounded, deterministic encoding for an explicit closed value algebra.
 
+  See [Tokens and key custody](../../documentation/topics/strategies/tokens.md).
+
   Accepted values are `nil`, booleans, bounded integers, bounded binaries,
   atoms, proper lists, and non-struct maps recursively containing only those
   values. Floats, tuples, structs, improper lists, PIDs, ports, references, and

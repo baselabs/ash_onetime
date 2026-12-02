@@ -5,6 +5,8 @@
 defmodule AshOnetime.ResponseClassifier do
   @moduledoc """
   Normalizes application response classification at the persistence boundary.
+
+  See [Response configuration](../../documentation/topics/strategies/idempotency.md#response-configuration).
   """
 
   alias AshOnetime.Error

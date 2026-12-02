@@ -6,6 +6,8 @@ defmodule AshOnetime.Hold do
   @moduledoc """
   Chooses whether a completed idempotent action retains its claim for an open operation.
 
+  See [Operation holds](../../documentation/topics/strategies/idempotency.md#keep-an-open-operation-s-record).
+
   Declare `hold MyHold` on an idempotency protection. `reference/2` receives the action's
   result and a bounded `%{resource: resource, action: action}` context, inside the completing
   transaction. Return `{:hold, reference}` for an open operation or `:none` for a settled

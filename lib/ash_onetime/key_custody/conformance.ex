@@ -6,6 +6,8 @@ defmodule AshOnetime.KeyCustody.Conformance do
   @moduledoc """
   Portable conformance suite for trusted key custody implementations.
 
+  See [External holders](../../../documentation/topics/strategies/tokens.md#external-holders).
+
   Provision an isolated test holder with `materials/0`, preserving the separate
   `{purpose, key_id}` bindings, then call `run/2` with its custody module and
   context. Never provision these public test keys in a production holder.

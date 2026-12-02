@@ -62,7 +62,7 @@ defmodule AshOnetime.ErrorCatalogTest do
     rows =
       Regex.scan(
         ~r/^\| `:(\w+)` \| `:(\w+)` \| (\d{3}) \|/m,
-        File.read!("documentation/errors.md"),
+        File.read!("documentation/reference/errors.md"),
         capture: :all_but_first
       )
 

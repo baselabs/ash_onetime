@@ -3,7 +3,11 @@
 # SPDX-License-Identifier: MIT
 
 defmodule AshOnetime.KeySource do
-  @moduledoc "Closed key-source algebra used by protected actions."
+  @moduledoc """
+  Closed key-source algebra used by protected actions.
+
+  See [Resource DSL](../../documentation/reference/resource-dsl.md).
+  """
 
   @max_sources 16
 

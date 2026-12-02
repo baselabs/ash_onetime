@@ -13,7 +13,7 @@ defmodule AshOnetime.NonceRetentionTest do
   end
 
   test "nonce guide transaction example executes and reads the stored deadline", %{prefix: prefix} do
-    path = "documentation/one-time-nonces.md"
+    path = "documentation/topics/strategies/one-time-nonces.md"
 
     [_, source] =
       Regex.run(

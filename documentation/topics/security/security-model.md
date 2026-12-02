@@ -6,9 +6,9 @@ SPDX-License-Identifier: MIT
 
 # Security model
 
-`ash_onetime` protects keyed effects against concurrent duplication and replay within an
-explicit namespace. It does not authenticate a caller by itself, provide delivery, or turn
-an unrecoverable external API into a transactional peer.
+Review these trust boundaries when adopting keyed protection or operating its database.
+AshOnetime controls admission within the declared scope. The application owns caller
+authentication, action policy, and delivery.
 
 ## Trust boundaries
 
@@ -40,27 +40,16 @@ bounds execution, but cannot detect a custody that falsely returns `:ok`. The co
 suite checks known answers, cross-verification and rejection cases; it cannot prove a
 constant-time comparison at an external holder. That is the implementer's obligation.
 Secrets must remain in the consumer's secret store and must not be logged or committed.
-See [Tokens and key custody](tokens.md).
+See [Tokens and key custody](../strategies/tokens.md).
 
-## Named misuses
+## Scope and strategy
 
-Misuse: using idempotency as replay defense. Idempotency returns a stored response on reuse;
-it does not reject a captured signed request. Use `:one_time_nonce`.
+Use nonce admission to reject reuse of a captured proof. Use idempotency when the caller
+should receive the stored result. Attribute-multitenant actions must include the tenant
+attribute or a tenant resolver in scope. See [Usage rules](../../../usage-rules.md)
+for integration requirements.
 
-Misuse: letting nonce admission inherit idempotency's optional untracked failure direction.
-Nonce store failure and uncertainty must reject; there is no nonce fail-open configuration.
-
-Misuse: using a shared HMAC secret across a separated signer/verifier boundary. Anyone who can
-verify can then forge. Use Ed25519 or a verifier callback backed by the provider's supported
-scheme.
-
-Misuse: declaring `multitenancy strategy :attribute` without the tenant discriminator in scope.
-Attribute-multitenant resources share one physical set of claim tables across every tenant, so
-cross-tenant isolation rests entirely on the tenant being part of the scope; omit it and one
-tenant is served another's stored response or burns another's nonce. `ash_onetime` rejects such
-a resource at compile time — the scope must include `{:attribute, <tenant_attribute>}` or a
-`{:tenant, module}` resolver. (Context multitenancy routes each tenant to its own schema and
-needs no scope entry for isolation.)
+## Retention and cleanup
 
 Retention and cleanup are security boundaries. Deleting a nonce while its acceptance window is
 still open can admit a replay. External completion and hold release restart retention in elapsed
@@ -72,8 +61,9 @@ configurable clock-skew safety margin (`config :ash_onetime, :cleanup_clock_skew
 default 1 second) beyond its retention horizon (`retain_for`, defaulting to `max_age`, plus
 `clock_skew`). Retention cannot be shorter than acceptance. Cleanup is therefore strictly later than the
 acceptance window as long as the PostgreSQL clock is not ahead of the application clock by more
-than that margin — keep both clocks synchronized (e.g. via NTP), and raise the margin for looser
-synchronization. Unresolved external claims are retained until recovery completes, regardless of retention or
+than that margin. Keep both clocks synchronized and raise the margin if needed.
+
+Unresolved external claims are retained until recovery completes, regardless of retention or
 abandonment horizons. Their operation UUID and per-attempt outcome records survive every
 maintenance path. Only processing claims fixed as local at insertion are reapable. Retained
 external storage is unbounded by design; monitor counts and age, apply admission rate limits
@@ -84,7 +74,7 @@ Running a historical `down` out of order is owner DDL outside that guarantee.
 Telemetry is deliberately value-free to avoid exporting keys, tokens, signatures, payloads,
 or verifier identities.
 
-Report suspected vulnerabilities through the private process in [SECURITY](../SECURITY.md).
+Report suspected vulnerabilities through the private process in [SECURITY](../../../SECURITY.md).
 
 Completed idempotency claims may carry an operation hold. The caller must release a hold in
 its settling transaction; an unreleased hold retains the claim and payload forever by design.
@@ -95,7 +85,7 @@ The DELETE guards fire ALWAYS and refuse held claims in origin mode even for an 
 or superuser. In replica mode they admit only a writer that can SET ROLE to the relation
 owner; other writers face the full origin rules. Fact triggers still refuse mutations.
 The guards do not stop TRUNCATE, DROP, or a privileged role disabling them. See
-[Operation holds](idempotency.md#keep-an-open-operations-record) for the complete contract.
+[Operation holds](../strategies/idempotency.md#keep-an-open-operation-s-record) for the complete contract.
 
 External completion arms the protection's `external_lock_timeout_ms` for each package
 payload INSERT and claims UPDATE. A `55P03` lock timeout rolls completion back and returns
@@ -145,7 +135,7 @@ during maintenance writes and therefore belong to its attack surface.
 Column defaults (`pg_attrdef`) are not containment roots because shape authentication pins
 every package column's normalized default expression before owner code runs. This covers
 every package root and partition, including outcomes, the maintenance ledger and the
-owner-only external-state rollback journal; a consumer-added or changed default is refused. See [shape.sql](../priv/templates/migrations/maintenance/shape.sql)
+owner-only external-state rollback journal; a consumer-added or changed default is refused. See [shape.sql](https://github.com/baselabs/ash_onetime/blob/f920b1a81bcf2d0a64f25ffdba03916b69269b0c/priv/templates/migrations/maintenance/shape.sql)
 and the `maintenance-shape-default` mutation's “Table 1 row 6: default refuses before owner
 code runs” regression. Maintenance does INSERT: its runtime ledger upserts supply every
 defaulted column (`installed_at` has no default), and roll's relocation uses `SELECT *` into
@@ -223,10 +213,9 @@ can proceed. `ash_onetime_external_state_restore` is owner-only for both table a
 privileges, including reads; the configured maintainer has no direct journal access. Outcome
 children alone retain the append-only worker exception.
 
-Maintenance first ships in 2.0.0. Fresh installs and maintenance upgrades from previously
-shipped releases embed these routine bodies and pin their digests in the install manifest.
-A package update alone never rewrites database routines. Function changes must rebuild
-both manifests together; replacing a body alone leaves its recorded digest stale.
+Installation and maintenance migrations pin routine definitions in the install manifest.
+Apply the migrations when updating the routine definitions so the database and its
+recorded digests agree.
 
 Function DDL takes no relation lock. A migrator acting as the owner can replace a package
 routine after its digest was checked. Relation locks cannot serialize that replacement;
@@ -258,17 +247,17 @@ A value is delivered only after its effect has committed. `deliver/2` refuses to
 an open transaction (`:executing_only_in_transaction`), because a transaction it does not own
 can roll back after the value was returned, and a retry under the same key would then
 deliver a second one. After Ash returns success, `deliver/2` reads the store's committed
-completion for its own claim and granted attempt, outside any transaction, and opens the
-value only when that completion exists. A later attempt's completion cannot authorize a
-rolled-back attempt's envelope. When it does not (for example, an `after_transaction` hook turned a
-rolled-back action into success), the call returns `:executing_only_lost` with no value.
+completion for its own claim and attempt outside any transaction. It opens the value only
+when that completion exists. An `after_transaction` hook can report success after a rollback.
+With no confirmed completion, the call returns `:executing_only_lost` with no value.
+
 For a local transactional effect, rollback also undoes the effect and its claim; a retry
 under the same key can execute and deliver a fresh value. An external peer may already
 have committed its effect before the local rollback. The committed processing claim then
 remains: a retry recovers the peer's existing effect with no value. An unavailable or
 uncertain completion read proves neither rollback nor absence of an external effect.
 Reconcile through the external-effect recovery protocol; a committed effect's lost value
-cannot be re-derived. Revoke what it granted and reissue under a new key.
+cannot be re-derived. Revoke the associated credential and reissue under a new key.
 
 The proven limit: code in your own action pipeline that is handed the built changeset or
 input before the package's entry and outside the action's transaction (a
@@ -285,28 +274,9 @@ length. External recovery telemetry measures a span that includes sealing. The e
 length is `49 + sum(4 + byte_size(value))` bytes and is visible wherever the envelope is.
 This is not a constant-time delivery protocol.
 
-The observation boundary covers event content, multiplicity and order within each process.
-Transport chunk boundaries and the extra native receive calls, controls and replies they
-require depend on timing and are outside that boundary. Logical PostgreSQL message content,
-multiplicity and order remain compared in both directions across the whole physical connection.
-Native interiors (the crypto NIF, ETS, atomics and PostgreSQL below its wire messages and
-rows) are outside it; arguments and returns crossing into native code remain observable.
-Memory use, reductions, garbage collection and scheduler statistics are also outside it.
-Tests cover a finite set of value tuples; they cannot establish independence for every
-possible function of values that takes the same result on all tested tuples.
-
-Transparency compares the caller-visible result, committed rows and post-drain residue with
-a fresh non-delivery Ash twin plus its declared caller allocation checkpoint. On paths whose
-prescribed trace requires the committed read, that checkpoint performs one real main-pool
-checkout and checkin outside a transaction, immediately after ordinary Ash returns. Its
-callback returns a fixed literal and runs no SQL. The comparison retains one physical
-connection identity across every lease, including the checkpoint and committed read.
-
 Outside the guarantees: the producer that creates the value, the caller after the return, and
 code with access to the running node. Live introspection of the VM (`Process.info/2` with
 `:backtrace`, a crash dump, a debugger, a heap read before the garbage collector reclaims
 it) can read any term of any process, the value included; this is the
-trusted-runtime boundary, and it stays open. A value lost after its transaction committed is lost
-for good: no path re-derives it, so the remedy is to revoke what it granted and reissue under
-a new key. Any other way to observe the value, or to receive it twice, is a defect: report it
-as a security issue.
+trusted-runtime boundary, and it stays open. Report any other way to observe the value or
+receive it twice as a security issue.

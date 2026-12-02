@@ -5,6 +5,8 @@
 defmodule AshOnetime.Codec do
   @moduledoc """
   Contract for response codecs and shared boundary validation.
+
+  See [Response configuration](../../documentation/topics/strategies/idempotency.md#response-configuration).
   """
 
   alias Ash.{ForbiddenField, NotLoaded}

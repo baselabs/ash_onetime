@@ -5,6 +5,8 @@
 defmodule AshOnetime.Cache.None do
   @moduledoc """
   No-op cache used when no optional completed-response cache is configured.
+
+  See [Response configuration](../../../documentation/topics/strategies/idempotency.md#response-configuration).
   """
 
   @behaviour AshOnetime.Cache

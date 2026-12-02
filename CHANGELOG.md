@@ -10,6 +10,23 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased — 2.0.0
 
+- Check documentation archives for stale pages, missing relative targets, and broken anchors.
+- Publish the qualified Hex archives through workload identity and verify the served bytes.
+- `executing_only` validates return fields through Ash NewTypes, every union member,
+  and arrays of those types.
+- A context-boundary change reads each reference from its declared Ash argument or attribute.
+  Missing references refuse the action. Boundary appends, admission, completion and hold release
+  forward the changeset timeout to caller-owned SQL. Direct boundary appends accept `:timeout`.
+- Protected generic Reactor actions retain Ash's runner and input checks. Resource declarations
+  validate option shapes through Spark and report the fact-table declaration's source location.
+  The formatter exports the extension's DSL calls for consumers.
+- Error leaves carry Ash's invalid, forbidden, framework or unknown class according to the
+  failure. Package codes and fixed messages remain stable. The HTTP guide maps unavailable
+  outcomes to 503 and persisted-response and signing faults to 500.
+- The ETS cache requires a positive entry cap. Cache startup returns Spark option errors. Token
+  verification, Plug initialization and action changes reject unknown options. Malformed
+  boundary option lists return `:invalid_request`.
+
 - Raise the Ash security floor to `>= 3.38.1 and < 4.0.0` for
   [EEF-CVE-2026-120299](https://cna.erlef.org/osv/EEF-CVE-2026-120299.html),
   an input validation bypass in `Ash.Type.Keyword`. This floor also includes the keyset pagination
@@ -190,7 +207,7 @@ All notable changes to this project are documented in this file.
 
 
 - `AshOnetime.Install` binds admission to a supervised Repo and schema registration.
-  `AshOnetime.Maintenance` runs the four steps with one budget and reports readiness.
+  `AshOnetime.Maintenance` runs the four steps with a separate budget for each schema and reports readiness.
   Admission returns `:maintenance_undeclared`, `:install_mismatch`, `:maintenance_overdue`
   or `:maintenance_unverified` when the install and its database verdict cannot admit work.
 - `mix ash_onetime.maintain` and `AshOnetime.Oban.MaintenanceWorker` replace the prune,
@@ -240,7 +257,7 @@ The following work was prepared as 1.10.0 and never published; it is part of 2.0
 migration (`mix ash_onetime.gen.migrations --repo MyApp.Repo --operation-hold`, then
 `mix ecto.migrate`) before deploying 2.0.0. Until it runs, admission refuses with
 `:store_invariant` rather than proceeding unprotected; `mix ash_onetime.doctor --live` reports
-the missing shape. See [Upgrading](documentation/upgrading.md).
+the missing shape. See [Upgrading](documentation/topics/operations/upgrading.md).
 
 - **Operation holds.** `Transaction.complete/3` accepts `hold: reference`; the
   `AshOnetime.Hold` callback and idempotency `hold` option place the same hold on Ash
@@ -326,7 +343,7 @@ the missing shape. See [Upgrading](documentation/upgrading.md).
   only their sum is emitted as a `[:ash_onetime, :cleanup]` telemetry event with
   `result_class: :partitions_kept`. Proven by an adversarial matrix on PostgreSQL 18
   (non-superuser CREATEROLE owner, FORCE RLS, real migration output); see
-  [Operations](documentation/operations.md#row-level-security).
+  [Operations](documentation/topics/operations/row-level-security.md).
 - **Behavior changes:**
   - **Cleanup now refuses to run outside READ COMMITTED** (`:unsupported_isolation`, like
     every claim path). Under REPEATABLE READ the prune's snapshot predates its lock, so a
@@ -359,7 +376,7 @@ the missing shape. See [Upgrading](documentation/upgrading.md).
   schedule (a CronJob using the migrator Secret is the established shape); an in-app
   worker running as a non-owner sets `partition_limit: 0` and cleanup keeps working for
   claims while partitions accumulate. See
-  [Operations](documentation/operations.md#row-level-security).
+  [Operations](documentation/topics/operations/row-level-security.md).
 - **Raise the consumer AshSql floor to `~> 0.8 and >= 0.8.6`.** Versions
   [0.8.4](https://hex.pm/packages/ash_sql/0.8.4) and
   [0.8.5](https://hex.pm/packages/ash_sql/0.8.5) were retired for a query-cache security
@@ -387,7 +404,7 @@ the missing shape. See [Upgrading](documentation/upgrading.md).
   migration (identity `seq`, GIN-indexed `tags`, tenant scoping, append-only trigger).
   Additive: existing behavior is unchanged and consumers that declare no
   `context_boundary` need no migration. See
-  [Context boundaries](documentation/context-boundary.md).
+  [Context boundaries](documentation/topics/admission/context-boundary.md).
 
 ## v1.7.0 — October 29, 2026
 
@@ -401,7 +418,7 @@ the missing shape. See [Upgrading](documentation/upgrading.md).
   retired. The AshSql floor moves to `~> 0.8 and >= 0.8.4`, the minimum AshPostgres 2.15.2
   requires.
 - Consumers locked below these floors must update them; see
-  [Upgrading](documentation/upgrading.md). The development lock also moves Plug.Crypto to
+  [Upgrading](documentation/topics/operations/upgrading.md). The development lock also moves Plug.Crypto to
   2.2.1 for [EEF-CVE-2026-105963](https://cna.erlef.org/osv/EEF-CVE-2026-105963.html).
   The DSL, public API, database schema, persisted response format, and token wire format
   are unchanged; no ash_onetime migration is required.
@@ -428,7 +445,7 @@ Security dependency release. The package DSL, public API, database schema, persi
 response format, and token wire format are unchanged; no migration is required.
 
 **Breaking dependency change:** consumers pinned below Ash 3.34.3 or Mint 1.10.2
-must update those dependencies. See [Upgrading](documentation/upgrading.md) for the steps.
+must update those dependencies. See [Upgrading](documentation/topics/operations/upgrading.md) for the steps.
 
 ### Security
 
@@ -844,7 +861,7 @@ Ecto transaction rather than an Ash action.
 ## v1.0.0 — 2026-08-19
 
 The 1.0 stability release: the surface contract is frozen (published in full in
-[upgrading.md](documentation/upgrading.md) — docs are the contract; breaking changes to
+[upgrading.md](documentation/topics/operations/upgrading.md) — docs are the contract; breaking changes to
 the documented surface now happen only at 2.0, with reserved break-rights for security,
 behavior-correcting bug fixes, and new compiler/linter warnings). Pre-1.0 (0.x) releases
 were explicitly non-binding; 1.0.0 is the compatibility baseline. The persisted response
@@ -1128,7 +1145,7 @@ v0.1.1 — existing consumers are unchanged, all new surfaces are opt-in.
   Cleanup's partition-empty check was a full scan per partition per cycle.
 - Telemetry: add `:partitions_created` to the `[:ash_onetime, :cleanup]` event's result-class
   enum (closed-schema extension, pinned by a mutation fixture). See
-  [Telemetry](documentation/telemetry.md).
+  [Telemetry](documentation/topics/operations/telemetry.md).
 
 ## v0.1.1 — 2026-08-08
 
@@ -1142,11 +1159,11 @@ No contract change; safe minor bump from v0.1.0.
 - Extend the Igniter installer with a repeatable `--resource MyApp.MyResource` flag that wires
   `AshOnetime.Resource` into a resource and scaffolds a starter `onetime` block. Non-resource
   targets and missing modules are rejected loudly instead of silently no-op'ing.
-- Add adoption docs: [Recipes](documentation/recipes.md),
-  [Telemetry](documentation/telemetry.md), [Upgrading](documentation/upgrading.md), and
-  [FAQ](documentation/faq.md). Add a README "When to use this vs. hand-rolled idempotency"
+- Add adoption docs: [Recipes](documentation/how-to/integration-recipes.md),
+  [Telemetry](documentation/topics/operations/telemetry.md), [Upgrading](documentation/topics/operations/upgrading.md), and
+  [FAQ](documentation/topics/about/faq.md). Add a README "When to use this vs. hand-rolled idempotency"
   section and a "Try it" livebook pointer.
-- Reorder [Getting started](documentation/getting-started.md) to lead with the consumer
+- Reorder [Getting started](documentation/tutorials/get-started-with-ash-onetime.md) to lead with the consumer
   quickstart (install → protect → handle the result); move the test-DB harness to
   CONTRIBUTING. Fix the stale "not published yet" line (the package is live on Hex).
 

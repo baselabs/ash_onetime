@@ -9,7 +9,7 @@ defmodule AshOnetime.DocumentationCurrencyTest do
   @parsed_version Version.parse!(@version)
   @release "#{@parsed_version.major}.#{@parsed_version.minor}.#{@parsed_version.patch}"
   @minor_requirement "~> #{@parsed_version.major}.#{@parsed_version.minor}.0"
-  @development_notice "This version is in development and is not yet on Hex; use the [published release documentation on HexDocs](https://hexdocs.pm/ash_onetime/)."
+  @development_notice "This development version is unpublished, and [HexDocs](https://hexdocs.pm/ash_onetime/) covers the published release."
   @target_claim ~r/\btargets\s+\[?(v[0-9][0-9A-Za-z+-]*(?:\.[0-9A-Za-z+-]+)*)/i
   @install_claim ~r/\{\s*:ash_onetime\s*,\s*"([^"]*)"/
   @changelog File.read!("CHANGELOG.md")
@@ -92,8 +92,7 @@ defmodule AshOnetime.DocumentationCurrencyTest do
       assert valid_date?(date), "v#{release} requires a valid release date; got #{date}"
     end
 
-    docs = Keyword.fetch!(Mix.Project.config(), :docs).()
-    url = Keyword.fetch!(docs, :source_url)
+    url = Keyword.fetch!(docs_config(), :source_url)
     url = url <> ".git"
     arguments = ["ls-remote", "--tags", "--refs", url]
     {output, status} = System.cmd("git", arguments, stderr_to_stdout: true)
@@ -101,7 +100,11 @@ defmodule AshOnetime.DocumentationCurrencyTest do
     assert status == 0,
            "git #{Enum.join(arguments, " ")} failed (exit #{status}): #{output}"
 
-    tags = Regex.scan(~r/\trefs\/tags\/v(\d[^\s]+)$/m, output, capture: :all_but_first)
+    tags =
+      Regex.scan(~r/\trefs\/tags\/(?:baselabs_ash_onetime-)?v(\d[^\s]+)$/m, output,
+        capture: :all_but_first
+      )
+
     tags = MapSet.new(tags, &hd/1)
 
     history =
@@ -176,10 +179,18 @@ defmodule AshOnetime.DocumentationCurrencyTest do
     end
   end
 
-  test "docs source links use the release tag or the development branch" do
-    docs = Keyword.fetch!(Mix.Project.config(), :docs).()
-    expected = if development?(), do: "main", else: "v#{@version}"
-    assert Keyword.fetch!(docs, :source_ref) == expected
+  test "docs source links use the checkout commit" do
+    docs = docs_config()
+    assert {commit, 0} = System.cmd("git", ["rev-parse", "--verify", "HEAD"])
+    source_url = Keyword.fetch!(docs, :source_url)
+
+    assert Keyword.fetch!(docs, :source_url_pattern) ==
+             "#{source_url}/blob/#{String.trim(commit)}/%{path}#L%{line}"
+  end
+
+  defp docs_config do
+    config = Keyword.fetch!(Mix.Project.config(), :docs)
+    config.()
   end
 
   defp claims(documents, pattern) do

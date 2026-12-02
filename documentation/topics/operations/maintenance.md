@@ -6,9 +6,10 @@ SPDX-License-Identifier: MIT
 
 # Maintenance and durable recovery points
 
-PostgreSQL decides maintenance eligibility. Every installation has its own owner-owned
-routine schema and declared maintenance role. The runtime role keeps request privileges;
-maintenance receives no table ownership or general row-security bypass.
+Use this guide to determine which claims are eligible for maintenance and which must stay
+available for recovery. PostgreSQL checks eligibility inside the maintenance transaction.
+The declared maintenance role invokes routines without receiving table ownership or
+general row-security bypass.
 
 | Path | Eligible work | External processing claims |
 |---|---|---|
@@ -40,7 +41,7 @@ cleanup and reap also skip candidates they cannot lock. Roll and prune can hold 
 partition locks, so external completion bounds its writes. Claim callers use `FOR NO KEY
 UPDATE`; outcome inserts use the foreign key's compatible `FOR KEY SHARE`. Consumer policy
 code can introduce additional waits. It inherits the armed timeout unless it changes a
-timeout itself; see [security](security.md).
+timeout itself; see [security](../security/security-model.md).
 
 Use bounded batches and short transactions. See [operations](operations.md) for commands,
 role setup, status and the live doctor, and [upgrading](upgrading.md) for the migration order.

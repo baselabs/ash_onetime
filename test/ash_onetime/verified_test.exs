@@ -105,6 +105,24 @@ defmodule AshOnetime.VerifiedTest do
     end
   end
 
+  test "diagnostics list all missing or unexpected option names" do
+    assert {:error, "verified facts require [:key, :issued_at, :verifier_id]"} =
+             Verified.new([])
+
+    assert {:error, "verified facts require [:issued_at, :verifier_id]"} =
+             Verified.new(verifier: "untrusted", key: "nonce-1")
+
+    assert {:error,
+            "verified facts accept only [:key, :issued_at, :verifier_id, :expires_at]; got [:verifier, :expiry]"} =
+             Verified.new(
+               key: "nonce-1",
+               issued_at: @issued_at,
+               verifier_id: @verifier_id,
+               verifier: "untrusted",
+               expiry: "untrusted"
+             )
+  end
+
   @tag :verified_key_validation_mutation
   test "rejects a key that is not a non-empty binary" do
     for key <- [:nonce, "", 123, nil] do
@@ -113,7 +131,6 @@ defmodule AshOnetime.VerifiedTest do
     end
   end
 
-  @tag :verified_issued_at_validation_mutation
   test "rejects an issued_at that is not a DateTime" do
     for issued_at <- [~N[2026-09-20 12:00:00], ~D[2026-09-20], 1_761_000_000, "2026-09-20"] do
       assert {:error, "issued_at must be a DateTime"} =
@@ -121,7 +138,6 @@ defmodule AshOnetime.VerifiedTest do
     end
   end
 
-  @tag :verified_expires_at_validation_mutation
   test "rejects an expires_at that is neither nil nor a DateTime" do
     for expires_at <- [~N[2026-09-20 13:00:00], 1_761_000_000, "2026-09-20"] do
       assert {:error, "expires_at must be a DateTime or nil"} =
@@ -134,6 +150,8 @@ defmodule AshOnetime.VerifiedTest do
     end
   end
 
+  @tag :verified_issued_at_validation_mutation
+  @tag :verified_expires_at_validation_mutation
   test "rejects forged datetimes and never raises" do
     forged_issued_at = %DateTime{
       year: 2026,

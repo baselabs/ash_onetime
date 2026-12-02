@@ -5,6 +5,8 @@
 defmodule AshOnetime.Codec.ActionResult do
   @moduledoc """
   JSON codec for declared generic action return values.
+
+  See [Response configuration](../../../documentation/topics/strategies/idempotency.md#response-configuration).
   """
 
   @behaviour AshOnetime.Codec

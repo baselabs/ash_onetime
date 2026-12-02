@@ -6,6 +6,8 @@ defmodule AshOnetime.KeyCustody.Local.Material do
   @moduledoc """
   Purpose-specific material source for `AshOnetime.KeyCustody.Local`.
 
+  See [Local material](../../../../documentation/topics/strategies/tokens.md#local-material).
+
   Local receives `%{material: MySource, ...}` as its custody context and passes
   that whole context to `fetch/3`. Records carry their authoritative algorithm,
   key kind and trust. Signing and verification records are separate lookups;

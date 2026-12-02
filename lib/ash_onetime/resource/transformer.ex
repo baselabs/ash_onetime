@@ -7,6 +7,7 @@ defmodule AshOnetime.Resource.Transformer do
   use Spark.Dsl.Transformer
 
   alias Ash.Resource.Info, as: ResourceInfo
+  alias Ash.Type.NewType
   alias AshOnetime.Codec
   alias AshOnetime.KeySource
   alias AshOnetime.Resource.ContextBoundary
@@ -105,8 +106,7 @@ defmodule AshOnetime.Resource.Transformer do
 
   # A context_boundary declaration must name a valid, unreserved fact table on
   # an AshPostgres resource — the table is resolved through the data layer the
-  # same way the claims store resolves its target. A verifier re-asserts this
-  # as defense-in-depth; the transformer carries the compile-time rejection.
+  # same way the claims store resolves its target.
   defp validate_context_boundary(dsl_state) do
     case Transformer.get_option(dsl_state, [:context_boundary], :fact_table, nil) do
       nil ->
@@ -118,21 +118,33 @@ defmodule AshOnetime.Resource.Transformer do
         case {postgres?, ContextBoundary.validate_fact_table(fact_table)} do
           {false, _} ->
             {:error,
-             context_boundary_error(dsl_state, "context_boundary requires AshPostgres.DataLayer")}
+             context_boundary_error(
+               dsl_state,
+               [:context_boundary],
+               Transformer.get_section_anno(dsl_state, [:context_boundary]),
+               "context_boundary requires AshPostgres.DataLayer"
+             )}
 
           {_, {:ok, _validated}} ->
             :ok
 
           {_, {:error, message}} ->
-            {:error, context_boundary_error(dsl_state, message)}
+            {:error,
+             context_boundary_error(
+               dsl_state,
+               [:context_boundary, :fact_table],
+               Transformer.get_opt_anno(dsl_state, [:context_boundary], :fact_table),
+               message
+             )}
         end
     end
   end
 
-  defp context_boundary_error(dsl_state, message) do
+  defp context_boundary_error(dsl_state, path, location, message) do
     DslError.exception(
       module: Transformer.get_persisted(dsl_state, :module),
-      path: [:context_boundary],
+      path: path,
+      location: location,
       message: message
     )
   end
@@ -141,9 +153,7 @@ defmodule AshOnetime.Resource.Transformer do
     declared = Transformer.get_entities(dsl_state, [:onetime])
 
     with :ok <- reject_duplicates(declared, dsl_state) do
-      protections = Enum.uniq_by(declared, & &1.action)
-
-      Enum.reduce_while(protections, {:ok, []}, &normalize_next(&1, &2, dsl_state))
+      Enum.reduce_while(declared, {:ok, []}, &normalize_next(&1, &2, dsl_state))
       |> case do
         {:ok, protections} -> {:ok, Enum.reverse(protections)}
         error -> error
@@ -186,8 +196,7 @@ defmodule AshOnetime.Resource.Transformer do
     attributes = ResourceInfo.attributes(dsl_state)
     context = %{dsl_state: dsl_state, action: action, attributes: attributes}
 
-    with :ok <- required(protection, dsl_state),
-         :ok <- verify_data_layer(protection, dsl_state),
+    with :ok <- verify_data_layer(protection, dsl_state),
          :ok <- verify_action_shape(protection, context),
          :ok <- verify_reserved_inputs(protection, context),
          {:ok, scope} <- normalize_scope(protection, context),
@@ -203,30 +212,6 @@ defmodule AshOnetime.Resource.Transformer do
          :ok <- verify_executing_only(normalized, context),
          :ok <- verify_lifecycle(normalized, context) do
       {:ok, normalized}
-    end
-  end
-
-  defp required(protection, dsl_state) do
-    cond do
-      is_nil(protection.strategy) ->
-        error(dsl_state, protection, :strategy, "strategy is required and has no default")
-
-      protection.strategy not in [:idempotency, :one_time_nonce] ->
-        error(
-          dsl_state,
-          protection,
-          :strategy,
-          "strategy must be :idempotency or :one_time_nonce"
-        )
-
-      is_nil(protection.scope) ->
-        error(dsl_state, protection, :scope, "scope is required and has no global fallback")
-
-      is_nil(protection.key) ->
-        error(dsl_state, protection, :key, "key is required")
-
-      true ->
-        :ok
     end
   end
 
@@ -620,65 +605,31 @@ defmodule AshOnetime.Resource.Transformer do
     end
   end
 
+  defp normalize_fingerprint(%{fingerprint: nil} = protection, context) do
+    error(context.dsl_state, protection, :fingerprint, "idempotency requires a fingerprint")
+  end
+
   defp normalize_fingerprint(protection, context) do
-    fingerprint = protection.fingerprint
+    arguments = Keyword.fetch!(protection.fingerprint, :arguments)
+    attributes = Keyword.fetch!(protection.fingerprint, :attributes)
 
-    with :ok <- verify_fingerprint_shape(fingerprint, protection, context),
-         arguments = Keyword.get(fingerprint, :arguments, []),
-         attributes = Keyword.get(fingerprint, :attributes, []),
-         :ok <- verify_fingerprint_values(arguments, attributes, protection, context),
-         :ok <-
-           verify_references(
-             %{arguments: arguments, attributes: attributes},
-             protection,
-             context,
-             :fingerprint
-           ) do
-      {:ok, [arguments: arguments, attributes: attributes]}
-    end
-  end
-
-  defp verify_fingerprint_shape(fingerprint, protection, context) do
-    cond do
-      not is_list(fingerprint) ->
-        error(context.dsl_state, protection, :fingerprint, "idempotency requires a fingerprint")
-
-      Keyword.keys(fingerprint) -- [:arguments, :attributes] != [] ->
-        error(context.dsl_state, protection, :fingerprint, "fingerprint has unknown options")
-
-      true ->
-        :ok
-    end
-  end
-
-  defp verify_fingerprint_values(arguments, attributes, protection, context) do
-    cond do
-      not is_list(arguments) or not is_list(attributes) ->
-        error(
-          context.dsl_state,
-          protection,
-          :fingerprint,
-          "fingerprint references must be lists"
-        )
-
-      arguments ++ attributes == [] ->
-        error(
-          context.dsl_state,
-          protection,
-          :fingerprint,
-          "fingerprint must declare at least one input"
-        )
-
-      not Enum.all?(arguments ++ attributes, &is_atom/1) ->
-        error(
-          context.dsl_state,
-          protection,
-          :fingerprint,
-          "fingerprint references must be atoms"
-        )
-
-      true ->
-        :ok
+    if arguments == [] and attributes == [] do
+      error(
+        context.dsl_state,
+        protection,
+        :fingerprint,
+        "fingerprint must declare at least one input"
+      )
+    else
+      with :ok <-
+             verify_references(
+               %{arguments: arguments, attributes: attributes},
+               protection,
+               context,
+               :fingerprint
+             ) do
+        {:ok, [arguments: arguments, attributes: attributes]}
+      end
     end
   end
 
@@ -686,18 +637,14 @@ defmodule AshOnetime.Resource.Transformer do
     fields = response.fields
     classifier = response.classify
 
-    with true <- is_list(fields) and Enum.all?(fields, &is_atom/1),
-         true <- is_atom(classifier) and not is_nil(classifier),
+    with true <- not is_nil(classifier),
          :ok <- verify_response_fields(fields, context),
          :ok <- verify_response_codec(response.codec),
          :ok <- ensure_callbacks(classifier, classify: 2) do
       :ok
     else
-      false when not is_list(fields) ->
-        error(context.dsl_state, protection, :response, "response fields must be a list of atoms")
-
       false ->
-        response_shape_error(protection, context, classifier, fields)
+        error(context.dsl_state, protection, :response, "response classify module is required")
 
       {:error, message} ->
         error(context.dsl_state, protection, :response, message)
@@ -725,19 +672,6 @@ defmodule AshOnetime.Resource.Transformer do
 
       {:error, message} when is_binary(message) ->
         {:error, message}
-    end
-  end
-
-  defp response_shape_error(protection, context, classifier, fields) do
-    cond do
-      not is_list(fields) or not Enum.all?(fields, &is_atom/1) ->
-        error(context.dsl_state, protection, :response, "response fields must be a list of atoms")
-
-      not is_atom(classifier) or is_nil(classifier) ->
-        error(context.dsl_state, protection, :response, "response classify module is required")
-
-      true ->
-        error(context.dsl_state, protection, :response, "response fields are invalid")
     end
   end
 
@@ -818,13 +752,32 @@ defmodule AshOnetime.Resource.Transformer do
 
   # V2 checks the declared resource even on the typed response path, where there is
   # no record field projection. Ash initializes `instance_of` without resolving the module.
-  defp returned_value_source(%{
+  defp returned_value_sources(%{
          action: %{type: :action, returns: type, constraints: constraints},
          dsl_state: dsl_state
-       }),
-       do: returned_value_type(type, constraints || [], dsl_state)
+       }) do
+    collect_return_sources([{type, constraints || []}], dsl_state, MapSet.new(), [])
+  end
 
-  defp returned_value_source(%{dsl_state: dsl_state}), do: {:ok, dsl_state}
+  defp returned_value_sources(%{dsl_state: dsl_state}), do: {:ok, [dsl_state]}
+
+  defp collect_return_sources([], _dsl_state, _seen, sources), do: {:ok, sources}
+
+  defp collect_return_sources([{type, constraints} = spec | rest], dsl_state, seen, sources) do
+    # Recursive unions can revisit the same lazy NewType with the same constraints.
+    if MapSet.member?(seen, spec) do
+      collect_return_sources(rest, dsl_state, seen, sources)
+    else
+      seen = MapSet.put(seen, spec)
+
+      case returned_value_type(Ash.Type.get_type(type), constraints, dsl_state) do
+        {:types, members} -> collect_return_sources(members ++ rest, dsl_state, seen, sources)
+        {:ok, source} -> collect_return_sources(rest, dsl_state, seen, [source | sources])
+        :error -> collect_return_sources(rest, dsl_state, seen, sources)
+        {:error, _reason} = error -> error
+      end
+    end
+  end
 
   # rule:executing-only-record-array-return
   defp returned_value_type({:array, type}, constraints, dsl_state),
@@ -835,8 +788,23 @@ defmodule AshOnetime.Resource.Transformer do
   defp returned_value_type(Ash.Type.Struct, constraints, dsl_state),
     do: returned_value_resource(Keyword.get(constraints, :instance_of), dsl_state)
 
-  defp returned_value_type(type, _constraints, dsl_state),
-    do: returned_value_resource(type, dsl_state)
+  defp returned_value_type(Ash.Type.Union, constraints, _dsl_state) do
+    members =
+      for {_name, config} <- Keyword.get(constraints, :types, []) do
+        {config[:type], config[:constraints] || []}
+      end
+
+    {:types, members}
+  end
+
+  defp returned_value_type(type, constraints, dsl_state) do
+    if NewType.new_type?(type) do
+      # Follow the callback one subtype at a time so intermediate types resolve lazy constraints.
+      {:types, [{type.subtype_of(), NewType.constraints(type, constraints)}]}
+    else
+      returned_value_resource(type, dsl_state)
+    end
+  end
 
   defp returned_value_resource(candidate, dsl_state)
        when is_atom(candidate) and not is_nil(candidate) do
@@ -967,9 +935,11 @@ defmodule AshOnetime.Resource.Transformer do
   defp response_fields(_protection), do: []
 
   defp executing_only_field_error(protection, context) do
-    with {:ok, source} <- returned_value_source(context),
+    with {:ok, sources} <- returned_value_sources(context),
          field when not is_nil(field) <-
-           Enum.find(protection.executing_only, &record_field?(&1, source)) do
+           Enum.find(protection.executing_only, fn name ->
+             Enum.any?(sources, &record_field?(name, &1))
+           end) do
       error(
         context.dsl_state,
         protection,
@@ -1202,7 +1172,6 @@ defmodule AshOnetime.Resource.Transformer do
     window = protection.window
 
     with true <- is_list(window),
-         true <- Keyword.keys(window) -- [:max_age, :clock_skew, :retain_for] == [],
          {:ok, max_age} <- duration(Keyword.get(window, :max_age)),
          {:ok, clock_skew} <- duration(Keyword.get(window, :clock_skew)),
          true <- max_age + clock_skew <= @max_seconds,
@@ -1281,27 +1250,16 @@ defmodule AshOnetime.Resource.Transformer do
 
   defp normalize_limits(protection, dsl_state) do
     limits = protection.limits
-    unknown = Keyword.keys(limits) -- Keyword.keys(@limit_ceilings)
 
-    cond do
-      not Keyword.keyword?(limits) ->
-        error(dsl_state, protection, :limits, "limits must be a keyword list")
-
-      unknown != [] ->
-        error(dsl_state, protection, :limits, "unknown limit options: #{inspect(unknown)}")
-
-      Enum.any?(limits, fn {key, value} ->
-        not is_integer(value) or value <= 0 or value > Keyword.fetch!(@limit_ceilings, key)
-      end) ->
-        error(
-          dsl_state,
-          protection,
-          :limits,
-          "limit overrides must be positive and cannot exceed package ceilings"
-        )
-
-      true ->
-        {:ok, Keyword.merge(Keyword.delete(@limit_ceilings, :verifier_timeout_ms), limits)}
+    if Enum.any?(limits, fn {key, value} -> value > Keyword.fetch!(@limit_ceilings, key) end) do
+      error(
+        dsl_state,
+        protection,
+        :limits,
+        "limit overrides must be positive and cannot exceed package ceilings"
+      )
+    else
+      {:ok, limits}
     end
   end
 

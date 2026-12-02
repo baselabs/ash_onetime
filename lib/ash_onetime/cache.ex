@@ -6,6 +6,8 @@ defmodule AshOnetime.Cache.Entry do
   @moduledoc """
   A completed-response cache entry bound to an authoritative PostgreSQL claim.
 
+  See [Response configuration](../../documentation/topics/strategies/idempotency.md#response-configuration).
+
   Callers must treat every entry as untrusted. `AshOnetime` validates every field against
   the authoritative claim before using the payload.
   """
@@ -24,6 +26,8 @@ end
 defmodule AshOnetime.Cache do
   @moduledoc """
   Optional cache behavior contract for completed idempotency responses.
+
+  See [Idempotency](../../documentation/topics/strategies/idempotency.md#failure-direction).
 
   Cache data is never admission authority. PostgreSQL is consulted first on every request,
   and a hit is usable only after its claim id, fingerprint, codec, digest, size, and payload

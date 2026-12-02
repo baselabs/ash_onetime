@@ -6,13 +6,13 @@ SPDX-License-Identifier: MIT
 
 # One-time nonces
 
-A one-time nonce is spend-once, reject-on-reuse protection. It is the strategy for replay
-defense. A collision returns `:nonce_already_used`; no stored response exists to satisfy the
-replayed request.
+Use one-time nonce protection when a verified proof grants one use. A collision
+returns `:nonce_already_used`. The claim stores proof admission without a response
+payload.
 
 Nonce keys must come from trusted local facts. A verifier checks untrusted action input and
 returns `AshOnetime.Verified`; a minter creates the same trusted shape locally through
-`AshOnetime.Verified.new/1`, the type's only sanctioned constructor (the type is opaque —
+`AshOnetime.Verified.new/1`, the type's only sanctioned constructor (the type is opaque;
 hosts never build the struct literal). The verified
 key, issuance time, optional expiry, and verifier identity are used to derive the claim but
 are sanitized out of retained admission state. Reserved action input names cannot bypass
@@ -34,8 +34,8 @@ execution, response replay, or external-effect protocol in nonce mode.
 
 ## Retain claims longer than proof acceptance
 
-From 1.6.0, optional `retain_for` separates claim retention from `max_age`. For example,
-accept proofs up to 300 seconds old while retaining their nonce claims for 664 seconds:
+Set `retain_for` to separate claim retention from `max_age`. This example accepts
+proofs up to 300 seconds old and retains claims for 664 seconds.
 
 <!-- nonce-retention-dsl:start -->
 ```elixir
@@ -48,7 +48,7 @@ end
 ```
 <!-- nonce-retention-dsl:end -->
 
-`retain_for` defaults to `max_age`, preserving 1.5.0 behavior when omitted. It must be at
+`retain_for` defaults to `max_age`. It must be at
 least `max_age`; `retain_for + clock_skew` cannot exceed 2,147,483,647 seconds. Invalid DSL
 values fail compilation; invalid transaction options return `:invalid_request`. An unclaimed
 proof older than `max_age + clock_skew` still returns `:invalid_nonce_window`.
@@ -63,11 +63,11 @@ With `retain_for` explicitly configured, a verified late replay returns
 `:nonce_already_used` while `now <= retain_until`, using the stored deadline. Past that
 deadline it returns `:invalid_nonce_window`, even if cleanup has not removed the row.
 Changing the presented retention policy cannot extend or shorten an existing deadline.
-Omitting `retain_for` preserves the legacy window error. Verifiers still authenticate
+With no explicit `retain_for`, a late retry returns the window error. Verifiers still authenticate
 proofs before admission and may reject them earlier (including `Token.verify/3`'s own
 window checks).
 
-An expired proof with explicit `retain_for` now performs a read to classify the refusal:
+An expired proof with explicit `retain_for` performs a read to classify the refusal:
 its store result has `admission_dispatch: :sent`, including when no matching row exists.
 Without `retain_for`, the window refusal remains `admission_dispatch: :not_started`.
 Neither refusal admits the request or runs the protected effect. These dispatch fields
@@ -116,7 +116,7 @@ their original deadlines; changing configuration affects newly admitted claims.
 ## DPoP replay fencing (`commit: :independent`)
 
 By default a nonce spend commits **inside** the action's transaction, so an action-body
-failure rolls the spend back — correct when a retry will bear a fresh proof. For
+failure rolls the spend back. For
 [RFC 9449 (DPoP)](https://datatracker.ietf.org/doc/html/rfc9449#section-11.1) §11.1 replay
 protection, declare `commit: :independent` so the claim commits in its own transaction
 **before** the action body runs (via the `claim_committed` worker). A body failure then
@@ -133,21 +133,14 @@ protect :redeem do
 end
 ```
 
-The fence reuses the independent-commit primitive the external-effect path already depends on
-(ADR-0001 "External recovery protocol"): the `claim_committed` worker spawns a process that
-commits on its own connection, nesting-guarded so it can never accidentally commit inside the
-action's transaction. The spend survives any downstream failure — a body raise, an
-`after_action` hook, a downstream token mint — because the worker's transaction already
-committed before the body ran.
+The worker commits on a separate PostgreSQL connection before the action runs.
+The spend survives downstream failure. See the
+[operations guide](../operations/operations.md#dpop-replay-fence-operational-characteristics)
+for connection sizing and the worker timeout.
 
-Operational characteristics apply per request (not just per external effect): the worker uses
-a second connection checkout while the caller holds one, and a 30s timeout that fails closed
-with `:dispatched_unknown` if the worker stalls. Size the pool for the expected concurrency of
-fenced endpoints. See the [operations guide](operations.md#dpop-replay-fence-operational-characteristics)
-and ADR-0003 (Independent-commit nonce).
+The default is `commit :with_action`. The `commit` option applies only to nonces.
 
-The option is nonce-only (declaring `commit:` on `:idempotency` is a compile error) and
-default-off, so existing nonce consumers are unchanged.
+## Verification callbacks
 
 `AshOnetime.Token` provides bounded canonical envelopes for package-owned nonces. HMAC-SHA-256
 requires explicit same-service trust. Ed25519 uses private signing material and public
@@ -162,7 +155,7 @@ Custody, verifiers and minters run in supervised, unlinked workers, outside the 
 process and transaction. The application default `callback_timeout_ms` is 5,000 ms, capped
 at 30,000 ms; a protection can set `limits: [verifier_timeout_ms: n]`. A timeout kills the
 worker and fails closed. Callbacks must obtain trusted configuration independently of the
-caller's process dictionary. Effect callbacks retain their separate ADR-0011 contract.
+caller's process dictionary. Verifier context contains only the resource and action.
 
 A verifier wrapping `Token.verify/3` can return its error directly. The package preserves
 `:invalid_signature`, `:key_unusable`, `:custody_unavailable`, `:custody_timeout`,
@@ -170,9 +163,3 @@ A verifier wrapping `Token.verify/3` can return its error directly. The package 
 with empty details. Other explicit errors become `:verification_failed`; malformed facts,
 raises, exits and killed workers become `:verifier_contract_violation` for both verifiers
 and minters. A worker deadline becomes `:verification_timeout`.
-
-Misuse: idempotency is not replay defense. Serving a stored success for a replayed signed
-request accepts the replay. Declare `:one_time_nonce` when reuse must be rejected.
-
-Misuse: copying idempotency's optional untracked failure path into nonce admission turns a
-store outage into a replay bypass. Nonce store failure and uncertainty always reject.

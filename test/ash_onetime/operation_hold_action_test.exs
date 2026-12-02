@@ -327,6 +327,23 @@ defmodule AshOnetime.OperationHoldActionTest do
     end
   end
 
+  test "ReleaseHold validates the protecting action option" do
+    assert {:ok, options} =
+             ReleaseHold.init(reference: :reference, resource: Operation, action: :open)
+
+    assert options[:action] == :open
+    assert {:ok, options} = ReleaseHold.init(reference: :reference)
+    refute Keyword.has_key?(options, :action)
+
+    for action <- [nil, "open"] do
+      assert {:error, message} = ReleaseHold.init(reference: :reference, action: action)
+      assert message =~ "action"
+    end
+
+    assert {:error, _} =
+             ReleaseHold.init(reference: :reference, action: :open, action: :reopen)
+  end
+
   test "ReleaseHold rejects a free-form partition option" do
     assert {:error, _} =
              ReleaseHold.init(reference: :reference, partition: "drift")

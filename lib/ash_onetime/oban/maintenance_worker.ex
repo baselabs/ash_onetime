@@ -4,7 +4,11 @@
 
 if Code.ensure_loaded?(Oban.Worker) do
   defmodule AshOnetime.Oban.MaintenanceWorker do
-    @moduledoc "Runs the declared maintenance pass for an installation."
+    @moduledoc """
+    Runs the declared maintenance pass for an installation.
+
+    See [Scheduling maintenance](../../../documentation/topics/operations/operations.md#install-and-schedule-maintenance).
+    """
 
     use Oban.Worker,
       queue: :ash_onetime_maintenance,

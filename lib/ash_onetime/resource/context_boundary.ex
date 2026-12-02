@@ -6,6 +6,8 @@ defmodule AshOnetime.Resource.ContextBoundary do
   @moduledoc """
   The normalized context-boundary declaration produced by the `context_boundary` section.
 
+  See [Context boundaries](../../../documentation/topics/admission/context-boundary.md).
+
   A resource that declares `context_boundary` opts into conditional-append semantics backed
   by the named append-only fact table. `AshOnetime.Boundary.read/3` returns the facts a
   query matches plus the cutoff they were read at, and

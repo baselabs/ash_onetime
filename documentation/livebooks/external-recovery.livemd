@@ -8,7 +8,10 @@ SPDX-License-Identifier: MIT
 livebook:{"persist_outputs":true}
 -->
 
-# External effects and recovery
+# External recovery Livebook
+
+Run a protected external effect against PostgreSQL, then reconcile its durable
+claim through an authorized Ash action.
 
 ```elixir
 Mix.install(
@@ -33,7 +36,7 @@ concurrent retry refused while the peer is blocked on a real database lock.
 
 This is an executable database adapter example. An HTTP or payment adapter needs its
 own peer's documented idempotency and authoritative recovery API; see the
-[external-effects guide](https://hexdocs.pm/ash_onetime/external-effects.html).
+[external-effects guide](../topics/admission/external-effects.md).
 
 > Requires Elixir 1.20+, Ash 3.38.1+, DBConnection 2.10.3+, Postgrex 0.22.4+, and
 > PostgreSQL 18 at `DATABASE_URL`.
@@ -614,7 +617,7 @@ File.rm_rf!(temp)
 
 ## Continue
 
-- [Idempotency](idempotency.livemd) — local effects and exact replay.
-- [One-time nonces](nonces.livemd) — proof verification and collision rejection.
-- [External effects](https://hexdocs.pm/ash_onetime/external-effects.html) — adapter and peer requirements.
-- [Transaction-owned admission](https://hexdocs.pm/ash_onetime/transaction-owned-admission.html) — compose admission in your transaction.
+- [Idempotency](idempotency.livemd)
+- [One-time nonces](nonces.livemd)
+- [External effects](../topics/admission/external-effects.md)
+- [Transaction-owned admission](../topics/admission/transaction-owned-admission.md)

@@ -69,10 +69,18 @@ runs:
     - name: Dependency currency
       shell: bash
       run: mix run --no-start scripts/check_deps_currency.exs
-    # The package and docs archives publish.yml uploads, built and inspected the same way.
-    - name: Build and inspect the release archives
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: hex-hexpm-ash_onetime
+        path: ${{ runner.temp }}/ash-onetime-release-archives
+    - name: Inspect the qualified package and docs archives
       shell: bash
-      run: python3 scripts/release_archives.py build "$RUNNER_TEMP/ash-onetime-release-archives"
+      run: |
+        archives="$RUNNER_TEMP/ash-onetime-release-archives"
+        trap 'rm -rf -- "$archives"' EXIT
+        check=(mix run --no-start -r scripts/check_package.exs -e 'AshOnetime.PackageCheck.run(System.argv())' --)
+        "${check[@]}" --docs "$archives/docs.tar.gz"
+        "${check[@]}" "$archives/package.tar"
     # Check the committed test Repo migrations against AshPostgres code generation.
     - name: Ash codegen freshness
       shell: bash
@@ -80,7 +88,7 @@ runs:
     # Check the shipped DSL reference against the declared schema.
     - name: DSL cheat-sheet freshness
       shell: bash
-      run: mix spark.cheat_sheets --check --extensions AshOnetime.Resource
+      run: mix spark.cheat_sheets --check --extensions AshOnetime.Resource,AshOnetime.Install.Dsl
     - name: Execute Livebook source cells
       shell: bash
       run: elixir scripts/check_livebooks.exs --local

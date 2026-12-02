@@ -5,6 +5,8 @@
 defmodule AshOnetime.Codec.Resource do
   @moduledoc """
   JSON codec for allowlisted fields of Ash resource action results.
+
+  See [Response configuration](../../../documentation/topics/strategies/idempotency.md#response-configuration).
   """
 
   @behaviour AshOnetime.Codec

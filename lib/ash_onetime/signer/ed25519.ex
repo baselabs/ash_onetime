@@ -5,6 +5,8 @@
 defmodule AshOnetime.Signer.Ed25519 do
   @moduledoc """
   Ed25519 signing with private material and verification with public material.
+
+  See [Tokens and key custody](../../../documentation/topics/strategies/tokens.md).
   """
 
   @behaviour AshOnetime.Signer

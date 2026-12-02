@@ -62,9 +62,9 @@ defmodule AshOnetime.CompileFixturesTest do
   }
 
   @fixture_expectations %{
-    "missing_strategy.exs" => {:charge, :strategy, "strategy is required and has no default", 6},
+    "missing_strategy.exs" => {:charge, :strategy, "required :strategy option not found", 6},
     "empty_scope.exs" => {:charge, :scope, "scope must contain at least one component", 8},
-    "missing_scope.exs" => {:charge, :scope, "scope is required and has no global fallback", 6},
+    "missing_scope.exs" => {:charge, :scope, "required :scope option not found", 6},
     "missing_action.exs" => {:missing, :action, "protected action :missing does not exist", 6},
     "read_action.exs" => {:lookup, :action, "read actions cannot be protected", 6},
     "non_postgres.exs" =>
@@ -166,14 +166,16 @@ defmodule AshOnetime.CompileFixturesTest do
     "fact_table_reserved.exs" =>
       {:charge, :fact_table, "fact_table must not use the reserved \"ash_onetime_\" prefix", 6},
     "fact_table_non_postgres.exs" =>
-      {:charge, :fact_table, "context_boundary requires AshPostgres.DataLayer", 7}
+      {:charge, :fact_table, "context_boundary requires AshPostgres.DataLayer", 6}
   }
 
   # The context_boundary section sits outside onetime -> protect, and Spark
   # resolves a section-level option error's path to the section itself.
-  @boundary_fixture_paths %{
-    "fact_table_invalid.exs" => "context_boundary",
-    "fact_table_reserved.exs" => "context_boundary",
+  @fixture_paths %{
+    "missing_strategy.exs" => "onetime -> protect",
+    "missing_scope.exs" => "onetime -> protect",
+    "fact_table_invalid.exs" => "context_boundary -> fact_table",
+    "fact_table_reserved.exs" => "context_boundary -> fact_table",
     "fact_table_non_postgres.exs" => "context_boundary"
   }
 
@@ -330,20 +332,8 @@ defmodule AshOnetime.CompileFixturesTest do
       {:charge, :limits, "limit overrides must be positive and cannot exceed package ceilings"},
     limit_max_response_scalar_bytes:
       {:charge, :limits, "limit overrides must be positive and cannot exceed package ceilings"},
-    limit_zero:
-      {:charge, :limits, "limit overrides must be positive and cannot exceed package ceilings"},
-    limit_negative:
-      {:charge, :limits, "limit overrides must be positive and cannot exceed package ceilings"},
-    limit_unknown: {:charge, :limits, "unknown limit options: [:unknown_bound]"},
-    limit_response_typo: {:charge, :limits, "unknown limit options: [:max_response_deph]"},
     scope_over_configured_limit:
       {:charge, :scope, "scope has 2 components but max_scope_components is 1"},
-    retention_negative: {:charge, :retention, "must be a positive bounded duration"},
-    retention_tuple_negative: {:charge, :retention, "must be a positive bounded duration"},
-    window_negative_age:
-      {:redeem, :window, "nonce window requires bounded nonnegative max_age and clock_skew"},
-    window_negative_skew:
-      {:redeem, :window, "nonce window requires bounded nonnegative max_age and clock_skew"},
     window_sum_overflow:
       {:redeem, :window, "nonce window requires bounded nonnegative max_age and clock_skew"},
     reactor_generic:
@@ -384,6 +374,21 @@ defmodule AshOnetime.CompileFixturesTest do
       {:issue, :executing_only,
        "executing_only name :label names a field of the returned resource"},
     executing_only_record_array_attribute:
+      {:issue, :executing_only,
+       "executing_only name :token names a field of the returned resource"},
+    executing_only_new_type_attribute:
+      {:issue, :executing_only,
+       "executing_only name :token names a field of the returned resource"},
+    executing_only_new_type_array_attribute:
+      {:issue, :executing_only,
+       "executing_only name :token names a field of the returned resource"},
+    executing_only_union_calculation:
+      {:issue, :executing_only,
+       "executing_only name :label names a field of the returned resource"},
+    executing_only_union_array_calculation:
+      {:issue, :executing_only,
+       "executing_only name :label names a field of the returned resource"},
+    executing_only_recursive_union_attribute:
       {:issue, :executing_only,
        "executing_only name :token names a field of the returned resource"},
     executing_only_uncompiled_return:
@@ -433,8 +438,7 @@ defmodule AshOnetime.CompileFixturesTest do
     path = Enum.map_join(error.path, " -> ", &to_string/1)
     message = if is_binary(error.message), do: error.message, else: inspect(error.message)
 
-    # Section-level option errors carry no entity metadata, so their location
-    # can be nil — print the markers that exist instead of crashing on anno.
+    # Recover the source annotation when the error has one.
     {file, location} =
       if not is_nil(error.location) do
         {error.location |> :erl_anno.file() |> to_string() |> Path.relative_to_cwd(),
@@ -478,8 +482,7 @@ defmodule AshOnetime.CompileFixturesTest do
     path = Enum.map_join(error.path, " -> ", &to_string/1)
     message = if is_binary(error.message), do: error.message, else: inspect(error.message)
 
-    # Section-level option errors carry no entity metadata, so their location
-    # can be nil — print the markers that exist instead of crashing on anno.
+    # Recover the source annotation when the error has one.
     {file, location} =
       if not is_nil(error.location) do
         {error.location |> :erl_anno.file() |> to_string() |> Path.relative_to_cwd(),
@@ -508,6 +511,30 @@ defmodule AshOnetime.CompileFixturesTest do
   end
   """
 
+  @spark_matrix_expectations [
+    limit_zero: ":max_key_bytes",
+    limit_negative: ":max_key_bytes",
+    limit_unknown: ":unknown_bound",
+    limit_response_typo: ":max_response_deph",
+    retention_negative: ":retention",
+    retention_tuple_negative: ":retention",
+    window_negative_age: ":max_age",
+    window_negative_skew: ":clock_skew"
+  ]
+
+  for {case_name, option} <- @spark_matrix_expectations do
+    @tag matrix_case: case_name
+    test "Spark rejects the invalid declaration in #{case_name}" do
+      {output, status} = run_matrix_case(unquote(case_name))
+
+      assert status != 0, output
+      assert fixture_fact(output, "RESULT") == "rejected"
+      assert fixture_fact(output, "LOADED") == "false"
+      assert fixture_fact(output, "PATH") == "onetime -> protect"
+      assert fixture_fact(output, "MESSAGE") =~ unquote(option)
+    end
+  end
+
   for {fixture, expected} <- @fixtures do
     @tag fixture: fixture
     test "rejects #{fixture} before the resource module loads" do
@@ -522,19 +549,14 @@ defmodule AshOnetime.CompileFixturesTest do
 
       expected_path =
         Map.get(
-          @boundary_fixture_paths,
+          @fixture_paths,
           fixture,
           "onetime -> protect -> #{action} -> #{option}"
         )
 
       assert fixture_fact(output, "PATH") == expected_path
-      assert fixture_fact(output, "MESSAGE") == message
-
-      # Section-level options carry no entity metadata, so a context_boundary
-      # rejection has no DSL location to anchor — the entity fixtures do.
-      unless Map.has_key?(@boundary_fixture_paths, fixture) do
-        assert fixture_fact(output, "LOCATION") == "test/compile_fixtures/#{fixture}:#{line}"
-      end
+      assert fixture_fact(output, "MESSAGE") =~ message
+      assert fixture_fact(output, "LOCATION") == "test/compile_fixtures/#{fixture}:#{line}"
     end
   end
 
@@ -607,13 +629,17 @@ defmodule AshOnetime.CompileFixturesTest do
   end
 
   # The executing-only matrix rejects only what it names: a local producer, an external
-  # effect, and a generic action returning another resource or an embedded value whose
-  # fields the names avoid each compile.
+  # effect, and a generic action whose return fields avoid the names each compile.
   for case_name <- [
         :executing_only_local,
         :executing_only_external,
         :executing_only_returned_generic,
         :executing_only_embedded_generic,
+        :executing_only_new_type_generic,
+        :executing_only_new_type_array_generic,
+        :executing_only_union_generic,
+        :executing_only_union_array_generic,
+        :executing_only_recursive_union_generic,
         :returned_fields
       ] do
     if case_name |> Atom.to_string() |> String.contains?("returned") do
@@ -660,7 +686,11 @@ defmodule AshOnetime.CompileFixturesTest do
 
   @tag :dsl_duplicate_mutation
   test "duplicate protection is transformer-owned" do
-    assert_rejected("duplicate_protection.exs", AshOnetime.CompileFixtures.DuplicateProtection)
+    {output, status} =
+      run_fixture("duplicate_protection.exs", AshOnetime.CompileFixtures.DuplicateProtection)
+
+    assert status != 0, output
+    assert fixture_fact(output, "MESSAGE") == "action :redeem can be protected only once"
   end
 
   @tag :dsl_references_mutation
@@ -719,6 +749,52 @@ defmodule AshOnetime.CompileFixturesTest do
     # compile error — Spark names the rejected key and the valid option set.
     assert output =~ "unknown options [:field]"
     assert output =~ "valid options are: [:codec, :fields, :classify, :codec_opts]"
+  end
+
+  test "verifier checks the original Reactor inputs" do
+    require AshOnetime.CompileFixture
+    require Spark.Test
+
+    error =
+      Spark.Test.assert_dsl_error %Spark.Error.DslError{path: [:actions, :action, :redeem]} do
+        AshOnetime.CompileFixture.resource AshOnetime.CompileFixtures.MissingReactorInput,
+          actions: :inferred_reactor do
+          onetime do
+            protect :redeem do
+              strategy :one_time_nonce
+              scope([{:static, "tenant"}])
+              key({:verified, :proof, AshOnetime.CompileFixture.Verifier})
+              window(max_age: 60, clock_skew: 5)
+            end
+          end
+        end
+      end
+
+    assert error.message =~ "missing_reactor_argument"
+  end
+
+  test "protected actions compile with a Reactor that calls the same resource" do
+    files =
+      Enum.map(["reactor_ticket.exs", "ticket_reactor.exs"], fn name ->
+        Path.join([__DIR__, "compile_fixtures", name])
+      end)
+
+    ticket = AshOnetime.CompileFixtures.ReactorTicket
+    reactor = AshOnetime.CompileFixtures.TicketReactor
+    assert {:ok, modules, _warnings} = Kernel.ParallelCompiler.compile(files)
+    assert ticket in modules
+    assert reactor in modules
+
+    assert %{run: {AshOnetime.GenericAction, inferred}} =
+             Ash.Resource.Info.action(ticket, :redeem_inferred)
+
+    assert inferred[:original] == {reactor, []}
+
+    assert %{run: {AshOnetime.GenericAction, explicit}} =
+             Ash.Resource.Info.action(ticket, :redeem_explicit)
+
+    assert explicit[:original] == Ash.Resource.Actions.Implementation.Builtins.reactor(reactor)
+    assert :ok = AshOnetime.Resource.Verifier.verify(apply(ticket, :spark_dsl_config, []))
   end
 
   def run_fixture(fixture, expected) do

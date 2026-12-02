@@ -6,6 +6,8 @@ defmodule AshOnetime.Transaction do
   @moduledoc """
   Transaction-owned idempotency and one-time nonce admission.
 
+  See [Transaction-owned admission](../../documentation/topics/admission/transaction-owned-admission.md).
+
   This boundary is for hosts that already own one authoritative Ecto transaction and need
   `ash_onetime` admission to commit or roll back with the host's effect. It never starts or
   commits a transaction. Admission and completion require an existing PostgreSQL
@@ -25,9 +27,45 @@ defmodule AshOnetime.Transaction do
 
   @max_identity_bytes 4_096
   @max_codec_bytes 128
-  @idempotency_options ~w(operation partition prefix scope key fingerprint retention_seconds codec install)a
-  @nonce_options ~w(operation partition prefix scope key verified max_age retain_for clock_skew clock install)a
-  @nonce_locator_options ~w(operation partition prefix scope key)a
+  @prefix_option [type: {:or, [:string, {:literal, nil}]}]
+  @locator_options [
+    operation: [type: {:tuple, [:module, :atom]}, required: true],
+    partition: [type: :string, required: true],
+    prefix: @prefix_option,
+    scope: [type: :string, required: true],
+    key: [type: :string, required: true]
+  ]
+
+  @install_option [type: :module]
+
+  @idempotency_options Spark.Options.new!(
+                         @locator_options ++
+                           [
+                             fingerprint: [type: :string, required: true],
+                             retention_seconds: [type: :pos_integer, required: true],
+                             codec: [type: :string, required: true],
+                             install: @install_option
+                           ]
+                       )
+  @nonce_options Spark.Options.new!(
+                   @locator_options ++
+                     [
+                       verified: [type: {:list, {:struct, Verified}}, required: true],
+                       max_age: [type: :non_neg_integer, required: true],
+                       retain_for: [type: :non_neg_integer],
+                       clock_skew: [type: :non_neg_integer, required: true],
+                       clock: [type: :module, default: AshOnetime.Clock],
+                       install: @install_option
+                     ]
+                 )
+  @nonce_locator_options Spark.Options.new!(@locator_options)
+  # Hold owns reference type and byte validation after the request options are checked.
+  @release_options Spark.Options.new!(
+                     partition: [type: :string, required: true],
+                     prefix: @prefix_option,
+                     reference: [type: :any, required: true]
+                   )
+  @completion_options Spark.Options.new!(hold: [type: :any])
 
   defmodule Admission do
     @moduledoc false
@@ -59,13 +97,10 @@ defmodule AshOnetime.Transaction do
   @spec idempotency(Ecto.Repo.t(), keyword()) ::
           {:execute, admission()} | {:replay, binary()} | {:error, Error.t()}
   def idempotency(repo, options) when is_atom(repo) and is_list(options) do
-    with :ok <- exact_options(options, @idempotency_options),
+    with {:ok, options} <- validate_options(options, @idempotency_options),
          {:ok, common} <- common(repo, options),
-         fingerprint when is_binary(fingerprint) and byte_size(fingerprint) == 32 <-
-           Keyword.get(options, :fingerprint),
-         retention when is_integer(retention) and retention > 0 <-
-           Keyword.get(options, :retention_seconds),
-         codec when is_binary(codec) <- Keyword.get(options, :codec),
+         fingerprint when byte_size(fingerprint) == 32 <- options[:fingerprint],
+         codec = options[:codec],
          :ok <- bounded_utf8(codec, @max_codec_bytes),
          {:ok, request} <-
            Claim.idempotency(
@@ -73,7 +108,7 @@ defmodule AshOnetime.Transaction do
              scope_hash: common.scope_hash,
              key_hash: common.key_hash,
              fingerprint: fingerprint,
-             retention_seconds: retention
+             retention_seconds: options[:retention_seconds]
            ) do
       common.target
       |> Postgres.claim(request)
@@ -97,22 +132,18 @@ defmodule AshOnetime.Transaction do
   A collision returns the typed `:nonce_already_used` error. No response payload is created.
 
   `:max_age` and `:clock_skew` bound acceptance in seconds. Optional `:retain_for`
-  keeps the claim longer without accepting older proofs; it must be an integer at least
-  `:max_age`, with `retain_for + clock_skew <= 2_147_483_647`. Omitting it preserves
-  the original acceptance, retention, and error behavior. With extended retention, a
-  verified late replay returns `:nonce_already_used` through the stored deadline,
+  keeps the claim longer without accepting older proofs. It defaults to `:max_age`
+  and must be an integer at least that large, with `retain_for + clock_skew <= 2_147_483_647`.
+  With explicit retention,
+  a verified late replay returns `:nonce_already_used` through the stored deadline,
   inclusive, and `:invalid_nonce_window` after it regardless of cleanup timing.
   """
   @spec nonce(Ecto.Repo.t(), keyword()) :: :ok | {:error, Error.t()}
   def nonce(repo, options) when is_atom(repo) and is_list(options) do
-    with :ok <- exact_options(options, @nonce_options),
+    with {:ok, options} <- validate_options(options, @nonce_options),
          {:ok, common} <- common(repo, options),
-         verified when is_list(verified) and verified != [] <- Keyword.get(options, :verified),
+         verified when verified != [] <- options[:verified],
          true <- Enum.all?(verified, &verified_for_key?(&1, common.key)),
-         max_age when is_integer(max_age) and max_age >= 0 <- Keyword.get(options, :max_age),
-         clock_skew when is_integer(clock_skew) and clock_skew >= 0 <-
-           Keyword.get(options, :clock_skew),
-         clock when is_atom(clock) <- Keyword.get(options, :clock, AshOnetime.Clock),
          {:ok, request} <-
            Claim.nonce(
              [
@@ -120,9 +151,9 @@ defmodule AshOnetime.Transaction do
                scope_hash: common.scope_hash,
                key_hash: common.key_hash,
                verified: verified,
-               max_age: max_age,
-               clock_skew: clock_skew,
-               clock: clock
+               max_age: options[:max_age],
+               clock_skew: options[:clock_skew],
+               clock: options[:clock]
              ] ++ Keyword.take(options, [:retain_for])
            ) do
       common.target
@@ -155,7 +186,7 @@ defmodule AshOnetime.Transaction do
   @spec nonce_retention_deadline(Ecto.Repo.t(), keyword()) ::
           {:ok, DateTime.t()} | :not_found | {:error, Error.t()}
   def nonce_retention_deadline(repo, options) when is_atom(repo) and is_list(options) do
-    with :ok <- exact_options(options, @nonce_locator_options),
+    with {:ok, options} <- validate_options(options, @nonce_locator_options),
          {:ok, common} <- common(repo, options) do
       case Postgres.nonce_retention_deadline(
              common.target,
@@ -197,7 +228,8 @@ defmodule AshOnetime.Transaction do
   @spec complete(admission(), binary(), keyword()) :: :ok | {:error, Error.t()}
   def complete(%Admission{owner: owner} = admission, payload, options)
       when owner == self() and is_binary(payload) and is_list(options) do
-    with :ok <- completion_options(options) do
+    with {:ok, options} <- validate_options(options, @completion_options),
+         :ok <- completion_options(options) do
       digest = :crypto.hash(:sha256, payload)
 
       admission.target
@@ -224,8 +256,8 @@ defmodule AshOnetime.Transaction do
   """
   @spec release(Ecto.Repo.t(), keyword()) :: {:ok, non_neg_integer()} | {:error, Error.t()}
   def release(repo, options) when is_atom(repo) and is_list(options) do
-    with :ok <- exact_options(options, [:partition, :prefix, :reference]),
-         partition when is_binary(partition) <- options[:partition],
+    with {:ok, options} <- validate_options(options, @release_options),
+         partition = options[:partition],
          :ok <- bounded_utf8(partition, 255),
          :ok <- valid_prefix(options[:prefix]),
          :ok <- AshOnetime.Hold.validate_reference(options[:reference]) do
@@ -266,11 +298,11 @@ defmodule AshOnetime.Transaction do
 
   defp common(repo, options) do
     with {:ok, operation_hash} <- operation_hash(Keyword.get(options, :operation)),
-         partition when is_binary(partition) <- Keyword.get(options, :partition),
+         partition = options[:partition],
          :ok <- bounded_utf8(partition, 255),
-         scope when is_binary(scope) <- Keyword.get(options, :scope),
+         scope = options[:scope],
          :ok <- bounded_utf8(scope, @max_identity_bytes),
-         key when is_binary(key) <- Keyword.get(options, :key),
+         key = options[:key],
          :ok <- bounded_utf8(key, @max_identity_bytes),
          {:ok, scope_hash} <- identity_hash(:transaction_scope, scope),
          {:ok, key_hash} <- identity_hash(:transaction_key, key),
@@ -481,29 +513,13 @@ defmodule AshOnetime.Transaction do
   defp verified_for_key?(%Verified{key: key}, expected), do: key == expected
   defp verified_for_key?(_verified, _expected), do: false
 
-  defp exact_options(options, allowed) do
-    if Keyword.keyword?(options) do
-      keys = Keyword.keys(options)
-
-      if length(keys) == length(Enum.uniq(keys)) and
-           Enum.sort(keys) == Enum.sort(allowed -- optional_absent(options, allowed)) do
-        :ok
-      else
-        invalid_request()
-      end
+  defp validate_options(options, schema) do
+    with true <- Keyword.keyword?(options) and map_size(Map.new(options)) == length(options),
+         {:ok, validated} <- Spark.Options.validate(options, schema) do
+      {:ok, validated}
     else
-      invalid_request()
+      _invalid -> invalid_request()
     end
-  end
-
-  defp optional_absent(options, allowed) do
-    Enum.filter(allowed, fn key ->
-      optional? =
-        key in [:prefix, :clock, :retain_for] or
-          (key == :install and not AshOnetime.Install.enforced?())
-
-      optional? and not Keyword.has_key?(options, key)
-    end)
   end
 
   defp bounded_utf8(value, maximum) do

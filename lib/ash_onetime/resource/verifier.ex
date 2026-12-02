@@ -7,6 +7,7 @@ defmodule AshOnetime.Resource.Verifier do
   use Spark.Dsl.Verifier
 
   alias Ash.Resource.Info, as: ResourceInfo
+  alias Ash.Resource.Verifiers.VerifyGenericActionReactorInputs
   alias AshOnetime.Resource.ContextBoundary
   alias Spark.Dsl.Verifier
   alias Spark.Error.DslError
@@ -26,8 +27,9 @@ defmodule AshOnetime.Resource.Verifier do
       :ok ->
         with :ok <- verify_required_shape(dsl_state, index.ordered),
              :ok <- verify_context_boundary(dsl_state),
-             :ok <- verify_install(dsl_state, index.ordered) do
-          verify_wrappers(dsl_state, index.ordered)
+             :ok <- verify_install(dsl_state, index.ordered),
+             :ok <- verify_wrappers(dsl_state, index.ordered) do
+          verify_original_runs(dsl_state, index.ordered)
         end
 
       error ->
@@ -108,6 +110,27 @@ defmodule AshOnetime.Resource.Verifier do
           {:cont, :ok}
       end
     end)
+  end
+
+  # A Reactor step can reference this resource. Read the original declarations
+  # after compilation, when Ash can inspect both modules.
+  defp verify_original_runs(dsl_state, protections) do
+    actions =
+      for protection <- protections,
+          %{type: :action, run: {AshOnetime.GenericAction, opts}} = action <-
+            [ResourceInfo.action(dsl_state, protection.action)] do
+        %{action | run: Keyword.fetch!(opts, :original)}
+      end
+
+    case actions do
+      [] ->
+        :ok
+
+      actions ->
+        dsl_state
+        |> put_in([[:actions], :entities], actions)
+        |> VerifyGenericActionReactorInputs.verify()
+    end
   end
 
   defp verify_index_count(dsl_state, raw, index) do

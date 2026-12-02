@@ -6,8 +6,9 @@ SPDX-License-Identifier: MIT
 
 # Resource DSL
 
-Add `AshOnetime.Resource` to an AshPostgres resource, then protect each effectful,
-transactional action explicitly. There is no default strategy and no implicit scope.
+Configure keyed protection on an AshPostgres resource with `AshOnetime.Resource`.
+This page explains the declaration's scope, key sources, and strategy options.
+Choose a strategy and a nonempty scope for each protected transactional action.
 
 ```elixir
 use Ash.Resource,
@@ -23,7 +24,7 @@ onetime do
     scope [{:tenant, MyApp.TenantScope}, {:static, "charge"}]
     key [{:client, :request_key}, {:attribute, :account_id}]
     fingerprint arguments: [:amount], attributes: [:account_id]
-    response MyApp.ChargeCodec, fields: [:id, :status], classify: MyApp.Classifier
+    response AshOnetime.Codec.Resource, fields: [:id, :status], classify: MyApp.Classifier
     retention {24, :hour}
     on_definite_store_failure :fail_closed
     limits max_cache_entry_bytes: 1_048_576
@@ -51,10 +52,10 @@ context_boundary do
 end
 ```
 
-See [Context boundaries](context-boundary.md) for the query language, the correctness
+See [Context boundaries](../topics/admission/context-boundary.md) for the query language, the correctness
 argument, and when to use a boundary instead of a counter row.
 
-## Closed component types
+## Scope and key sources
 
 Scope accepts `{:static, value}`, `{:argument, name}`, `{:attribute, name}`, and
 `{:tenant, resolver}`. A runtime resolver must return nonempty canonical data; a missing
@@ -77,6 +78,8 @@ proof whose descriptor is stable.
 claim. It defaults to `retention`, must be positive and cannot exceed it. Maintenance expires
 the response independently; matching retries then return `:response_expired` without dispatch.
 
+## Strategy options
+
 Idempotency requires `fingerprint`, `response`, and positive `retention`. The response
 codec receives an explicit field allowlist and a classifier that chooses store, reject,
 or rollback. `on_definite_store_failure :execute_untracked` is available only to
@@ -88,10 +91,14 @@ or failure-direction option. Its optional `window retain_for:` duration extends 
 without changing `max_age` acceptance; it defaults to `max_age` and cannot be smaller.
 `hold MyApp.OperationHold` is idempotency-only and requires `reference/2`, returning
 `{:hold, reference}` or `:none` from the action outcome. Release the reference in the settling
-transaction with `AshOnetime.Changes.ReleaseHold`; see [Idempotency](idempotency.md#keep-an-open-operations-record).
+transaction with `AshOnetime.Changes.ReleaseHold`; see [Idempotency](../topics/strategies/idempotency.md#keep-an-open-operation-s-record).
 `external_effect` is idempotency-only and requires a recoverable
 adapter; its pre-peer claim lock serializes concurrent same-key retries
-(`external_lock_timeout_ms`, default 2000 — ADR-0010).
+(`external_lock_timeout_ms` defaults to 2,000 ms). The optional `recovery` block
+declares the Ash actions for [recovery by claim ID](../topics/admission/external-effects.md#recovery-by-claim-id).
+
+Protected generic Reactor actions use Ash's native runner and input verification. The
+verification runs after resource compilation so a Reactor step can reference that resource.
 
 Compile-time validation rejects read or nontransactional actions, duplicate protections,
 empty scope, missing references, reserved verification inputs, unsafe replay callbacks,
@@ -99,5 +106,5 @@ excessive bounds, and every strategy-incompatible option before the resource loa
 Use `AshOnetime.Resource.Info.protection/2` and `protections/1` for normalized read-only
 introspection.
 
-The generated [Spark DSL reference](dsls/DSL-AshOnetime.Resource.md) is the exact option
+The generated [Spark DSL reference](../dsls/DSL-AshOnetime.Resource.md) is the exact option
 shape.
