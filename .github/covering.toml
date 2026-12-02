@@ -2,8 +2,8 @@
 #
 # SPDX-License-Identifier: MIT
 
-# The gate job (GATE_CLASS edit-computable) in work.yml and ci.yml, with its local composite
-# actions expanded. `gate` lists, in order, the run steps a contributor runs before a push;
+# The gate job (GATE_CLASS edit-computable) of ci.yml, the qualification workflow, with its
+# local composite actions expanded. Work's gate job runs the same steps after its ref refusal. `gate` lists, in order, the run steps a contributor runs before a push;
 # every other run step is CI-only below. This repository compiles and tests only on hosted
 # runners, so any step that runs mix, elixir or erl, or reads runner state, is CI-only.
 
@@ -19,11 +19,6 @@ setup = [
   "actions/cache/save",
   "actions/upload-artifact",
 ]
-
-[[ci_only]]
-job = "gate"
-step = "Refuse the default branch, candidates and anything not a branch"
-reason = "Work only: reads the pushed ref and the repository's default branch from the runner and the GitHub API."
 
 [[ci_only]]
 job = "gate"
@@ -127,7 +122,3 @@ reason = "Workflow-level fixture URL for the database jobs; no gate step reads i
 [[ignore_env]]
 name = "ASH_ONETIME_SUPERUSER_URL"
 reason = "Workflow-level fixture URL for the database jobs; no gate step reads it."
-
-[[ignore_env]]
-name = "GATE_CLASS"
-reason = "Job-level marker of the gate job; no gate step reads it."
