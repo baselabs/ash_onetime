@@ -353,7 +353,7 @@ defmodule AshOnetime.ExternalState.ClaimRecoveryDeclarationTest do
          "context AshOnetime.Test.ClaimRecovery", "context AshOnetime.Test.ClaimRecovery.Codec",
          ~r/missing callbacks.*version: 0.*capture: 2.*authorize: 2.*finalize: 3/},
         {:recovery_external_only, :recovery_external_only,
-         "external_effect AshOnetime.Test.ClaimRecovery\n    external_lock_timeout_ms 1500", "",
+         "external_effect AshOnetime.Test.ClaimRecovery\n      external_lock_timeout_ms 1500", "",
          ~r/requires external_effect/}
       ] do
     option =
@@ -383,10 +383,22 @@ defmodule AshOnetime.ExternalState.ClaimRecoveryDeclarationTest do
 
       error =
         assert_raise Spark.Error.DslError, unquote(Macro.escape(message)), fn ->
-          Code.compile_string(modified, __ENV__.file)
+          compile_annotated(modified)
         end
 
       assert_recovery_location(error, modified, unquote(option))
+    end
+  end
+
+  # Spark records source annotations only when debug info is on, and mix test
+  # compiles with it off, so the refused declaration is compiled with it on.
+  defp compile_annotated(source) do
+    previous = Code.compiler_options(debug_info: true)
+
+    try do
+      Code.compile_string(source, __ENV__.file)
+    after
+      Code.compiler_options(previous)
     end
   end
 
@@ -1190,10 +1202,13 @@ for partitions <- [nil, 2] do
         :code.delete(resource)
       end
 
-      [{^resource, _binary}] =
+      # Ash also compiles the resource's Inspect implementation.
+      modules =
         resource
         |> ClaimRecovery.source(schema, revision, recovery?)
         |> Code.compile_string()
+
+      assert List.keymember?(modules, resource, 0)
     end
 
     defp actor(owner \\ "owner", allowed? \\ true), do: %{owner: owner, allowed?: allowed?}
