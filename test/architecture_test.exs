@@ -335,7 +335,14 @@ defmodule AshOnetime.ArchitectureTest do
       status: 2
     ],
     AshOnetime.Maintenance.Report => [],
-    AshOnetime.Maintenance.Status => [invalid_schema: 5, refresh_interval: 1, schema: 4],
+    AshOnetime.Maintenance.Status => [
+      emit_retention: 2,
+      emit_retention_unavailable: 2,
+      invalid_schema: 5,
+      invalid_schema: 6,
+      refresh_interval: 1,
+      schema: 4
+    ],
     AshOnetime.Oban => [config: 2, cron: 1, verify: 2, verify_running: 2],
     AshOnetime.Oban.MaintenanceWorker => [perform: 1],
     AshOnetime.Plug => [call: 2, init: 1],
@@ -479,13 +486,13 @@ defmodule AshOnetime.ArchitectureTest do
     ],
     Mix.Tasks.AshOnetime.Gen.LogicalPartitions => [run: 1],
     Mix.Tasks.AshOnetime.Gen.Migrations => [
+      configure_roles: 2,
       render: 2,
       render_external_state_upgrade: 2,
       render_fact_tables: 2,
       render_logical_partition_upgrade: 2,
       render_maintenance_upgrade: 2,
       render_operation_hold_upgrade: 2,
-      role_options: 1,
       run: 1,
       timestamp: 0
     ],
