@@ -12,6 +12,9 @@ defmodule AshOnetime.Response do
   alias AshOnetime.Store.{Claim, Result}
 
   @binding_prefix "ao:"
+  # Typed failures from the package's own codecs keep their codes. A consumer codec's
+  # failure is contained, so its codes and diagnostics never reach the caller.
+  @package_codecs [AshOnetime.Codec.ActionResult, AshOnetime.Codec.JSON, ResourceCodec]
   @digest_bytes 32
 
   defmodule Contract do
@@ -190,6 +193,7 @@ defmodule AshOnetime.Response do
   defp safe_encode(codec, value, contract) do
     case codec.encode(value, contract, contract.codec_opts) do
       {:ok, _, _} = encoded -> encoded
+      {:error, %Error{}} = error when codec in @package_codecs -> error
       _ -> {:error, Error.new(:response_codec_failed, "response codec failed")}
     end
   rescue
@@ -201,6 +205,7 @@ defmodule AshOnetime.Response do
   defp safe_decode(codec, raw_tag, payload, contract) do
     case codec.decode(raw_tag, payload, contract, contract.codec_opts) do
       {:ok, _} = decoded -> decoded
+      {:error, %Error{}} = error when codec in @package_codecs -> error
       _ -> {:error, Error.new(:response_codec_failed, "response codec failed")}
     end
   rescue

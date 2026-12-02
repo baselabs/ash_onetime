@@ -108,7 +108,7 @@ defmodule AshOnetime.TokenTest do
 
   test "a misspelled verification option is rejected without exposing its value" do
     assert {:ok, token} = mint_hmac()
-    assert {:ok, encoded} = Token.sign(token, Local, custody_context())
+    assert {:ok, encoded} = Token.sign(token, Local, custody_context: custody_context())
 
     assert {:error, %Error{code: :invalid_options, details: %{}} = error} =
              Token.verify(encoded, Local, Keyword.put(verify_options(), :skwe, "sensitive-value"))

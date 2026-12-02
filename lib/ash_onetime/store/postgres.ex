@@ -14,6 +14,8 @@ defmodule AshOnetime.Store.Postgres do
   alias AshOnetime.Store.Claim.Request
   alias Ecto.Adapters.SQL
 
+  require Install
+
   @owned_recovery_context Binding.owned_context_predicate()
   @idempotency_columns ~w(id logical_partition operation_hash scope_hash key_hash fingerprint state response_partition response_codec response_digest hold_reference admitted_at retain_until inserted_at effect_local effect_attempt response_retain_until response_expired_at recovery_context recovery_tenant recovery_codec recovery_response_digest recovery_binding_digest)
   @payload_ceiling 16_777_216
@@ -402,7 +404,9 @@ defmodule AshOnetime.Store.Postgres do
     case validate_claim_lock_timeout(Keyword.get(options, :lock_timeout_ms)) do
       :ok ->
         with_checkout(target, fn -> lock_claim_for_effect(target, claim, options) end, options)
-      {:error, %Result{} = result} -> result
+
+      {:error, %Result{} = result} ->
+        result
     end
   end
 
@@ -968,7 +972,8 @@ defmodule AshOnetime.Store.Postgres do
       {:ok, deadline} ->
         maintenance_read(target, deadline, &backlog_result(&1.(sql, []), count_key))
 
-      {:error, error} -> Result.failure(error.code, :not_started, :not_applicable)
+      {:error, error} ->
+        Result.failure(error.code, :not_started, :not_applicable)
     end
   end
 
