@@ -41,7 +41,8 @@ for partitioning <- [nil, 2] do
         assert {:error,
                 %Postgrex.Error{
                   postgres: %{
-                    message: "untrusted_dependency: relation shape ash_onetime_nonce_cleanup_bound"
+                    message:
+                      "untrusted_dependency: relation shape ash_onetime_nonce_cleanup_bound"
                   }
                 }} = step(c, "ash_onetime_cleanup_nonce", "100")
       after
