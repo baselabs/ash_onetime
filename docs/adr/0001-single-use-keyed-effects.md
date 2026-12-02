@@ -35,8 +35,9 @@ must expose that branch without values.
 Actions that depend on facts across rows can pair keyed effects with
 [conditional append](0019-context-boundary-conditional-append.md).
 
-Claim cleanup enforces retention, including payloads in DEFAULT. Holds preserve completed
-claims until released. Reap bounds abandoned processing claims (ADR 0002).
+Claim cleanup enforces retention, including payloads in DEFAULT.
+[Operation holds](0023-operation-holds.md) preserve completed claims until released.
+Reap bounds abandoned processing claims (ADR 0002).
 Prune reclaims only expired, empty monthly tables; roll creates forward months and relocates
 DEFAULT payloads. Roll serializes with the two-integer transaction advisory key
 `(1095717452, payload_parent_oid::integer)`, distinct from prune's key class.
