@@ -14,3 +14,6 @@ or wait out the longest configured acceptance window before switching.
 
 Unknown forms and unknown key identifiers fail closed. Revoking a key intentionally invalidates
 its proofs and remains independent of format compatibility.
+
+See the [permanent freeze of canonical format 1](0021-freeze-canonical-format-1.md) for the
+encoding contract.

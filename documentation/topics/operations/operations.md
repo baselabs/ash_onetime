@@ -132,8 +132,11 @@ without superuser/BYPASSRLS), it explicitly labels them **rows visible to this r
 installation total**. The Store read likewise observes only visible rows. Use a maintenance
 role with the appropriate policy when an installation-wide view is needed.
 
-Cleanup and the DEFAULT drain exclude held rows; reap never selects complete rows. The
-BEFORE DELETE guard stops ordinary DELETEs even by an owner or superuser with SQLSTATE `23514`.
+Cleanup skips held claims. Reap selects only processing rows. During partition roll, the
+`DEFAULT` drain moves the month's response payloads into the new partition, including
+held responses. Each held claim keeps its hold and its stored response.
+
+The BEFORE DELETE guard stops ordinary DELETEs even by an owner or superuser with SQLSTATE `23514`.
 Claims and nonce DELETE guards fire ALWAYS. In replica mode a writer able to SET to the
 relation owner may delete at once, leaving payload deletion to logical apply; all other
 writers still face the origin rules. Fact append-only triggers always refuse mutations.

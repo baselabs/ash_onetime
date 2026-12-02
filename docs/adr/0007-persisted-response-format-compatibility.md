@@ -20,3 +20,4 @@ also reject retained payloads and requires explicit upgrade guidance.
 and exact response bytes. Replay checks that identifier, payload digest, and storage invariants;
 it does not create the Ash response-contract binding or decode the bytes. Hosts own that format.
 Response and protect-only limit vocabularies remain defined by `AshOnetime.Codec`.
+See [host-owned transactions and logical partitions](0020-transaction-and-logical-partitions.md).

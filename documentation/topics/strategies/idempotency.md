@@ -134,9 +134,9 @@ See [Security](../security/security-model.md#executing-only-values) for the guar
 ## Keep an open operation's record
 
 A request can finish while the operation it opened continues. Set a hold at completion so
-retries keep replaying the same record, even after its `retain_until` has passed. No cleanup,
-reap, or DEFAULT drain deletes a held claim, and payload-partition pruning keeps any month
-holding its response bytes. Nonce claims have no hold surface.
+retries keep replaying the same record, even after its `retain_until` has passed. The hold
+preserves both the claim and the response during maintenance. Nonce claims have no hold surface.
+[Operation holds during maintenance](../operations/operations.md#operation-holds)
 
 For transaction-owned admission:
 
@@ -215,8 +215,8 @@ are kept forever by design. Watch `AshOnetime.Store.held_backlog(target)` and th
 ### Database guard boundary
 
 The BEFORE DELETE guard refuses held claims with SQLSTATE `23514`, including DELETEs by the
-table owner and a superuser, before checking retention or payload cardinality. Cleanup and the
-DEFAULT drain exclude held rows before invoking it; reap selects only processing rows fixed as local at insertion.
+table owner and a superuser, before checking retention or payload cardinality. Cleanup skips
+held claims before the guard runs. Reap selects only processing rows fixed as local at insertion.
 
 The claims and nonce DELETE guards fire ALWAYS. In replica mode they admit only a writer
 that can SET ROLE to the relation owner; other writers face the full origin rules. Fact
