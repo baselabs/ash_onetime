@@ -314,7 +314,7 @@ defp install_maintenance(mode) when mode in [:fresh, :upgrade] do
     -- rule:install-nonce-bound-public-read
     EXECUTE format('GRANT SELECT ON TABLE %I.ash_onetime_nonce_cleanup_bound TO PUBLIC',install_schema);
     IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=format('%I.ash_onetime_nonce_claims',install_schema)::regclass AND tgname='ash_onetime_nonce_delete_guard') THEN
-      EXECUTE format('CREATE TRIGGER ash_onetime_nonce_delete_guard BEFORE DELETE ON %I.ash_onetime_nonce_claims FOR EACH ROW EXECUTE FUNCTION %I.ash_onetime_guard_nonce_delete()',install_schema,routine_schema);
+      EXECUTE format('CREATE TRIGGER ash_onetime_nonce_delete_guard BEFORE UPDATE OR DELETE ON %I.ash_onetime_nonce_claims FOR EACH ROW EXECUTE FUNCTION %I.ash_onetime_guard_nonce_delete()',install_schema,routine_schema);
       -- rule:M-firing-nonce
       EXECUTE format('ALTER TABLE %I.ash_onetime_nonce_claims ENABLE ALWAYS TRIGGER ash_onetime_nonce_delete_guard',install_schema);
       EXECUTE format('CREATE TRIGGER ash_onetime_idempotency_delete_guard BEFORE DELETE ON %I.ash_onetime_idempotency_claims FOR EACH ROW EXECUTE FUNCTION %I.ash_onetime_guard_idempotency_delete()',install_schema,routine_schema);

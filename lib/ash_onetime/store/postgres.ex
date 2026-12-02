@@ -1298,8 +1298,8 @@ defmodule AshOnetime.Store.Postgres do
          %Request{strategy: :one_time_nonce} = request,
          aggregate
        ) do
-    # Compare the proof's own cleanup deadline, not the stored retention: the stored value is
-    # raised to the database clock and would admit a replay after a clock correction.
+    # Compare the proof's acceptance deadline ($10), not the stored retention: the stored value
+    # follows the database clock and the presented retain_for, so neither survives a replay.
     sql = """
     WITH bound AS (
       SELECT cutoff FROM #{relation(target, "ash_onetime_nonce_cleanup_bound")}
@@ -1316,14 +1316,14 @@ defmodule AshOnetime.Store.Postgres do
              transaction_timestamp()
       FROM bound
       -- rule:nonce-admission-swept-bound
-      WHERE $9::timestamptz > bound.cutoff
+      WHERE $10::timestamptz > bound.cutoff
       ON CONFLICT DO NOTHING
       RETURNING id, logical_partition, operation_hash, scope_hash, key_hash, issued_at, expires_at, verifier_id,
                 admitted_at, retain_until, inserted_at
     )
     SELECT
       -- rule:nonce-admission-swept-classification
-      $9::timestamptz > bound.cutoff,
+      $10::timestamptz > bound.cutoff,
       inserted.*
     FROM bound LEFT JOIN inserted ON true
     """
@@ -1337,7 +1337,8 @@ defmodule AshOnetime.Store.Postgres do
       aggregate.issued_at,
       aggregate.expires_at,
       aggregate.verifier_id,
-      aggregate.cleanup_after
+      aggregate.cleanup_after,
+      aggregate.swept_after
     ]
 
     with :ok <- share_cleanup_bound(target) do
@@ -1820,17 +1821,20 @@ defmodule AshOnetime.Store.Postgres do
     end
   end
 
+  # Nonce cleanup runs first. It takes the nonce cleanup bound's key before this step locks any
+  # claim row, so an admission holding that key shared never waits on a row the step holds.
+  # rule:cleanup-nonce-first
   defp run_maintenance_step(query, :cleanup, settings) do
-    with {:ok, expired} <-
+    with {:ok, nonce} <-
+           maintenance_count(query, "ash_onetime_cleanup_nonce", "$1::integer", [
+             settings.batch_size
+           ]),
+         {:ok, expired} <-
            maintenance_count(query, "ash_onetime_expire_responses", "$1::integer", [
              settings.batch_size
            ]),
          {:ok, idempotency} <-
            maintenance_count(query, "ash_onetime_cleanup_idempotency", "$1::integer", [
-             settings.batch_size
-           ]),
-         {:ok, nonce} <-
-           maintenance_count(query, "ash_onetime_cleanup_nonce", "$1::integer", [
              settings.batch_size
            ]) do
       {:ok, %{responses_expired: expired, idempotency: idempotency, nonce: nonce}, %{}}
@@ -2145,8 +2149,10 @@ defmodule AshOnetime.Store.Postgres do
     with :ok <- validate_verified_facts(verified_facts, evaluated_at, max_age, skew),
          # rule:nonce-retention-duration
          # rule:nonce-retention-legacy-skew
-         {:ok, aggregate} <- aggregate_verified_facts(verified_facts, retain_for || max_age, skew) do
-      {:ok, aggregate}
+         {:ok, aggregate} <- aggregate_verified_facts(verified_facts, retain_for || max_age, skew),
+         # rule:nonce-swept-max-age
+         {:ok, swept_after} <- swept_after(verified_facts, max_age, skew) do
+      {:ok, Map.put(aggregate, :swept_after, swept_after)}
     else
       _other -> {:error, :invalid_nonce_window}
     end
@@ -2160,6 +2166,16 @@ defmodule AshOnetime.Store.Postgres do
 
     _kind, _reason ->
       {:error, :invalid_nonce_window}
+  end
+
+  # Every claim cleanup could remove kept at least this deadline, because retain_for is at least
+  # max_age. A retry that presents a longer retain_for therefore cannot move past the bound.
+  defp swept_after(facts, acceptance, skew) do
+    deadlines = Enum.map(facts, &AshOnetime.Window.cleanup_after(&1.issued_at, acceptance, skew))
+
+    if Enum.all?(deadlines, &match?(%DateTime{}, &1)),
+      do: {:ok, Enum.max(deadlines, DateTime)},
+      else: {:error, :invalid_nonce_window}
   end
 
   defp validate_verified_facts(verified_facts, evaluated_at, max_age, skew) do

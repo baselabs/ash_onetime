@@ -59,6 +59,84 @@ for partitioning <- [nil, 2] do
       assert scalar(c.runtime_repo, "SELECT count(*) FROM #{bound}") == 1
       assert :ok = migrate(c, 13, external, :down)
       assert scalar(c.owner_repo, "SELECT to_regclass($1::text) IS NULL", [bound])
+
+      # The 1.x nonce guard fires on DELETE only, in every replication mode.
+      assert [["A", definition]] =
+               SQL.query!(
+                 c.owner_repo,
+                 "SELECT tgenabled::text,pg_get_triggerdef(oid) FROM pg_trigger WHERE tgrelid=$1::text::regclass AND tgname='ash_onetime_nonce_delete_guard'",
+                 [rel(c, "ash_onetime_nonce_claims")]
+               ).rows
+
+      assert definition =~ "BEFORE DELETE ON"
+    end
+
+    @tag :nonce_bound_consumer_handover
+    test "#{partitioning || "plain"}: a consumer's own sweep record hands its cutoff to the bound",
+         c do
+      install_historical(c, unquote(partitioning))
+      claims = rel(c, "ash_onetime_nonce_claims")
+      sweeps = rel(c, "consumer_sweeps")
+      record = rel(c, "consumer_record_sweep")
+      external = Generator.render_external_state_upgrade(Repo, [])
+
+      maintenance =
+        Generator.render_maintenance_upgrade(Repo,
+          maintenance_role: Migration.role_config(c.maintainer)
+        )
+
+      SQL.query!(c.owner_repo, "CREATE TABLE #{sweeps} (cutoff timestamptz NOT NULL)", [])
+
+      SQL.query!(
+        c.owner_repo,
+        "CREATE FUNCTION #{record}() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN INSERT INTO #{sweeps} VALUES (OLD.retain_until); RETURN OLD; END$$",
+        []
+      )
+
+      SQL.query!(
+        c.owner_repo,
+        "CREATE TRIGGER consumer_sweep AFTER DELETE ON #{claims} FOR EACH ROW EXECUTE FUNCTION #{record}()",
+        []
+      )
+
+      # A recorded cutoff past the database clock, as a clock that ran ahead leaves it.
+      SQL.query!(
+        c.owner_repo,
+        "INSERT INTO #{sweeps} VALUES (clock_timestamp() + interval '1 hour')",
+        []
+      )
+
+      # The external-state migration refuses the extra trigger, so it goes first.
+      assert {:error,
+              %Postgrex.Error{
+                postgres: %{message: "untrusted_dependency: upgrade relation shape" <> _}
+              }} = migrate(c, 13, external)
+
+      # (a) The record stays in the consumer's table; its trigger and function go.
+      SQL.query!(c.owner_repo, "DROP TRIGGER consumer_sweep ON #{claims}", [])
+      SQL.query!(c.owner_repo, "DROP FUNCTION #{record}()", [])
+
+      # (b) The package migrations run.
+      assert :ok = migrate(c, 13, external)
+      assert :ok = migrate(c, 14, maintenance)
+
+      # (c) The saved cutoff moves the bound, then the record goes.
+      saved = scalar(c.owner_repo, "SELECT max(cutoff) FROM #{sweeps}")
+
+      assert {:ok, %{rows: [[^saved]]}} =
+               SQL.query(
+                 c.maintainer_repo,
+                 "SELECT #{routine(c, "ash_onetime_raise_nonce_cleanup_bound")}($1::timestamptz)",
+                 [saved]
+               )
+
+      SQL.query!(c.owner_repo, "DROP TABLE #{sweeps}", [])
+
+      relation = rel(c, "ash_onetime_nonce_cleanup_bound")
+      assert scalar(c.owner_repo, "SELECT cutoff FROM #{relation}") == saved
+
+      assert {:ok, %{rows: [[%{"checks" => %{"trust" => true}}]]}} =
+               step(c, "ash_onetime_maintenance_status", "")
     end
 
     defp install_historical(c, partitions) do

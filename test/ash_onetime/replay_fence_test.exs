@@ -300,7 +300,7 @@ defmodule AshOnetime.ReplayFenceTest do
       assert {:error, _} = run_fence(repo, prefix, proof, 1)
       key_hash = capture_key_hash(repo, prefix, proof)
 
-      SQL.query!(
+      restore_fixture!(
         repo,
         """
         UPDATE "#{prefix}"."ash_onetime_nonce_claims"

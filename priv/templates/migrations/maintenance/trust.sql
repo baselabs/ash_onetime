@@ -142,6 +142,12 @@ BEGIN
     -- rule:trust-missing-root-refusal
     RAISE EXCEPTION 'untrusted_dependency: missing package root';
   END IF;
+  -- Admission and cleanup need exactly one bound row; an empty or doubled relation
+  -- refuses every nonce admission, so it is not a trusted installation.
+  IF (SELECT count(*) FROM @schema@.ash_onetime_nonce_cleanup_bound) <> 1 THEN
+    -- rule:trust-nonce-bound-row
+    RAISE EXCEPTION 'untrusted_dependency: nonce cleanup bound row';
+  END IF;
   -- The policy refusal has its own closed error, including Table 1 row 5.
   policy_error := @routines@.ash_onetime_maintenance_policy_error();
   -- rule:trust-policy-refusal

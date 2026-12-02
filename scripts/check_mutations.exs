@@ -1005,7 +1005,7 @@ defmodule AshOnetime.MutationCheck do
       path: "priv/templates/migrations/external_state/claims.sql",
       original: "  -- rule:claim-trigger-replica-branch\n  IF TG_OP = 'INSERT'",
       test: "test/ash_onetime/external_state/restore_test.exs",
-      assertion_line: 218,
+      assertion_line: 243,
       test_name: "plain: a pre-2.0 archive derives its response deadline in replica mode",
       assertion: "assert",
       mutated:
@@ -11362,7 +11362,7 @@ defmodule AshOnetime.MutationCheck do
                },
                "nonce-admission-swept-bound" => %{
                  path: "lib/ash_onetime/store/postgres.ex",
-                 original: "WHERE $9::timestamptz > bound.cutoff",
+                 original: "WHERE $10::timestamptz > bound.cutoff",
                  mutated: "WHERE true",
                  test: "test/ash_onetime/nonce_cleanup_bound_test.exs",
                  tag: "nonce_admission_swept_mutation",
@@ -11373,7 +11373,7 @@ defmodule AshOnetime.MutationCheck do
                },
                "nonce-admission-swept-classification" => %{
                  path: "lib/ash_onetime/store/postgres.ex",
-                 original: "$9::timestamptz > bound.cutoff,",
+                 original: "$10::timestamptz > bound.cutoff,",
                  mutated: "true,",
                  test: "test/ash_onetime/nonce_cleanup_bound_test.exs",
                  tag: "nonce_admission_swept_mutation",
@@ -11418,8 +11418,8 @@ defmodule AshOnetime.MutationCheck do
                "doctor-nonce-cleanup-bound" => %{
                  path: "lib/mix/tasks/ash_onetime.doctor.ex",
                  original:
-                   "AND to_regclass(format('%I.ash_onetime_nonce_cleanup_bound',$1::text)) IS NOT NULL",
-                 mutated: "AND true",
+                   "AND CASE WHEN to_regclass(format('%I.ash_onetime_nonce_cleanup_bound',$1::text)) IS NULL THEN false",
+                 mutated: "AND CASE WHEN true THEN true",
                  test: "test/ash_onetime/external_state/nonce_cleanup_bound_test.exs",
                  tag: "enforcement_doctor_nonce_cleanup_bound_mutation",
                  test_name: "plain: doctor refuses a missing nonce cleanup bound",
@@ -11600,26 +11600,6 @@ defmodule AshOnetime.MutationCheck do
                    }
                  ]
                },
-               "nonce-bound-update-lock" => %{
-                 path: "priv/templates/migrations/maintenance/guard_nonce_bound.sql",
-                 original:
-                   "PERFORM pg_catalog.pg_advisory_xact_lock(1095716418, TG_RELID::integer);",
-                 mutated: "PERFORM 1;",
-                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_test.exs",
-                 tag: "enforcement_nonce_bound_update_lock_mutation",
-                 test_name: "plain: an admission holding the bound key delays a bound update",
-                 assertion: "pg_code: \"55P03\"",
-                 required_failures: [
-                   %{
-                     test_name: "plain: an admission holding the bound key delays a bound update",
-                     assertion: "pg_code: \"55P03\""
-                   },
-                   %{
-                     test_name: "2: an admission holding the bound key delays a bound update",
-                     assertion: "pg_code: \"55P03\""
-                   }
-                 ]
-               },
                "nonce-bound-monotonic" => %{
                  path: "priv/templates/migrations/maintenance/guard_nonce_bound.sql",
                  original:
@@ -11779,6 +11759,212 @@ defmodule AshOnetime.MutationCheck do
                      test_name:
                        "2: the package ACL refuses a write grant on the nonce cleanup bound",
                      assertion: "\"acl\" => false"
+                   }
+                 ]
+               },
+               "nonce-swept-max-age" => %{
+                 path: "lib/ash_onetime/store/postgres.ex",
+                 original: "swept_after(verified_facts, max_age, skew)",
+                 mutated: "swept_after(verified_facts, retain_for || max_age, skew)",
+                 test: "test/ash_onetime/nonce_cleanup_bound_test.exs",
+                 tag: "nonce_swept_max_age_mutation",
+                 test_name:
+                   "a swept proof stays refused when the retry presents a longer retention",
+                 assertion:
+                   "assert {:ok, {:error, %Error{code: :invalid_nonce_window}}} = spend(longer)"
+               },
+               "cleanup-nonce-first" => %{
+                 path: "lib/ash_onetime/store/postgres.ex",
+                 original:
+                   "    with {:ok, nonce} <-\n           maintenance_count(query, \"ash_onetime_cleanup_nonce\", \"$1::integer\", [\n             settings.batch_size\n           ]),\n         {:ok, expired} <-\n           maintenance_count(query, \"ash_onetime_expire_responses\", \"$1::integer\", [\n             settings.batch_size\n           ]),\n         {:ok, idempotency} <-\n           maintenance_count(query, \"ash_onetime_cleanup_idempotency\", \"$1::integer\", [\n             settings.batch_size\n           ]) do",
+                 mutated:
+                   "    with {:ok, expired} <-\n           maintenance_count(query, \"ash_onetime_expire_responses\", \"$1::integer\", [\n             settings.batch_size\n           ]),\n         {:ok, idempotency} <-\n           maintenance_count(query, \"ash_onetime_cleanup_idempotency\", \"$1::integer\", [\n             settings.batch_size\n           ]),\n         {:ok, nonce} <-\n           maintenance_count(query, \"ash_onetime_cleanup_nonce\", \"$1::integer\", [\n             settings.batch_size\n           ]) do",
+                 test: "test/ash_onetime/nonce_cleanup_bound_test.exs",
+                 tag: "cleanup_nonce_first_mutation",
+                 test_name: "compound cleanup takes the bound key before it locks a claim row",
+                 assertion: "assert {:ok, %{num_rows: 1}} ="
+               },
+               "nonce-guard-replica-bound" => %{
+                 path: "priv/templates/migrations/maintenance/guard_nonce.sql",
+                 original: "SET cutoff = greatest(cutoff, OLD.retain_until)",
+                 mutated: "SET cutoff = cutoff",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_test.exs",
+                 tag: "enforcement_nonce_guard_replica_bound_mutation",
+                 test_name:
+                   "plain: a trusted replica delete records the claim deadline in the bound",
+                 assertion: "{:ok, ^deadline}",
+                 required_failures: [
+                   %{
+                     test_name:
+                       "plain: a trusted replica delete records the claim deadline in the bound",
+                     assertion: "{:ok, ^deadline}"
+                   },
+                   %{
+                     test_name:
+                       "2: a trusted replica delete records the claim deadline in the bound",
+                     assertion: "{:ok, ^deadline}"
+                   }
+                 ]
+               },
+               "trust-nonce-bound-row" => %{
+                 path: "priv/templates/migrations/maintenance/trust.sql",
+                 original: "RAISE EXCEPTION 'untrusted_dependency: nonce cleanup bound row';",
+                 mutated: "NULL;",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_test.exs",
+                 tag: "enforcement_trust_nonce_bound_row_mutation",
+                 test_name: "plain: trust refuses a nonce cleanup bound without its row",
+                 assertion: "\"trust\" => false",
+                 required_failures: [
+                   %{
+                     test_name: "plain: trust refuses a nonce cleanup bound without its row",
+                     assertion: "\"trust\" => false"
+                   },
+                   %{
+                     test_name: "2: trust refuses a nonce cleanup bound without its row",
+                     assertion: "\"trust\" => false"
+                   }
+                 ]
+               },
+               "doctor-nonce-bound-trigger-mode" => %{
+                 path: "lib/mix/tasks/ash_onetime.doctor.ex",
+                 original:
+                   "@trigger_mode_tables @claim_tables ++ [\"ash_onetime_nonce_cleanup_bound\"]",
+                 mutated: "@trigger_mode_tables @claim_tables",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_test.exs",
+                 tag: "enforcement_doctor_nonce_bound_trigger_mode_mutation",
+                 test_name: "plain: doctor refuses an origin-mode nonce cleanup bound guard",
+                 assertion: "assert_raise Mix.Error",
+                 required_failures: [
+                   %{
+                     test_name: "plain: doctor refuses an origin-mode nonce cleanup bound guard",
+                     assertion: "assert_raise Mix.Error"
+                   },
+                   %{
+                     test_name: "2: doctor refuses an origin-mode nonce cleanup bound guard",
+                     assertion: "assert_raise Mix.Error"
+                   }
+                 ]
+               },
+               "nonce-bound-key-required" => %{
+                 path: "priv/templates/migrations/maintenance/guard_nonce_bound.sql",
+                 original:
+                   "RAISE EXCEPTION 'nonce cleanup bound changes only under its exclusive advisory key' USING ERRCODE = '23514';",
+                 mutated: "NULL;",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_test.exs",
+                 tag: "enforcement_nonce_bound_key_required_mutation",
+                 test_name: "plain: a bound update without its advisory key is refused",
+                 assertion: "%Postgrex.Error{postgres: %{message: message}}",
+                 required_failures: [
+                   %{
+                     test_name: "plain: a bound update without its advisory key is refused",
+                     assertion: "%Postgrex.Error{postgres: %{message: message}}"
+                   },
+                   %{
+                     test_name: "2: a bound update without its advisory key is refused",
+                     assertion: "%Postgrex.Error{postgres: %{message: message}}"
+                   }
+                 ]
+               },
+               "nonce-cleanup-bound-lock" => %{
+                 path: "priv/templates/migrations/maintenance/cleanup_nonce.sql",
+                 original:
+                   "PERFORM pg_catalog.pg_advisory_xact_lock(1095716418, @bound@::regclass::oid::integer);",
+                 mutated: "PERFORM 1;",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_test.exs",
+                 tag: "enforcement_nonce_cleanup_bound_advance_mutation",
+                 test_name: "plain: nonce cleanup moves the bound on an empty batch",
+                 assertion: "{:ok, %{rows: [[0]]}}",
+                 required_failures: [
+                   %{
+                     test_name: "plain: nonce cleanup moves the bound on an empty batch",
+                     assertion: "{:ok, %{rows: [[0]]}}"
+                   },
+                   %{
+                     test_name: "2: nonce cleanup moves the bound on an empty batch",
+                     assertion: "{:ok, %{rows: [[0]]}}"
+                   }
+                 ]
+               },
+               "nonce-bound-handover-lock" => %{
+                 path: "priv/templates/migrations/maintenance/raise_nonce_bound.sql",
+                 original:
+                   "PERFORM pg_catalog.pg_advisory_xact_lock(1095716418, @bound@::regclass::oid::integer);",
+                 mutated: "PERFORM 1;",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_test.exs",
+                 tag: "enforcement_nonce_bound_handover_lock_mutation",
+                 test_name: "plain: an admission holding the bound key delays the bound handover",
+                 assertion: "pg_code: \"55P03\"",
+                 required_failures: [
+                   %{
+                     test_name:
+                       "plain: an admission holding the bound key delays the bound handover",
+                     assertion: "pg_code: \"55P03\""
+                   },
+                   %{
+                     test_name: "2: an admission holding the bound key delays the bound handover",
+                     assertion: "pg_code: \"55P03\""
+                   }
+                 ]
+               },
+               "nonce-guard-immutable" => %{
+                 path: "priv/templates/migrations/maintenance/guard_nonce.sql",
+                 original:
+                   "RAISE EXCEPTION 'nonce claims cannot be updated' USING ERRCODE = '23514';",
+                 mutated: "RETURN NEW;",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_test.exs",
+                 tag: "enforcement_nonce_guard_immutable_mutation",
+                 test_name: "plain: no role can change a nonce claim's retention",
+                 assertion: "%Postgrex.Error{postgres: %{message: message}}",
+                 required_failures: [
+                   %{
+                     test_name: "plain: no role can change a nonce claim's retention",
+                     assertion: "%Postgrex.Error{postgres: %{message: message}}"
+                   },
+                   %{
+                     test_name: "2: no role can change a nonce claim's retention",
+                     assertion: "%Postgrex.Error{postgres: %{message: message}}"
+                   }
+                 ]
+               },
+               "external-nonce-guard-update" => %{
+                 path: "priv/templates/migrations/external_state.exs",
+                 original:
+                   "-- rule:external-nonce-guard-update\n      ALTER TABLE \#{q(\"ash_onetime_nonce_claims\")} ENABLE ALWAYS",
+                 mutated:
+                   "-- rule:external-nonce-guard-update\n      ALTER TABLE \#{q(\"ash_onetime_nonce_claims\")} ENABLE",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_upgrade_test.exs",
+                 tag: "enforcement_nonce_bound_upgrade_mutation",
+                 test_name: "plain: the 1.x upgrade creates a readable nonce cleanup bound",
+                 assertion: "assert :ok = migrate(c, 14, maintenance)",
+                 required_failures: [
+                   %{
+                     test_name: "plain: the 1.x upgrade creates a readable nonce cleanup bound",
+                     assertion: "assert :ok = migrate(c, 14, maintenance)"
+                   },
+                   %{
+                     test_name: "2: the 1.x upgrade creates a readable nonce cleanup bound",
+                     assertion: "assert :ok = migrate(c, 14, maintenance)"
+                   }
+                 ]
+               },
+               "external-down-nonce-guard-delete" => %{
+                 path: "priv/templates/migrations/external_state.exs",
+                 original:
+                   "-- rule:external-down-nonce-guard-delete\n      ALTER TABLE \#{q(\"ash_onetime_nonce_claims\")} ENABLE ALWAYS",
+                 mutated:
+                   "-- rule:external-down-nonce-guard-delete\n      ALTER TABLE \#{q(\"ash_onetime_nonce_claims\")} ENABLE",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_upgrade_test.exs",
+                 tag: "enforcement_nonce_bound_upgrade_mutation",
+                 test_name: "plain: the 1.x upgrade creates a readable nonce cleanup bound",
+                 assertion: "assert [[\"A\", definition]] =",
+                 required_failures: [
+                   %{
+                     test_name: "plain: the 1.x upgrade creates a readable nonce cleanup bound",
+                     assertion: "assert [[\"A\", definition]] ="
+                   },
+                   %{
+                     test_name: "2: the 1.x upgrade creates a readable nonce cleanup bound",
+                     assertion: "assert [[\"A\", definition]] ="
                    }
                  ]
                }

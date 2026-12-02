@@ -10,6 +10,7 @@ BEGIN
   PERFORM @routines@.ash_onetime_maintenance_trust();
 <% end %>
   -- Take the bound key before the bound row, the order nonce cleanup uses.
+  -- rule:nonce-bound-handover-lock
   PERFORM pg_catalog.pg_advisory_xact_lock(1095716418, @bound@::regclass::oid::integer);
   UPDATE @schema@.ash_onetime_nonce_cleanup_bound
   -- rule:nonce-bound-handover-only

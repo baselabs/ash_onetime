@@ -17,6 +17,16 @@ for partitioning <- [nil, 2] do
            c do
         seed_completed!(c)
         mode = c.restore_mode
+
+        # The source bound moves past the destination's install time, so the restored
+        # store must keep the greater cutoff.
+        {:ok, %{rows: [[source_cutoff]]}} =
+          SQL.query(
+            c.pub.maintainer_repo,
+            "SELECT #{q(Postgres.routine_schema(c.pub.schema))}.ash_onetime_raise_nonce_cleanup_bound(clock_timestamp())",
+            []
+          )
+
         file = Path.join(System.tmp_dir!(), "ao_restore_#{Ecto.UUID.generate()}.dump")
         on_exit(fn -> File.rm(file) end)
         # The archive contains data once. The destination starts empty, with a
@@ -36,7 +46,8 @@ for partitioning <- [nil, 2] do
             [
               "--data-only",
               "--exclude-table-data=#{c.pub.schema}.schema_migrations",
-              "--exclude-table-data=#{c.pub.schema}.ash_onetime_maintenance_runs"
+              "--exclude-table-data=#{c.pub.schema}.ash_onetime_maintenance_runs",
+              "--exclude-table-data=#{c.pub.schema}.ash_onetime_nonce_cleanup_bound"
             ]
           end
 
@@ -147,6 +158,20 @@ for partitioning <- [nil, 2] do
             )
           end
         end
+
+        # A data-only restore keeps the destination's bound row; hand the source cutoff over.
+        if mode != :full do
+          SQL.query!(
+            c.sub.maintainer_repo,
+            "SELECT #{q(Postgres.routine_schema(c.sub.schema))}.ash_onetime_raise_nonce_cleanup_bound($1::timestamptz)",
+            [source_cutoff]
+          )
+        end
+
+        assert scalar(
+                 c.sub.admin,
+                 "SELECT cutoff FROM #{rel(c.sub, "ash_onetime_nonce_cleanup_bound")}"
+               ) == source_cutoff
 
         {:ok, %{rows: [[status]]}} =
           SQL.query(

@@ -48,8 +48,9 @@ BEGIN
       EXECUTE format('CREATE TABLE %I.%I PARTITION OF %s FOR VALUES FROM (''2000-01-01'') TO (''2000-02-01'') USING heap',@schema_name@,reference_name || '_month',relation_oid::regclass);
     END IF;
     IF root IN ('ash_onetime_idempotency_claims','ash_onetime_nonce_claims') THEN
-      EXECUTE format('CREATE TRIGGER %I BEFORE DELETE ON %s FOR EACH ROW EXECUTE FUNCTION %I.%I()',
+      EXECUTE format('CREATE TRIGGER %I BEFORE %s ON %s FOR EACH ROW EXECUTE FUNCTION %I.%I()',
         CASE root WHEN 'ash_onetime_idempotency_claims' THEN 'ash_onetime_idempotency_delete_guard' ELSE 'ash_onetime_nonce_delete_guard' END,
+        CASE root WHEN 'ash_onetime_idempotency_claims' THEN 'DELETE' ELSE 'UPDATE OR DELETE' END,
         relation_oid::regclass,@routine_schema_name@,
         CASE root WHEN 'ash_onetime_idempotency_claims' THEN 'ash_onetime_guard_idempotency_delete' ELSE 'ash_onetime_guard_nonce_delete' END);
       -- rule:reference-always-delete

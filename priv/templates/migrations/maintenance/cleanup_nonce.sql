@@ -16,6 +16,7 @@ BEGIN
   -- Move the bound up to this batch's eligibility cutoff before deleting,
   -- even when nothing is eligible. Admission refuses proofs at or before it.
   -- The bound key comes before the bound row and the claim rows.
+  -- rule:nonce-cleanup-bound-lock
   PERFORM pg_catalog.pg_advisory_xact_lock(1095716418, @bound@::regclass::oid::integer);
   UPDATE @schema@.ash_onetime_nonce_cleanup_bound
   -- rule:nonce-cleanup-bound-advance

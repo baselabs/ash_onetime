@@ -89,14 +89,14 @@ defmodule AshOnetime.NonceRetentionTest do
   } do
     # Anchor to PostgreSQL's transaction clock, then move only the injected application clock.
     %{rows: [[now]]} = SQL.query!(Repo, "SELECT transaction_timestamp()", [])
-    issued = DateTime.add(now, -400, :second)
+    issued = DateTime.add(now, -290, :second)
     Clock.freeze(issued)
     options = options(prefix, "late-replay", issued)
     assert {:ok, :ok} = spend(options)
     # Age the database admission floor too: legacy retention is now past,
     # while the extended retention deadline remains in the future.
-    age_row(prefix, 200)
-    issued = DateTime.add(issued, -200, :second)
+    age_row(prefix, 300)
+    issued = DateTime.add(issued, -300, :second)
     options = options(prefix, "late-replay", issued)
     Clock.freeze(now)
 
@@ -120,7 +120,7 @@ defmodule AshOnetime.NonceRetentionTest do
 
     elapsed = 665 + Window.cleanup_skew_margin_seconds()
 
-    SQL.query!(
+    restore_fixture!(
       Repo,
       """
       UPDATE "#{prefix}".ash_onetime_nonce_claims
@@ -266,7 +266,11 @@ defmodule AshOnetime.NonceRetentionTest do
       []
     )
 
-    SQL.query!(Repo, ~s(UPDATE "#{prefix}".ash_onetime_nonce_claims SET retain_until = NULL), [])
+    restore_fixture!(
+      Repo,
+      ~s(UPDATE "#{prefix}".ash_onetime_nonce_claims SET retain_until = NULL),
+      []
+    )
 
     assert %Result{reason: :store_invariant, admission_dispatch: :not_started} =
              Postgres.nonce_retention_deadline(
@@ -381,9 +385,10 @@ defmodule AshOnetime.NonceRetentionTest do
     end
   end
 
+  # Claims change only through a trusted restore session; the nonce guard refuses updates.
   defp age_row(prefix, elapsed) do
-    SQL.query!(
-      Repo,
+    restore_fixture!(
+      Repo.get_dynamic_repo(),
       """
       UPDATE "#{prefix}".ash_onetime_nonce_claims
       SET issued_at = issued_at - ($1::bigint * interval '1 second'),

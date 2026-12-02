@@ -17,20 +17,38 @@ defmodule AshOnetime.NonceCleanupBoundTest do
     prefix: prefix,
     target: target
   } do
-    # The acceptance clock trails the database clock: the proof is still inside max_age,
-    # its cleanup deadline is the database time, and its stored deadline is only the
-    # safety floor past that time. The bound starts at install time, before the deadline.
+    # The acceptance clock trails the database clock: the proof is still inside max_age and
+    # its acceptance deadline is the database time. The bound starts at install time, before
+    # that deadline. Aging the row stands for a database clock that ran further ahead.
     %{rows: [[now]]} = SQL.query!(Repo, "SELECT transaction_timestamp()", [])
     issued = DateTime.add(now, -deadline_offset(), :second)
     Clock.freeze(issued)
     options = options(prefix, "swept-replay", issued)
     assert {:ok, :ok} = spend(options)
-    age_rows(prefix, 2)
+    age_rows(prefix, 366)
 
     assert {:ok, %{nonce: 1}} = Store.cleanup(target, 100)
     assert count(prefix) == 0
 
     assert {:ok, {:error, %Error{code: :invalid_nonce_window}}} = spend(options)
+    assert count(prefix) == 0
+  end
+
+  @tag nonce_swept_max_age_mutation: true
+  test "a swept proof stays refused when the retry presents a longer retention", %{
+    prefix: prefix,
+    target: target
+  } do
+    %{rows: [[now]]} = SQL.query!(Repo, "SELECT transaction_timestamp()", [])
+    issued = DateTime.add(now, -deadline_offset(), :second)
+    Clock.freeze(issued)
+    short = options(prefix, "swept-retention", issued) |> Keyword.put(:retain_for, 300)
+    assert {:ok, :ok} = spend(short)
+    age_rows(prefix, 2)
+
+    assert {:ok, %{nonce: 1}} = Store.cleanup(target, 100)
+    longer = Keyword.put(short, :retain_for, 664)
+    assert {:ok, {:error, %Error{code: :invalid_nonce_window}}} = spend(longer)
     assert count(prefix) == 0
   end
 
@@ -91,12 +109,13 @@ defmodule AshOnetime.NonceCleanupBoundTest do
              Repo.transaction(fn -> Store.claim(target, idempotency_request("no-bound")) end)
   end
 
-  # Seconds from issuance to the cleanup deadline for `options/3`.
-  defp deadline_offset, do: 664 + Window.cleanup_skew_margin_seconds()
+  # Seconds from issuance to the acceptance deadline admission compares for `options/3`.
+  defp deadline_offset, do: 300 + Window.cleanup_skew_margin_seconds()
 
+  # Claims change only through a trusted restore session; the nonce guard refuses updates.
   defp age_rows(prefix, elapsed) do
-    SQL.query!(
-      Repo,
+    restore_fixture!(
+      Repo.get_dynamic_repo(),
       """
       UPDATE "#{prefix}".ash_onetime_nonce_claims
       SET issued_at = issued_at - ($1::bigint * interval '1 second'),
@@ -167,11 +186,11 @@ defmodule AshOnetime.NonceCleanupBoundRaceTest do
       %{rows: [[now]]} = SQL.query!(repo, "SELECT transaction_timestamp()", [])
       # The proof's cleanup deadline lies after the committed bound and before the bound the
       # racing cleanup writes: only a fresh read after that commit refuses it.
-      issued = DateTime.add(now, 1_800 - 664 - Window.cleanup_skew_margin_seconds(), :second)
+      issued = DateTime.add(now, 1_800 - 300 - Window.cleanup_skew_margin_seconds(), :second)
       Clock.freeze(issued)
       options = options(prefix, "race-replay", issued)
       assert {:ok, :ok} = spend(options)
-      age_rows(prefix, 1_860)
+      age_rows(prefix, 2_200)
 
       cleaner =
         Task.async(fn ->
@@ -222,6 +241,122 @@ defmodule AshOnetime.NonceCleanupBoundRaceTest do
     end
   end
 
+  @tag unboxed: true
+  @tag cleanup_nonce_first_mutation: true
+  test "compound cleanup takes the bound key before it locks a claim row", %{prefix: prefix} do
+    repo = start_unboxed_repo!()
+    previous = Repo.put_dynamic_repo(repo)
+    parent = self()
+    bound = ~s("#{prefix}".ash_onetime_nonce_cleanup_bound)
+
+    try do
+      claim = insert_expired_claim!(repo, prefix)
+
+      holder =
+        Task.async(fn ->
+          Repo.put_dynamic_repo(repo)
+
+          Repo.transaction(fn ->
+            SQL.query!(
+              repo,
+              "SELECT pg_advisory_xact_lock_shared(1095716418, b.tableoid::integer) FROM #{bound} b",
+              []
+            )
+
+            send(parent, :holding)
+
+            receive do
+              :release -> :ok
+            end
+          end)
+        end)
+
+      assert_receive :holding, 30_000
+
+      cleaner =
+        Task.async(fn ->
+          Repo.put_dynamic_repo(repo)
+          Store.cleanup(Postgres.for_repo(Repo, prefix), 100)
+        end)
+
+      assert :waiting = await_bound_wait(repo)
+
+      # The waiting cleanup holds no claim row, so an admission holding the key never
+      # waits on one.
+      assert {:ok, %{num_rows: 1}} =
+               SQL.query(
+                 repo,
+                 ~s(SELECT id FROM "#{prefix}".ash_onetime_idempotency_claims WHERE id=$1::uuid FOR UPDATE NOWAIT),
+                 [Ecto.UUID.dump!(claim)]
+               )
+
+      send(holder.pid, :release)
+      assert {:ok, :ok} = Task.await(holder, 30_000)
+      assert {:ok, %{idempotency: 1}} = Task.await(cleaner, 30_000)
+    after
+      Repo.put_dynamic_repo(previous)
+    end
+  end
+
+  defp await_bound_wait(repo) do
+    Enum.reduce_while(1..1_000, :running, fn _attempt, state ->
+      %{rows: [[waiting]]} =
+        SQL.query!(
+          repo,
+          "SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND classid=1095716418::oid AND NOT granted",
+          []
+        )
+
+      if waiting > 0 do
+        {:halt, :waiting}
+      else
+        Process.sleep(10)
+        {:cont, state}
+      end
+    end)
+  end
+
+  defp insert_expired_claim!(repo, prefix) do
+    id = Ecto.UUID.generate()
+    payload = "compound-#{id}"
+    partition_date = Date.utc_today()
+
+    restore_fixture!(
+      repo,
+      """
+      INSERT INTO "#{prefix}".ash_onetime_idempotency_claims
+        (id, operation_hash, scope_hash, key_hash, fingerprint, state,
+         response_partition, response_codec, response_digest,
+         admitted_at, retain_until, inserted_at)
+      VALUES ($1::uuid, $2, $3, $4, $5, 'complete', $6, 'test', $7,
+              transaction_timestamp() - interval '2 hours',
+              transaction_timestamp() - interval '1 hour',
+              transaction_timestamp() - interval '2 hours')
+      """,
+      [
+        Ecto.UUID.dump!(id),
+        hash("operation:" <> id),
+        hash("scope:" <> id),
+        hash("key:" <> id),
+        hash("fingerprint:" <> id),
+        partition_date,
+        :crypto.hash(:sha256, payload)
+      ]
+    )
+
+    SQL.query!(
+      repo,
+      """
+      INSERT INTO "#{prefix}".ash_onetime_response_payloads
+        (partition_date, claim_id, encoded_response)
+      VALUES ($1, $2::uuid, $3)
+      """,
+      [partition_date, Ecto.UUID.dump!(id), payload]
+    )
+
+    id
+  end
+
   defp await_lock_wait(repo, backend) do
     Enum.reduce_while(1..1_000, :running, fn _attempt, state ->
       %{rows: rows} =
@@ -236,9 +371,10 @@ defmodule AshOnetime.NonceCleanupBoundRaceTest do
     end)
   end
 
+  # Claims change only through a trusted restore session; the nonce guard refuses updates.
   defp age_rows(prefix, elapsed) do
-    SQL.query!(
-      Repo,
+    restore_fixture!(
+      Repo.get_dynamic_repo(),
       """
       UPDATE "#{prefix}".ash_onetime_nonce_claims
       SET issued_at = issued_at - ($1::bigint * interval '1 second'),

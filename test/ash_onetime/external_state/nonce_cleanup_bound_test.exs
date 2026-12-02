@@ -68,17 +68,31 @@ for partitioning <- [nil, 2] do
       assert scalar(c.owner_repo, "SELECT count(*) FROM #{bound(c)}") == 1
     end
 
+    @tag :enforcement_nonce_bound_key_required_mutation
+    test "#{partitioning || "plain"}: a bound update without its advisory key is refused", c do
+      before = cutoff(c)
+
+      assert {:error, %Postgrex.Error{postgres: %{message: message}}} =
+               SQL.query(c.owner_repo, "UPDATE #{bound(c)} SET cutoff = cutoff", [])
+
+      assert message == "nonce cleanup bound changes only under its exclusive advisory key"
+      assert cutoff(c) == before
+    end
+
     @tag :enforcement_nonce_bound_monotonic_mutation
     test "#{partitioning || "plain"}: the nonce cleanup bound never moves backwards", c do
       before = cutoff(c)
 
-      assert {:error, %Postgrex.Error{postgres: %{pg_code: "23514"}}} =
-               SQL.query(
-                 c.owner_repo,
-                 "UPDATE #{bound(c)} SET cutoff = cutoff - interval '1 second'",
-                 []
-               )
+      assert {:error, {:error, %Postgrex.Error{postgres: %{message: message}}}} =
+               owner_keyed_transaction(c, fn ->
+                 SQL.query(
+                   c.owner_repo,
+                   "UPDATE #{bound(c)} SET cutoff = cutoff - interval '1 second'",
+                   []
+                 )
+               end)
 
+      assert message == "nonce cleanup bound cannot move backwards"
       assert cutoff(c) == before
     end
 
@@ -102,11 +116,10 @@ for partitioning <- [nil, 2] do
       assert cutoff(c) == before
     end
 
-    @tag :enforcement_nonce_bound_update_lock_mutation
-    test "#{partitioning || "plain"}: an admission holding the bound key delays a bound update",
+    @tag :enforcement_nonce_bound_handover_lock_mutation
+    test "#{partitioning || "plain"}: an admission holding the bound key delays the bound handover",
          c do
       admission = connection!(c, :runtime, 1)
-      owner = connection!(c, :owner, 1)
       previous = Repo.put_dynamic_repo(admission)
 
       try do
@@ -118,13 +131,110 @@ for partitioning <- [nil, 2] do
                      []
                    )
 
-                   SQL.query!(owner, "SET lock_timeout = '200ms'", [])
-                   result = SQL.query(owner, "UPDATE #{bound(c)} SET cutoff = cutoff", [])
-                   SQL.query!(owner, "RESET lock_timeout", [])
-                   result
+                   step(
+                     c,
+                     "ash_onetime_raise_nonce_cleanup_bound",
+                     "'2000-01-01 00:00:00+00'::timestamptz"
+                   )
                  end)
       after
         Repo.put_dynamic_repo(previous)
+      end
+    end
+
+    @tag :enforcement_nonce_guard_replica_bound_mutation
+    test "#{partitioning || "plain"}: a trusted replica delete records the claim deadline in the bound",
+         c do
+      {_login, password, _role} = c.connection_options.owner
+      options = Map.put(c.connection_options, :trusted, {c.migrator, password, c.migrator})
+      trusted = connection!(%{c | connection_options: options}, :trusted, 1)
+      id = insert_nonce(c, "replica", 1)
+
+      deadline =
+        scalar(
+          c.owner_repo,
+          "SELECT retain_until FROM #{rel(c, "ash_onetime_nonce_claims")} WHERE id=$1::uuid",
+          [Ecto.UUID.dump!(id)]
+        )
+
+      previous = Repo.put_dynamic_repo(trusted)
+
+      try do
+        assert {:ok, ^deadline} =
+                 Repo.transaction(fn ->
+                   SQL.query!(trusted, "SET LOCAL session_replication_role = replica", [])
+
+                   %{num_rows: 1} =
+                     SQL.query!(
+                       trusted,
+                       "DELETE FROM #{rel(c, "ash_onetime_nonce_claims")} WHERE id=$1::uuid",
+                       [Ecto.UUID.dump!(id)]
+                     )
+
+                   assert scalar(trusted, "SELECT current_user") == c.migrator
+                   scalar(trusted, "SELECT cutoff FROM #{bound(c)}")
+                 end)
+      after
+        Repo.put_dynamic_repo(previous)
+      end
+
+      assert cutoff(c) == deadline
+    end
+
+    @tag :enforcement_nonce_guard_immutable_mutation
+    test "#{partitioning || "plain"}: no role can change a nonce claim's retention", c do
+      id = insert_nonce(c, "no-update", 1)
+      claims = rel(c, "ash_onetime_nonce_claims")
+
+      for repo <- [c.runtime_repo, c.owner_repo] do
+        assert {:error, %Postgrex.Error{postgres: %{message: message}}} =
+                 SQL.query(
+                   repo,
+                   "UPDATE #{claims} SET retain_until = retain_until - interval '1 hour' WHERE id=$1::uuid",
+                   [Ecto.UUID.dump!(id)]
+                 )
+
+        assert message == "nonce claims cannot be updated"
+      end
+    end
+
+    @tag :enforcement_trust_nonce_bound_row_mutation
+    test "#{partitioning || "plain"}: trust refuses a nonce cleanup bound without its row", c do
+      saved = cutoff(c)
+      SQL.query!(c.owner_repo, "TRUNCATE #{bound(c)}", [])
+
+      try do
+        assert {:ok, %{rows: [[%{"checks" => %{"trust" => false}, "trust_error" => error}]]}} =
+                 step(c, "ash_onetime_maintenance_status", "")
+
+        assert error == "untrusted_dependency: nonce cleanup bound row"
+        assert_raise Mix.Error, ~r/check\(s\) failed/, fn -> run_doctor(c) end
+      after
+        SQL.query!(
+          c.owner_repo,
+          "INSERT INTO #{bound(c)} (singleton, cutoff) VALUES (true, $1)",
+          [saved]
+        )
+      end
+    end
+
+    @tag :enforcement_doctor_nonce_bound_trigger_mode_mutation
+    test "#{partitioning || "plain"}: doctor refuses an origin-mode nonce cleanup bound guard",
+         c do
+      SQL.query!(
+        c.owner_repo,
+        "ALTER TABLE #{bound(c)} ENABLE TRIGGER ash_onetime_nonce_bound_guard",
+        []
+      )
+
+      try do
+        assert_raise Mix.Error, ~r/check\(s\) failed/, fn -> run_doctor(c) end
+      after
+        SQL.query!(
+          c.owner_repo,
+          "ALTER TABLE #{bound(c)} ENABLE ALWAYS TRIGGER ash_onetime_nonce_bound_guard",
+          []
+        )
       end
     end
 
@@ -208,17 +318,10 @@ for partitioning <- [nil, 2] do
     @tag :enforcement_doctor_nonce_cleanup_bound_mutation
     test "#{partitioning || "plain"}: doctor refuses a missing nonce cleanup bound", c do
       SQL.query!(c.owner_repo, "ALTER TABLE #{bound(c)} RENAME TO displaced_bound", [])
-      previous = Repo.put_dynamic_repo(c.runtime_repo)
 
       try do
-        assert_raise Mix.Error, ~r/check\(s\) failed/, fn ->
-          capture_io(fn ->
-            Doctor.run(["--repo", inspect(Repo), "--live", "--prefix", c.schema])
-          end)
-        end
+        assert_raise Mix.Error, ~r/check\(s\) failed/, fn -> run_doctor(c) end
       after
-        Repo.put_dynamic_repo(previous)
-
         SQL.query!(
           c.owner_repo,
           "ALTER TABLE #{rel(c, "displaced_bound")} RENAME TO ash_onetime_nonce_cleanup_bound",
@@ -228,6 +331,36 @@ for partitioning <- [nil, 2] do
     end
 
     defp bound(c), do: rel(c, "ash_onetime_nonce_cleanup_bound")
+
+    defp run_doctor(c) do
+      previous = Repo.put_dynamic_repo(c.runtime_repo)
+
+      try do
+        capture_io(fn ->
+          Doctor.run(["--repo", inspect(Repo), "--live", "--prefix", c.schema])
+        end)
+      after
+        Repo.put_dynamic_repo(previous)
+      end
+    end
+
+    defp owner_keyed_transaction(c, action) do
+      previous = Repo.put_dynamic_repo(c.owner_repo)
+
+      try do
+        Repo.transaction(fn ->
+          SQL.query!(
+            c.owner_repo,
+            "SELECT pg_advisory_xact_lock(1095716418, bound.tableoid::integer) FROM #{bound(c)} AS bound",
+            []
+          )
+
+          Repo.rollback(action.())
+        end)
+      after
+        Repo.put_dynamic_repo(previous)
+      end
+    end
 
     defp cutoff(c), do: scalar(c.owner_repo, "SELECT cutoff FROM #{bound(c)}")
 

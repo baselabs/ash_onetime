@@ -169,6 +169,9 @@ defmodule Mix.Tasks.AshOnetime.Doctor do
 
   @claim_tables ~w(ash_onetime_idempotency_claims ash_onetime_nonce_claims ash_onetime_effect_outcomes)
 
+  # rule:doctor-nonce-bound-trigger-mode
+  @trigger_mode_tables @claim_tables ++ ["ash_onetime_nonce_cleanup_bound"]
+
   @external_state_sql """
   SELECT (SELECT count(*)=5 FROM pg_attribute a
     WHERE a.attrelid=to_regclass(format('%I.ash_onetime_idempotency_claims',$1::text))
@@ -179,8 +182,11 @@ defmodule Mix.Tasks.AshOnetime.Doctor do
     AND to_regclass(format('%I.ash_onetime_effect_outcomes',$1::text)) IS NOT NULL
     -- rule:doctor-rollback-journal
     AND to_regclass(format('%I.ash_onetime_external_state_restore',$1::text)) IS NOT NULL
+    -- The bound relation exists and holds its one row.
     -- rule:doctor-nonce-cleanup-bound
-    AND to_regclass(format('%I.ash_onetime_nonce_cleanup_bound',$1::text)) IS NOT NULL
+    AND CASE WHEN to_regclass(format('%I.ash_onetime_nonce_cleanup_bound',$1::text)) IS NULL THEN false
+      ELSE (xpath('/row/bound_rows/text()', query_to_xml(format(
+        'SELECT count(*) AS bound_rows FROM %I.ash_onetime_nonce_cleanup_bound',$1::text),false,true,'')))[1]::text = '1' END
     AND (SELECT count(*)=4 FROM pg_constraint k
       WHERE k.conrelid=to_regclass(format('%I.ash_onetime_idempotency_claims',$1::text))
         AND k.convalidated AND k.conname IN ('ash_onetime_idempotency_claims_effect_check',
@@ -464,10 +470,11 @@ defmodule Mix.Tasks.AshOnetime.Doctor do
          {:ok, trigger_modes} <-
            query.(@trigger_modes_sql, [
              schema,
-             @claim_tables,
+             @trigger_mode_tables,
              [
                "ash_onetime_guard_idempotency_delete",
                "ash_onetime_guard_nonce_delete",
+               "ash_onetime_guard_nonce_bound",
                "ash_onetime_guard_idempotency_update",
                "ash_onetime_guard_effect_outcome",
                "ash_onetime_bound_effect_outcome",

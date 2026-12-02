@@ -286,6 +286,11 @@ defmodule <%= inspect(module) %> do
       DROP TABLE #{q("ash_onetime_external_state_restore")};
       -- The 1.x routines restored above never read the nonce cleanup bound.
       DROP TABLE #{q("ash_onetime_nonce_cleanup_bound")};
+      DROP TRIGGER ash_onetime_nonce_delete_guard ON #{q("ash_onetime_nonce_claims")};
+      CREATE TRIGGER ash_onetime_nonce_delete_guard BEFORE DELETE ON #{q("ash_onetime_nonce_claims")}
+        FOR EACH ROW EXECUTE FUNCTION #{q("ash_onetime_guard_nonce_delete")}();
+      -- rule:external-down-nonce-guard-delete
+      ALTER TABLE #{q("ash_onetime_nonce_claims")} ENABLE ALWAYS TRIGGER ash_onetime_nonce_delete_guard;
       FOR routine IN SELECT r FROM jsonb_array_elements(#{maintenance_literal(Jason.encode!(@external_functions))}::jsonb) r
         WHERE r->>'name' NOT IN (SELECT jsonb_array_elements_text(#{maintenance_literal(Jason.encode!(@previous_names))}::jsonb)) LOOP
         EXECUTE format('DROP FUNCTION %I.%I(%s)',install_schema,routine->>'name',routine->>'types');
@@ -342,6 +347,12 @@ defmodule <%= inspect(module) %> do
       <%= EEx.eval_file(Path.join([__DIR__, "external_state", "claims.sql"]), fragment: :trigger_attachment) %>
       <%= EEx.eval_file(Path.join([__DIR__, "external_state", "outcomes.sql"]), fragment: :triggers) %>
       <%= EEx.eval_file(Path.join([__DIR__, "maintenance", "nonce_bound.sql"]), fragment: :trigger) %>
+      -- The nonce guard also refuses updates: a claim's stored deadline decides its deletion.
+      DROP TRIGGER ash_onetime_nonce_delete_guard ON #{q("ash_onetime_nonce_claims")};
+      CREATE TRIGGER ash_onetime_nonce_delete_guard BEFORE UPDATE OR DELETE ON #{q("ash_onetime_nonce_claims")}
+        FOR EACH ROW EXECUTE FUNCTION #{q("ash_onetime_guard_nonce_delete")}();
+      -- rule:external-nonce-guard-update
+      ALTER TABLE #{q("ash_onetime_nonce_claims")} ENABLE ALWAYS TRIGGER ash_onetime_nonce_delete_guard;
       FOR target IN WITH RECURSIVE relations(oid) AS (
         SELECT c.oid FROM pg_class c WHERE c.relnamespace=(SELECT oid FROM pg_namespace WHERE nspname=install_schema)
           AND c.relname IN ('ash_onetime_idempotency_claims','ash_onetime_nonce_claims','ash_onetime_response_payloads','ash_onetime_effect_outcomes','ash_onetime_external_state_restore',
