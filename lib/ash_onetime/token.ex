@@ -282,16 +282,22 @@ defmodule AshOnetime.Token do
   end
 
   defp verification_options(options) do
-    if Keyword.keyword?(options) do
-      case Spark.Options.validate(options, @verify_options) do
-        {:ok, validated} ->
-          {:ok, validated}
+    cond do
+      not Keyword.keyword?(options) ->
+        {:error, Error.new(:invalid_options, "verification options must be a keyword list")}
 
-        {:error, %Spark.Options.ValidationError{key: key}} ->
-          verification_option_error(key, options)
-      end
-    else
-      {:error, Error.new(:invalid_options, "verification options must be a keyword list")}
+      Keyword.has_key?(options, :evaluated_at) ->
+        {:error,
+         Error.new(:invalid_options, "verification evaluation time is library-controlled")}
+
+      true ->
+        case Spark.Options.validate(options, @verify_options) do
+          {:ok, validated} ->
+            {:ok, validated}
+
+          {:error, %Spark.Options.ValidationError{key: key}} ->
+            verification_option_error(key, options)
+        end
     end
   end
 
@@ -310,10 +316,6 @@ defmodule AshOnetime.Token do
 
   defp invalid_verification_option(key) when key in [:max_age, :skew],
     do: {:error, Error.new(:invalid_option, "option must be non-negative", %{option: key})}
-
-  defp invalid_verification_option([:evaluated_at]),
-    do:
-      {:error, Error.new(:invalid_options, "verification evaluation time is library-controlled")}
 
   if @allow_clock_override do
     defp invalid_verification_option(:clock),
