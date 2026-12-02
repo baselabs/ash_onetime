@@ -2,13 +2,13 @@
 #
 # SPDX-License-Identifier: MIT
 
-Code.require_file("package_entries.exs", __DIR__)
 Code.require_file("reference_projects.exs", __DIR__)
 
 defmodule AshOnetime.PackageCheck do
   @moduledoc false
 
   @outer_entries ["CHECKSUM", "VERSION", "contents.tar.gz", "metadata.config"]
+  @forbidden_prefixes ["_build/", "config/", "deps/", "scripts/", "test/"]
   @required_entries [
     "LICENSE",
     "README.md",
@@ -266,7 +266,7 @@ defmodule AshOnetime.PackageCheck do
     end
 
     for entry <- entries do
-      case AshOnetime.PackageEntries.refusal(entry) do
+      case entry_refusal(entry) do
         nil -> :ok
         refusal -> raise refusal
       end
@@ -285,6 +285,19 @@ defmodule AshOnetime.PackageCheck do
 
     license = File.read!(Path.join(package, "LICENSE"))
     unless license =~ "MIT License", do: raise("LICENSE is not the MIT license")
+  end
+
+  def entry_refusal(entry) do
+    cond do
+      Enum.any?(@forbidden_prefixes, &String.starts_with?(entry, &1)) ->
+        "forbidden dev/test entry in package: #{entry}"
+
+      Enum.any?(Path.split(entry), &String.starts_with?(&1, ".")) ->
+        "forbidden hidden entry in package: #{entry}"
+
+      true ->
+        nil
+    end
   end
 
   defp smoke_consumer!(package, temporary) do

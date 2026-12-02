@@ -148,8 +148,7 @@ retry can proceed from proven absence to execution.
 The ledger reports `:unresolved`, `:held`, `:absent_proven`, or `:finalized`. A completed
 claim takes precedence over attempt outcomes. A successful recovery of a finalized claim
 returns its stored response projection while a state read omits it. See the
-[reconciliation example](../../livebooks/external-recovery.livemd) and
-[ADR 0015](https://github.com/baselabs/ash_onetime/blob/f920b1a81bcf2d0a64f25ffdba03916b69269b0c/docs/adr/0015-claim-recovery-and-delivery.md).
+[reconciliation example](../../livebooks/external-recovery.livemd).
 
 ## Response retention and holds
 

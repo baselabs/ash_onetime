@@ -4,246 +4,179 @@
 
 name: Publish to Hex
 
-# Infra dispatches after the version commit qualifies on the default branch. A held release
-# is finished by dispatching again on that commit after approval. Infra reads the archives
-# back before tagging the commit named by served docs' release.json; this workflow creates
-# neither a tag nor a GitHub release. Held runs export no release-assets.
 on:
   workflow_dispatch:
+    inputs:
+      release_commit:
+        description: Full SHA of the qualified release commit
+        required: true
+        type: string
 
 permissions:
   contents: read
 
-# Docs uploads have no conditional-create API. Serialize this workflow's dispatches so a
-# second run checks the first run's served archives before deciding what is missing.
 concurrency:
   group: hex-publication
   cancel-in-progress: false
 
 jobs:
-  publish:
-    name: Publish
-    # The Hex key lives only in the publish environment and only in the upload step's env.
+  toolchain:
+    name: Read the release toolchain
     if: contains(fromJSON('["corepay","palermo-git"]'), github.actor) && contains(fromJSON('["corepay","palermo-git"]'), github.triggering_actor)
-    environment: publish
     runs-on: ubuntu-24.04
     timeout-minutes: 90 # no green run yet
     outputs:
-      version: ${{ steps.release.outputs.version }}
-      package_sha256: ${{ steps.archives.outputs.package_sha256 }}
-      ready: ${{ steps.read-back.outputs.ready }}
-      published_commit: ${{ steps.read-back.outputs.published_commit }}
-      elixir: ${{ steps.toolchain.outputs.elixir }}
-      otp: ${{ steps.toolchain.outputs.otp }}
-      postgres_client: ${{ steps.toolchain.outputs.postgres_client }}
-      pgdg_key: ${{ steps.toolchain.outputs.pgdg_key }}
-    env:
-      MIX_ENV: dev
+      elixir: ${{ steps.versions.outputs.elixir }}
+      otp: ${{ steps.versions.outputs.otp }}
+      postgres_client: ${{ steps.versions.outputs.postgres_client }}
+      pgdg_key: ${{ steps.versions.outputs.pgdg_key }}
     steps:
-      - name: Refuse any ref but the default branch
+      - name: Require a default-branch dispatch and a full release SHA
         env:
-          GH_TOKEN: ${{ github.token }}
-          REF: ${{ github.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          RELEASE_COMMIT: ${{ inputs.release_commit }}
         run: |
-          default_branch=$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)
-          if [ "$REF" != "refs/heads/$default_branch" ]; then
-            echo "::error::publish runs only on refs/heads/$default_branch, not $REF"
-            exit 1
-          fi
+          [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]] ||
+            { echo '::error::dispatch publication from the default branch'; exit 1; }
+          [[ "$RELEASE_COMMIT" =~ ^[0-9a-f]{40}$ ]] ||
+            { echo '::error::release_commit must be a full lowercase commit SHA'; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # served docs may name an ancestor of this default-branch commit
+          ref: ${{ inputs.release_commit }}
+          fetch-depth: 0
           persist-credentials: false
-      - name: Read the development toolchain
-        id: toolchain
-        uses: ./.github/actions/toolchain
-      - uses: ./.github/actions/beam
+      - name: Require the release commit on the default branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"
+      - uses: ./.github/actions/toolchain
+        id: versions
+
+  upload:
+    name: Upload qualified Hex archives
+    needs: toolchain
+    if: contains(fromJSON('["corepay","palermo-git"]'), github.actor) && contains(fromJSON('["corepay","palermo-git"]'), github.triggering_actor)
+    environment: publish
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90 # no green run yet
+    env:
+      # Remove when the pinned Elixir fixes Mix's process lock waiting on itself.
+      MIX_OS_CONCURRENCY_LOCK: "0"
+    outputs:
+      qualification_run: ${{ steps.hex.outputs.qualification-run }}
+      qualification_sha256: ${{ steps.hex.outputs.qualification-sha256 }}
+    steps:
+      # Set up the runner before checking out product code. The shared action runs outside Mix projects.
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
         with:
-          elixir: ${{ steps.toolchain.outputs.elixir }}
-          otp: ${{ steps.toolchain.outputs.otp }}
-      - name: Read the version and require dated release notes
-        id: release
-        run: |
-          mkdir "$RUNNER_TEMP/ash-onetime-hex-upload"
-          python3 scripts/release_archives.py notes "$RUNNER_TEMP/ash-onetime-release-assets"
-          echo "version=$(python3 scripts/release_archives.py version)" >> "$GITHUB_OUTPUT"
-      - name: Refuse a tagged version
-        env:
-          REPOSITORY: ${{ github.repository }}
-          VERSION: ${{ steps.release.outputs.version }}
-        run: |
-          # --exit-code: 0 when the tag exists, 2 when absent; anything else is an error.
-          tagged=0
-          git ls-remote --exit-code --tags "https://github.com/$REPOSITORY.git" "refs/tags/v$VERSION" > /dev/null || tagged=$?
-          case "$tagged" in
-            2) ;;
-            0) echo "::error::v$VERSION is already tagged"; exit 1 ;;
-            *) echo "::error::cannot read the repository's tags (git exited $tagged)"; exit 1 ;;
-          esac
-      - name: Refuse to create a package
-        run: |
-          status=$(curl --connect-timeout 10 --max-time 30 -sS -o /dev/null -w '%{http_code}' https://hex.pm/api/packages/ash_onetime)
-          case "$status" in
-            200) echo "hex.pm has the package ash_onetime" ;;
-            404) echo "::error::ash_onetime is absent from hex.pm; first publication is the owner's, made by the owner"; exit 1 ;;
-            *) echo "::error::hex.pm answered $status for ash_onetime"; exit 1 ;;
-          esac
-      - run: mix local.hex 2.7.0 --force
-      - run: mix local.rebar --force
-      - name: Fetch dependencies
-        run: mix deps.get --check-locked
-      # The same build and inspection the release gates run on every candidate.
-      - name: Build and inspect the package and docs archives
-        id: archives
-        run: python3 scripts/release_archives.py build "$RUNNER_TEMP/ash-onetime-release-assets"
-      - name: Refuse a package whose changelog is not stamped for its version
-        shell: bash
-        env:
-          VERSION: ${{ steps.release.outputs.version }}
-        run: |
-          python3 -I - "$RUNNER_TEMP/ash-onetime-release-assets/ash_onetime-$VERSION.tar" "$VERSION" <<'PY'
-          import io, re, sys, tarfile
-          archive, version = sys.argv[1], sys.argv[2]
-          def refuse(message):
-              raise SystemExit(f'{archive}: {message}; publication refused')
-          with tarfile.open(archive, 'r:*') as outer:
-              if 'contents.tar.gz' in outer.getnames():
-                  package = tarfile.open(fileobj=io.BytesIO(outer.extractfile('contents.tar.gz').read()), mode='r:gz')
-                  root = ''
-              else:
-                  package, root = outer, 'package/'
-              found = [member for member in package.getmembers() if member.isfile()
-                       and re.fullmatch(re.escape(root) + r'(?i:changelog(?:\.md|\.markdown|\.txt)?)', member.name)]
-              if len(found) != 1:
-                  refuse('the package must ship exactly one root CHANGELOG')
-              try:
-                  lines = package.extractfile(found[0]).read().decode('utf-8').splitlines()
-              except UnicodeDecodeError:
-                  refuse('the packaged CHANGELOG is not UTF-8')
-          headings, fence = {}, False
-          for index, line in enumerate(lines):
-              if re.match(r' {0,3}(```|~~~)', line):
-                  fence = not fence
-              elif not fence and (match := re.match(r' {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$', line)):
-                  headings[index] = (len(match.group(1)), match.group(2) or '')
-          token = re.compile(r'(?<![0-9A-Za-z.+-])v?' + re.escape(version) + r'(?![0-9A-Za-z.+-])')
-          stamped = [index for index, (_, title) in headings.items() if token.search(title)]
-          if not stamped:
-              refuse(f'the packaged CHANGELOG has no section for {version}')
-          at, level = stamped[0], headings[stamped[0]][0]
-          def written(start):
-              end = next((index for index, (depth, _) in headings.items() if index > start and depth <= level), len(lines))
-              return any(line.strip() for index, line in enumerate(lines[start + 1:end], start + 1) if index not in headings)
-          if not written(at):
-              refuse(f'the packaged CHANGELOG section for {version} is empty')
-          for start, (depth, title) in headings.items():
-              if start < at and depth == level and written(start):
-                  refuse(f'the packaged CHANGELOG has entries above {version}, under "{title}"')
-          print(f'{archive}: the packaged CHANGELOG is stamped for {version}')
-          PY
-      - name: Plan missing uploads without a key
-        id: plan
-        working-directory: ${{ runner.temp }}/ash-onetime-hex-upload
-        env:
-          VERSION: ${{ steps.release.outputs.version }}
-        run: |
-          assets="$RUNNER_TEMP/ash-onetime-release-assets"
-          mix run --no-mix-exs "$GITHUB_WORKSPACE/scripts/publish_hex_artifacts.exs" plan "$VERSION" "$assets/ash_onetime-$VERSION.tar" "$assets/ash_onetime-$VERSION-docs.tar.gz"
-      - name: Upload only missing inspected archives
-        id: upload
-        working-directory: ${{ runner.temp }}/ash-onetime-hex-upload
-        env:
-          HEX_API_KEY: ${{ secrets.HEX_API_KEY }}
-          VERSION: ${{ steps.release.outputs.version }}
-          PACKAGE_PLAN: ${{ steps.plan.outputs.package }}
-          DOCS_PLAN: ${{ steps.plan.outputs.docs }}
-        run: |
-          assets="$RUNNER_TEMP/ash-onetime-release-assets"
-          mix run --no-mix-exs "$GITHUB_WORKSPACE/scripts/publish_hex_artifacts.exs" upload "$VERSION" "$assets/ash_onetime-$VERSION.tar" "$assets/ash_onetime-$VERSION-docs.tar.gz" "$PACKAGE_PLAN" "$DOCS_PLAN"
-      - name: Read both archives back without a key
-        id: read-back
-        working-directory: ${{ runner.temp }}/ash-onetime-hex-upload
-        env:
-          VERSION: ${{ steps.release.outputs.version }}
-          STAGED: ${{ steps.upload.outputs.staged }}
-        run: |
-          assets="$RUNNER_TEMP/ash-onetime-release-assets"
-          mix run --no-mix-exs "$GITHUB_WORKSPACE/scripts/publish_hex_artifacts.exs" read-back "$VERSION" "$assets/ash_onetime-$VERSION.tar" "$assets/ash_onetime-$VERSION-docs.tar.gz" "$STAGED" "$GITHUB_WORKSPACE" "$GITHUB_SHA"
-      # Read-back keeps the served docs, which can differ from this run's ExDoc output.
-      - name: Checksum the package and served docs
-        if: steps.read-back.outputs.ready == 'true'
-        run: python3 scripts/release_archives.py checksums "$RUNNER_TEMP/ash-onetime-release-assets"
-      - name: Upload release-assets for consumer verification
-        if: steps.read-back.outputs.ready == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          elixir-version: ${{ needs.toolchain.outputs.elixir }}
+          otp-version: ${{ needs.toolchain.outputs.otp }}
+          version-type: strict
+          install-hex: false
+          install-rebar: false
+      - name: Install the shared Hex action's client
+        working-directory: ${{ runner.temp }}
+        run: mix local.hex 2.7.0 --force
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: baselabs/.github/.github/actions/hex-publish@3bfbb84692a65b4d2c03dc3b7932353026fe6943
+        id: hex
+        with:
+          operation: upload
+          package: ash_onetime
+          package-directory: .
+          release-commit: ${{ inputs.release_commit }}
+          organization-read-key: ${{ secrets.HEX_ORG_KEY_PUBLISH_API_READ }}
+
+  read-back:
+    name: Verify served archives
+    needs: [toolchain, upload]
+    if: contains(fromJSON('["corepay","palermo-git"]'), github.actor) && contains(fromJSON('["corepay","palermo-git"]'), github.triggering_actor)
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90 # no green run yet
+    env:
+      # Remove when the pinned Elixir fixes Mix's process lock waiting on itself.
+      MIX_OS_CONCURRENCY_LOCK: "0"
+    outputs:
+      commit: ${{ steps.hex.outputs.commit }}
+    steps:
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with:
+          elixir-version: ${{ needs.toolchain.outputs.elixir }}
+          otp-version: ${{ needs.toolchain.outputs.otp }}
+          version-type: strict
+          install-hex: false
+          install-rebar: false
+      - name: Install the shared Hex action's client
+        working-directory: ${{ runner.temp }}
+        run: mix local.hex 2.7.0 --force
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: baselabs/.github/.github/actions/hex-publish@3bfbb84692a65b4d2c03dc3b7932353026fe6943
+        id: hex
+        with:
+          operation: read-back
+          package: ash_onetime
+          package-directory: .
+          release-commit: ${{ inputs.release_commit }}
+          qualification-run: ${{ needs.upload.outputs.qualification_run }}
+          qualification-sha256: ${{ needs.upload.outputs.qualification_sha256 }}
+          release-assets-directory: ${{ runner.temp }}/ash-onetime-release-assets
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-assets
           path: ${{ runner.temp }}/ash-onetime-release-assets/
           if-no-files-found: error
           retention-days: 7
-      - name: Remove this job's temporary release files
+      - name: Remove the downloaded release assets
         if: always()
-        run: rm -rf -- "$RUNNER_TEMP/ash-onetime-release-assets" "$RUNNER_TEMP/ash-onetime-hex-upload"
+        run: rm -rf -- "$RUNNER_TEMP/ash-onetime-release-assets"
 
   published-livebooks:
     name: Published Livebooks
-    needs: publish
+    needs: [toolchain, read-back]
     if: contains(fromJSON('["corepay","palermo-git"]'), github.actor) && contains(fromJSON('["corepay","palermo-git"]'), github.triggering_actor)
     runs-on: ubuntu-24.04
     timeout-minutes: 90 # no green run yet
-    permissions:
-      contents: read
     env:
       DATABASE_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-published"
+      # Remove when the pinned Elixir fixes Mix's process lock waiting on itself.
+      MIX_OS_CONCURRENCY_LOCK: "0"
     steps:
-      - name: Explain a held publication
-        if: needs.publish.outputs.ready != 'true'
-        run: echo "::notice::Published Livebooks await both archives; dispatch again on this commit after approval to finish"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.publish.outputs.ready == 'true'
         with:
+          ref: ${{ needs.read-back.outputs.commit }}
           persist-credentials: false
       - uses: ./.github/actions/postgres
-        if: needs.publish.outputs.ready == 'true'
       - uses: ./.github/actions/postgres-client
-        if: needs.publish.outputs.ready == 'true'
         with:
-          version: ${{ needs.publish.outputs.postgres_client }}
-          pgdg-key: ${{ needs.publish.outputs.pgdg_key }}
+          version: ${{ needs.toolchain.outputs.postgres_client }}
+          pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
       - uses: ./.github/actions/beam
-        if: needs.publish.outputs.ready == 'true'
         with:
-          elixir: ${{ needs.publish.outputs.elixir }}
-          otp: ${{ needs.publish.outputs.otp }}
+          elixir: ${{ needs.toolchain.outputs.elixir }}
+          otp: ${{ needs.toolchain.outputs.otp }}
       - name: Install pinned Hex and Rebar
-        if: needs.publish.outputs.ready == 'true'
         run: |
           mix local.hex 2.7.0 --force
           mix local.rebar --force
-      - name: Wait until the published package is served
-        if: needs.publish.outputs.ready == 'true'
-        env:
-          VERSION: ${{ needs.publish.outputs.version }}
-          PACKAGE_SHA256: ${{ needs.publish.outputs.package_sha256 }}
-        run: |
-          archive="$RUNNER_TEMP/ash-onetime-published.tar"
-          trap 'rm -f -- "$archive"' EXIT
-          for attempt in $(seq 1 12); do
-            status=$(curl --connect-timeout 10 --max-time 30 -sS -o "$archive" -w '%{http_code}' "https://repo.hex.pm/tarballs/ash_onetime-$VERSION.tar")
-            case "$status" in
-              200) printf '%s  %s\n' "$PACKAGE_SHA256" "$archive" | sha256sum --check; exit 0 ;;
-              404) ;;
-              *) echo "::error::repo.hex.pm answered $status"; exit 1 ;;
-            esac
-            if [ "$attempt" -lt 12 ]; then sleep 5; fi
-          done
-          echo "::error::ash_onetime $VERSION was not served before the wait ended"
-          exit 1
       - name: Execute published Livebook source cells
-        if: needs.publish.outputs.ready == 'true'
         run: elixir scripts/check_livebooks.exs --published
       - uses: ./.github/actions/postgres
-        if: always() && needs.publish.outputs.ready == 'true'
+        if: always()
         with:
           mode: stop

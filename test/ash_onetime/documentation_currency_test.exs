@@ -100,7 +100,11 @@ defmodule AshOnetime.DocumentationCurrencyTest do
     assert status == 0,
            "git #{Enum.join(arguments, " ")} failed (exit #{status}): #{output}"
 
-    tags = Regex.scan(~r/\trefs\/tags\/v(\d[^\s]+)$/m, output, capture: :all_but_first)
+    tags =
+      Regex.scan(~r/\trefs\/tags\/(?:baselabs_ash_onetime-)?v(\d[^\s]+)$/m, output,
+        capture: :all_but_first
+      )
+
     tags = MapSet.new(tags, &hd/1)
 
     history =
@@ -175,10 +179,13 @@ defmodule AshOnetime.DocumentationCurrencyTest do
     end
   end
 
-  test "docs source links use the release tag or the development branch" do
+  test "docs source links use the checkout commit" do
     docs = docs_config()
-    expected = if development?(), do: "main", else: "v#{@version}"
-    assert Keyword.fetch!(docs, :source_ref) == expected
+    assert {commit, 0} = System.cmd("git", ["rev-parse", "--verify", "HEAD"])
+    source_url = Keyword.fetch!(docs, :source_url)
+
+    assert Keyword.fetch!(docs, :source_url_pattern) ==
+             "#{source_url}/blob/#{String.trim(commit)}/%{path}#L%{line}"
   end
 
   defp docs_config do

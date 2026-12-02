@@ -20,7 +20,7 @@ name: Upstream drift
 # It publishes nothing: contents: read, no secret, no environment. It reads and writes no
 # cache: every job builds from nothing, so a report never rests on a cached build. It runs no
 # pull-request code: it starts only from the schedule or a dispatch, refuses any ref but the
-# default branch, and every checkout names that branch.
+# default branch, and reads its release archives from the dispatch commit.
 on:
   schedule:
     - cron: '17 6 * * 1'
@@ -127,24 +127,47 @@ jobs:
           postgres-client: ${{ needs.toolchain.outputs.postgres_client }}
           pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
 
+  hex-archives:
+    name: Qualify Hex archives
+    needs: toolchain
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90 # no green run yet
+    env:
+      # Remove when the pinned Elixir fixes Mix's process lock waiting on itself.
+      MIX_OS_CONCURRENCY_LOCK: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/beam
+        with:
+          elixir: ${{ needs.toolchain.outputs.elixir }}
+          otp: ${{ needs.toolchain.outputs.otp }}
+      - name: Install the shared Hex action's client
+        run: mix local.hex 2.7.0 --force
+      - uses: baselabs/.github/.github/actions/hex-publish@3bfbb84692a65b4d2c03dc3b7932353026fe6943
+        with:
+          operation: qualify
+          package: ash_onetime
+          package-directory: .
+
   release-checks:
     name: "Release gates"
-    needs: toolchain
+    needs: [toolchain, hex-archives]
     runs-on: ubuntu-24.04
     # Slowest green: 14 min 23 s, run 44212940459, which restored a cache. A cold start adds
     # about 3 min: the dev compile took 86 s cold in run 44190160838 and the test compile
-    # about as long. The docs build these gates now add has no run of its own here; allow
-    # about 2 min. About twice 19 1/2 min; measured again on its first cold green run.
+    # about as long. Remeasure once the shared archives are qualified separately.
     timeout-minutes: 40
 
     env:
+      # Remove when the pinned Elixir fixes Mix's process lock waiting on itself.
+      MIX_OS_CONCURRENCY_LOCK: "0"
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-release"
 
     steps:
-      - name: Check out the default branch
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.toolchain.outputs.default_branch }}
           persist-credentials: false
       - uses: ./.github/actions/release-gates
         with:
