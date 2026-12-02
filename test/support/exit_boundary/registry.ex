@@ -93,11 +93,15 @@ defmodule AshOnetime.Test.ExitBoundary.Registry do
       identity: "claim_id",
       partition_derivation: {__MODULE__, :payload_partition, 1}
     },
+    # The Store dates on the UTC calendar; PostgreSQL names an AT TIME ZONE column timezone.
     date: %{
-      statements: ["SELECT transaction_timestamp()::date", "SELECT statement_timestamp()::date"],
+      statements: [
+        "SELECT (transaction_timestamp() AT TIME ZONE 'UTC')::date",
+        "SELECT (statement_timestamp() AT TIME ZONE 'UTC')::date"
+      ],
       columns: %{
-        "SELECT transaction_timestamp()::date" => ["transaction_timestamp"],
-        "SELECT statement_timestamp()::date" => ["statement_timestamp"]
+        "SELECT (transaction_timestamp() AT TIME ZONE 'UTC')::date" => ["timezone"],
+        "SELECT (statement_timestamp() AT TIME ZONE 'UTC')::date" => ["timezone"]
       },
       source: {AshOnetime.Store.Postgres, :database_date, 2}
     }

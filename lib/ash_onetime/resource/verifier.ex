@@ -12,6 +12,8 @@ defmodule AshOnetime.Resource.Verifier do
   alias Spark.Dsl.Verifier
   alias Spark.Error.DslError
 
+  require AshOnetime.Install
+
   @impl true
   def verify(dsl_state) do
     raw = Verifier.get_entities(dsl_state, [:onetime])
@@ -42,10 +44,17 @@ defmodule AshOnetime.Resource.Verifier do
   defp verify_install(dsl_state, _protections) do
     install = Verifier.get_option(dsl_state, [:onetime], :install, nil)
 
-    if not AshOnetime.Install.enforced?() or
-         (is_atom(install) and not is_nil(install) and
-            match?({:module, _}, Code.ensure_compiled(install)) and
-            AshOnetime.Install.declared?(install)) do
+    if AshOnetime.Install.enforced?() do
+      verify_declared_install(dsl_state, install)
+    else
+      :ok
+    end
+  end
+
+  defp verify_declared_install(dsl_state, install) do
+    if is_atom(install) and not is_nil(install) and
+         match?({:module, _}, Code.ensure_compiled(install)) and
+         AshOnetime.Install.declared?(install) do
       :ok
     else
       {:error, verifier_error(dsl_state, "protected actions require an AshOnetime.Install")}

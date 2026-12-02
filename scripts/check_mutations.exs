@@ -380,14 +380,14 @@ defmodule AshOnetime.MutationCheck do
       tag: "external_state_inventory_unmarked_enforcer",
       test_name: "the inventory refuses an unmarked refusal inside the rendered claim trigger",
       assertion: "assert_raise",
-      assertion_line: 119
+      assertion_line: 122
     },
     "inventory-missing-row" => %{
       path: "scripts/mutation_inventory.exs",
       original: "[\"rule:\#{site.id} has no manifest row at \#{site.path}:\#{site.line}\"]",
       mutated: "[]",
       test: "test/ash_onetime/external_state/proof_inventory_test.exs",
-      assertion_line: 94,
+      assertion_line: 96,
       tag: "external_state_inventory_missing_row",
       test_name: "the inventory refuses a missing row inside the multi-rule claim trigger",
       assertion: "assert_raise RuntimeError"
@@ -543,7 +543,7 @@ defmodule AshOnetime.MutationCheck do
       original:
         "WITH moved AS (DELETE FROM %s WHERE partition_date >= $1 AND partition_date < $2 RETURNING *) INSERT INTO %I.%I SELECT * FROM moved",
       test: "test/ash_onetime/store/maintenance_test.exs",
-      assertion_line: 3324,
+      assertion_line: 3348,
       test_name: "roll recovers past and forward DEFAULT months atomically and restores FORCE",
       assertion: "assert",
       mutated:
@@ -642,22 +642,22 @@ defmodule AshOnetime.MutationCheck do
       tag: "external_state_upgrade_mutation",
       test_name: "plain: an extra historical CHECK is refused before adding external state",
       assertion: "assert",
-      assertion_line: 83,
+      assertion_line: 87,
       required_failures: [
         %{
           test_name: "plain: an extra historical CHECK is refused before adding external state",
           assertion: "assert",
-          assertion_line: 83
+          assertion_line: 87
         },
         %{
           test_name: "2: an extra historical CHECK is refused before adding external state",
           assertion: "assert",
-          assertion_line: 83
+          assertion_line: 87
         },
         %{
           test_name: "4: an extra historical CHECK is refused before adding external state",
           assertion: "assert",
-          assertion_line: 83
+          assertion_line: 87
         }
       ]
     },
@@ -671,25 +671,25 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "plain: external-state rollback refuses unresolved claims before removing protection",
       assertion: "assert",
-      assertion_line: 157,
+      assertion_line: 170,
       required_failures: [
         %{
           test_name:
             "plain: external-state rollback refuses unresolved claims before removing protection",
           assertion: "assert",
-          assertion_line: 157
+          assertion_line: 170
         },
         %{
           test_name:
             "2: external-state rollback refuses unresolved claims before removing protection",
           assertion: "assert",
-          assertion_line: 157
+          assertion_line: 170
         },
         %{
           test_name:
             "4: external-state rollback refuses unresolved claims before removing protection",
           assertion: "assert",
-          assertion_line: 157
+          assertion_line: 170
         }
       ]
     },
@@ -702,23 +702,23 @@ defmodule AshOnetime.MutationCheck do
       tag: "external_state_upgrade_mutation",
       test_name: "plain: external-state rollback refuses expired responses before the old CHECK",
       assertion: "assert",
-      assertion_line: 207,
+      assertion_line: 225,
       required_failures: [
         %{
           test_name:
             "plain: external-state rollback refuses expired responses before the old CHECK",
           assertion: "assert",
-          assertion_line: 207
+          assertion_line: 225
         },
         %{
           test_name: "2: external-state rollback refuses expired responses before the old CHECK",
           assertion: "assert",
-          assertion_line: 207
+          assertion_line: 225
         },
         %{
           test_name: "4: external-state rollback refuses expired responses before the old CHECK",
           assertion: "assert",
-          assertion_line: 207
+          assertion_line: 225
         }
       ]
     },
@@ -732,25 +732,25 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "plain: maintenance rollback refuses unresolved claims before restoring routines",
       assertion: "assert",
-      assertion_line: 174,
+      assertion_line: 192,
       required_failures: [
         %{
           test_name:
             "plain: maintenance rollback refuses unresolved claims before restoring routines",
           assertion: "assert",
-          assertion_line: 174
+          assertion_line: 192
         },
         %{
           test_name:
             "2: maintenance rollback refuses unresolved claims before restoring routines",
           assertion: "assert",
-          assertion_line: 174
+          assertion_line: 192
         },
         %{
           test_name:
             "4: maintenance rollback refuses unresolved claims before restoring routines",
           assertion: "assert",
-          assertion_line: 174
+          assertion_line: 192
         }
       ]
     },
@@ -2293,7 +2293,7 @@ defmodule AshOnetime.MutationCheck do
       assertion: "assert doctor_refusal(c)",
       mutated:
         "    WHERE n.nspname=$1 AND (c.relname=ANY($2) OR EXISTS (\n      SELECT 1 FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_proc p ON p.oid=t.tgfoid\n      WHERE t.tgrelid=c.oid AND p.proname='ash_onetime_fact_append_only' AND p.pronamespace=n.oid))",
-      assertion_line: 1323
+      assertion_line: 1324
     },
     "M-complete-restore" => %{
       path: "lib/ash_onetime/store/postgres.ex",
@@ -2391,7 +2391,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "external completion restarts exact elapsed retention across the next backward DST change",
       assertion: "assert SQL.query!",
-      assertion_line: 727,
+      assertion_line: 728,
       required_failures:
         for direction <- ["forward", "backward"] do
           %{
@@ -2399,7 +2399,7 @@ defmodule AshOnetime.MutationCheck do
               "external completion restarts exact elapsed retention across the next #{direction} DST change",
             assertion:
               if(direction == "forward", do: "assert {:ok, result}", else: "assert SQL.query!"),
-            assertion_line: if(direction == "forward", do: 683, else: 719)
+            assertion_line: if(direction == "forward", do: 692, else: 728)
           }
         end
     },
@@ -2623,7 +2623,7 @@ defmodule AshOnetime.MutationCheck do
       assertion: "assert message == reason",
       mutated:
         "false OR EXISTS (\n      SELECT 1 FROM pg_roles r WHERE pg_has_role(r.oid,holder.oid,'SET')\n        AND (r.rolcanlogin OR r.oid IN (SELECT oid FROM scheduled)\n          OR r.rolname=current_setting('role') OR r.rolname=current_user OR r.rolname=session_user)\n        AND NOT r.rolsuper AND r.oid<>@owner@\n        AND NOT pg_has_role(r.oid,@owner@,'USAGE') AND NOT pg_has_role(r.oid,@owner@,'SET')\n",
-      assertion_line: 5110
+      assertion_line: 5134
     },
     "maintenance-effective-unreachable-holder" => %{
       tag: "effective_unreachable_authority_mutation",
@@ -2633,7 +2633,7 @@ defmodule AshOnetime.MutationCheck do
       test_name: "effective authority refuses an unreachable group holder",
       assertion: "assert message == reason",
       mutated: "false",
-      assertion_line: 5110
+      assertion_line: 5134
     },
     "maintenance-effective-proxy-holder" => %{
       tag: "effective_proxy_authority_mutation",
@@ -2644,7 +2644,7 @@ defmodule AshOnetime.MutationCheck do
         "effective authority refuses an unreachable holder exposed through a PUBLIC view",
       assertion: "assert message == reason",
       mutated: "false",
-      assertion_line: 5110
+      assertion_line: 5134
     },
     "maintenance-effective-subscription-role" => %{
       path: "priv/templates/migrations/maintenance/trust.sql",
@@ -2698,14 +2698,14 @@ defmodule AshOnetime.MutationCheck do
       assertion: "assert message == reason",
       mutated:
         "CASE WHEN t.append_only OR t.owner_only THEN 'DELETE,TRIGGER,TRUNCATE' ELSE 'TRIGGER WITH GRANT OPTION,TRUNCATE WITH GRANT OPTION' END",
-      assertion_line: 5110
+      assertion_line: 5134
     },
     "maintenance-effective-cluster-isolation" => %{
       path: "test/support/cluster_isolation.ex",
       original: "unless is_binary(expected) and String.trim(hostname) == expected do",
       mutated: "unless true do",
       test: "test/ash_onetime/store/maintenance_test.exs",
-      assertion_line: 1617,
+      assertion_line: 1618,
       tag: "effective_cluster_isolation_mutation",
       test_name: "cluster grant isolation refuses an unproven server",
       assertion: "Expected exception RuntimeError"
@@ -2718,7 +2718,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "effective_cluster_isolation_mutation",
       test_name: "cluster grant isolation refuses an unproven server",
       assertion: "assert_raise RuntimeError",
-      assertion_line: 1632
+      assertion_line: 1633
     },
     "claim-load-payload-timeout-restore" => %{
       path: "lib/ash_onetime/store/postgres.ex",
@@ -2741,7 +2741,7 @@ defmodule AshOnetime.MutationCheck do
         "SELECT stays refused because existing children do not share root RLS and policies",
       assertion: "refute scalar(",
       mutated: "OR false AND has_any_column_privilege(holder.oid,t.oid,",
-      assertion_line: 1996
+      assertion_line: 1997
     },
     "maintenance-effective-relation-authority" => %{
       tag: "enforcement_table_authority_predicate_mutation",
@@ -2875,7 +2875,7 @@ defmodule AshOnetime.MutationCheck do
       test_name: "SET only MAINTAIN through pg_maintain refuses maintenance",
       assertion: "assert_refusal",
       mutated: "WHEN false",
-      assertion_line: 5105
+      assertion_line: 5129
     },
     "maintenance-upgrade-validation" => %{
       tag: "enforcement_maintenance_upgrade_validation_mutation",
@@ -2886,17 +2886,17 @@ defmodule AshOnetime.MutationCheck do
       test_name: "plain: maintenance upgrade authenticates the current relation shape",
       assertion: "assert error.postgres.message ==",
       mutated: "NULL; -- bypass historical validation",
-      assertion_line: 64,
+      assertion_line: 66,
       required_failures: [
         %{
           test_name: "plain: maintenance upgrade authenticates the current relation shape",
           assertion: "assert error.postgres.message ==",
-          assertion_line: 64
+          assertion_line: 66
         },
         %{
           test_name: "2: maintenance upgrade authenticates the current relation shape",
           assertion: "assert error.postgres.message ==",
-          assertion_line: 64
+          assertion_line: 66
         }
       ]
     },
@@ -2906,7 +2906,7 @@ defmodule AshOnetime.MutationCheck do
       original:
         "          OR jsonb_array_length(actual_shape->'constraints')<>jsonb_array_length(expected_shape->'constraints')\n",
       test: "test/ash_onetime/store/maintenance_test.exs",
-      assertion_line: 4162,
+      assertion_line: 4186,
       test_name: "historical upgrade refuses changed extra_duplicate_check without adopting it",
       assertion: "Expected exception Postgrex.Error but nothing was raised",
       mutated: ""
@@ -2917,7 +2917,7 @@ defmodule AshOnetime.MutationCheck do
       original:
         "          OR EXISTS (SELECT 1 FROM jsonb_array_elements(expected_shape->'constraints') e\n            WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(actual_shape->'constraints') x\n              WHERE x=e OR ((historical_shape->'constraints') @> jsonb_build_array(x)\n                AND (x-'expression'=e-'expression' OR (x->>'type'='p' AND e->>'type'='p')))))",
       test: "test/ash_onetime/store/maintenance_test.exs",
-      assertion_line: 4162,
+      assertion_line: 4186,
       test_name: "historical upgrade refuses changed duplicate_check without adopting it",
       assertion: "Expected exception Postgrex.Error but nothing was raised",
       mutated: ""
@@ -2953,7 +2953,7 @@ defmodule AshOnetime.MutationCheck do
       assertion: "assert_raise Postgrex.Error",
       mutated:
         "-- rule:maintenance-upgrade-reference\n    IF jsonb_array_length(old_functions)=0 THEN",
-      assertion_line: 2093
+      assertion_line: 2094
     },
     "maintenance-shape-type" => %{
       path: "priv/templates/migrations/maintenance/shape.sql",
@@ -3124,7 +3124,7 @@ defmodule AshOnetime.MutationCheck do
       test_name: "effective routine schema CREATE refuses an untrusted runtime grant",
       assertion: "assert_refusal",
       mutated: "AND false",
-      assertion_line: 5105
+      assertion_line: 5129
     },
     "maintenance-publication-filter" => %{
       tag: "publication_filter_mutation",
@@ -3134,7 +3134,7 @@ defmodule AshOnetime.MutationCheck do
       test_name: "publication membership permits no filter and refuses a row filter",
       assertion: "assert_refusal",
       mutated: "false",
-      assertion_line: 5105
+      assertion_line: 5129
     },
     "maintenance-owner-membership" => %{
       tag: "routine_owner_membership_mutation",
@@ -3144,7 +3144,7 @@ defmodule AshOnetime.MutationCheck do
       test_name: "maintenance refuses owner membership for runtime, INHERIT=true",
       assertion: "assert_refusal",
       mutated: "AND false",
-      assertion_line: 5105
+      assertion_line: 5129
     },
     "maintenance-name-collision" => %{
       tag: "collision",
@@ -3155,7 +3155,7 @@ defmodule AshOnetime.MutationCheck do
         "Table 1 row 33: roll refuses a colliding standalone table without adopting or executing it",
       assertion: "assert_refusal",
       mutated: "RAISE duplicate_table;",
-      assertion_line: 5105
+      assertion_line: 5129
     },
     "maintenance-shape" => %{
       tag: "maintenance_shape_mutation",
@@ -3165,7 +3165,7 @@ defmodule AshOnetime.MutationCheck do
       test_name: "a builtin array input cannot dispatch a runtime domain check",
       assertion: "assert_refusal",
       mutated: "WHERE false -- R1 relation set",
-      assertion_line: 5105
+      assertion_line: 5129
     },
     "maintenance-check-before-lock" => %{
       path: ~S|priv/templates/migrations/maintenance/cleanup_nonce.sql|,
@@ -3206,7 +3206,7 @@ defmodule AshOnetime.MutationCheck do
       test_name: "effective MAINTAIN audit covers pg_maintain and install revokes direct ANALYZE",
       assertion: "assert {:error",
       mutated: "NULL;",
-      assertion_line: 5105
+      assertion_line: 5129
     },
     "maintenance-policy" => %{
       tag: "maintenance_policy_mutation",
@@ -3216,7 +3216,7 @@ defmodule AshOnetime.MutationCheck do
       test_name: "Table 1 row 5: an owner-applicable policy cannot execute runtime-owned code",
       assertion: "assert_refusal",
       mutated: "IF false THEN RETURN offending; END IF;",
-      assertion_line: 5105
+      assertion_line: 5129
     },
     "maintenance-digest" => %{
       tag: "maintenance_digest_mutation",
@@ -3227,7 +3227,7 @@ defmodule AshOnetime.MutationCheck do
       test_name: "package routine identity also requires its exact source digest",
       assertion: "assert_refusal",
       mutated: "OR false",
-      assertion_line: 5105
+      assertion_line: 5129
     },
     "maintenance-null-bound" => %{
       path: ~S|priv/templates/migrations/maintenance/roll.sql|,
@@ -3274,7 +3274,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "retention_caps",
       test_name: "status distinguishes exactly ten thousand from a capped backlog",
       assertion: ~S|assert facts["default_rows"] == %{"count" => 10_000, "capped" => false}|,
-      assertion_line: 2892
+      assertion_line: 2908
     },
     "status-idempotency-cap" => %{
       path: "priv/templates/migrations/maintenance/status.sql",
@@ -3285,7 +3285,7 @@ defmodule AshOnetime.MutationCheck do
       test_name: "status distinguishes exactly ten thousand from a capped backlog",
       assertion:
         ~S|assert %{"count" => 10_000, "capped" => false} = facts["cleanup_backlog"][store]|,
-      assertion_line: 2895
+      assertion_line: 2911
     },
     "status-nonce-cap" => %{
       path: "priv/templates/migrations/maintenance/status.sql",
@@ -3296,7 +3296,7 @@ defmodule AshOnetime.MutationCheck do
       test_name: "status distinguishes exactly ten thousand from a capped backlog",
       assertion:
         ~S|assert %{"count" => 10_000, "capped" => false} = facts["cleanup_backlog"][store]|,
-      assertion_line: 2895
+      assertion_line: 2911
     },
     "status-retention-cutoff" => %{
       path: "priv/templates/migrations/maintenance/status.sql",
@@ -3309,7 +3309,7 @@ defmodule AshOnetime.MutationCheck do
       test_name: "status matches cleanup eligibility and excludes the exact retention boundary",
       assertion:
         ~S|assert facts["cleanup_backlog"]["idempotency"] == retention_count(1, false, 172_800)|,
-      assertion_line: 2868
+      assertion_line: 2882
     },
     "status-nonce-retention-cutoff" => %{
       path: "priv/templates/migrations/maintenance/status.sql",
@@ -3322,7 +3322,7 @@ defmodule AshOnetime.MutationCheck do
       test_name: "status matches cleanup eligibility and excludes the exact retention boundary",
       assertion:
         ~S|assert facts["cleanup_backlog"]["nonce"] == retention_count(2, false, 172_801)|,
-      assertion_line: 2869
+      assertion_line: 2885
     },
     "status-contiguous-coverage" => %{
       path: "priv/templates/migrations/maintenance/status.sql",
@@ -3332,7 +3332,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "retention_calendar",
       test_name: "status stops at partition gaps and shares the write calendar across TimeZones",
       assertion: ~S|assert facts["coverage_until"] == Date.to_iso8601(coverage)|,
-      assertion_line: 2954
+      assertion_line: 2970
     },
     "maintenance-budget-floor" => %{
       path: "lib/ash_onetime/maintenance/deadline.ex",
@@ -3516,7 +3516,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "documentation_fallback_mutation",
       test_name: "introductory error examples handle every documented code without losing errors",
       assertion: "assert {:ok, {result, _binding}} = evaluated",
-      assertion_line: 41
+      assertion_line: 42
     },
     "errors-guide-error-fallback" => %{
       path: "documentation/reference/errors.md",
@@ -3526,7 +3526,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "documentation_fallback_mutation",
       test_name: "introductory error examples handle every documented code without losing errors",
       assertion: "assert {:ok, {result, _binding}} = evaluated",
-      assertion_line: 41
+      assertion_line: 42
     },
     "charge-recipe-error-fallback" => %{
       path: "documentation/how-to/payment-idempotency.md",
@@ -3540,7 +3540,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "documentation_fallback_mutation",
       test_name: "introductory error examples handle every documented code without losing errors",
       assertion: "assert {:ok, {result, _binding}} = evaluated",
-      assertion_line: 41
+      assertion_line: 42
     },
     "redemption-recipe-error-fallback" => %{
       path: "documentation/how-to/single-use-redemption-links.md",
@@ -3554,7 +3554,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "documentation_fallback_mutation",
       test_name: "introductory error examples handle every documented code without losing errors",
       assertion: "assert {:ok, {result, _binding}} = evaluated",
-      assertion_line: 41
+      assertion_line: 42
     },
     "transaction-store-rollback-propagation" => %{
       path: "lib/ash_onetime/store/postgres.ex",
@@ -3890,7 +3890,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "dsl_idempotency_mutation",
       test_name: "idempotency requires replay contracts",
       assertion: "assert status != 0, output",
-      assertion_line: 833,
+      assertion_line: 835,
       probe: {"excessive_bounds.exs", "AshOnetime.CompileFixtures.ExcessiveBounds"}
     },
     "dsl-nonce" => %{
@@ -3899,7 +3899,7 @@ defmodule AshOnetime.MutationCheck do
         "  defp verify_nonce(protection, context), do: verify_nonce_details(protection, context)",
       mutated: "  defp verify_nonce(protection, _context), do: {:ok, protection}",
       test: "test/compile_fixtures_test.exs",
-      assertion_line: 833,
+      assertion_line: 835,
       tag: "dsl_nonce_mutation",
       test_name: "nonce rejects replay response configuration",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3911,7 +3911,7 @@ defmodule AshOnetime.MutationCheck do
         "  defp verify_nonce_key(protection, context), do: verify_nonce_key_details(protection, context)",
       mutated: "  defp verify_nonce_key(_protection, _context), do: :ok",
       test: "test/compile_fixtures_test.exs",
-      assertion_line: 833,
+      assertion_line: 835,
       tag: "dsl_nonce_key_mutation",
       test_name: "nonce requires trusted key sources",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3923,7 +3923,7 @@ defmodule AshOnetime.MutationCheck do
         "  defp verify_lifecycle(protection, context), do: verify_lifecycle_details(protection, context)",
       mutated: "  defp verify_lifecycle(_protection, _context), do: :ok",
       test: "test/compile_fixtures_test.exs",
-      assertion_line: 833,
+      assertion_line: 835,
       tag: "dsl_lifecycle_mutation",
       test_name: "idempotency rejects replay-unsafe lifecycle callbacks",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3949,7 +3949,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "dsl_references_mutation",
       test_name: "key sources must reference declared action inputs",
       assertion: "assert status != 0, output",
-      assertion_line: 833,
+      assertion_line: 835,
       probe: {"missing_key_reference.exs", "AshOnetime.CompileFixtures.MissingKeyReference"}
     },
     "dsl-builtin-options" => %{
@@ -3958,7 +3958,7 @@ defmodule AshOnetime.MutationCheck do
         "  defp verify_replay_ref(ref, allowlist), do: verify_replay_ref_details(ref, allowlist)",
       mutated: "  defp verify_replay_ref(_ref, _allowlist), do: :ok",
       test: "test/compile_fixtures_test.exs",
-      assertion_line: 833,
+      assertion_line: 835,
       tag: "dsl_builtin_options_mutation",
       test_name: "replay-safe built-ins require literal options",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3970,7 +3970,7 @@ defmodule AshOnetime.MutationCheck do
         "  defp verify_replay_validation(validation), do: verify_replay_validation_details(validation)",
       mutated: "  defp verify_replay_validation(_validation), do: :ok",
       test: "test/compile_fixtures_test.exs",
-      assertion_line: 833,
+      assertion_line: 835,
       tag: "dsl_validations_mutation",
       test_name: "idempotency rejects replay-unsafe validations",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3982,7 +3982,7 @@ defmodule AshOnetime.MutationCheck do
         "  defp verify_tenant_scope(scope, protection, context),\n    do: verify_tenant_scope_details(scope, protection, context)",
       mutated: "  defp verify_tenant_scope(_scope, _protection, _context), do: :ok",
       test: "test/compile_fixtures_test.exs",
-      assertion_line: 833,
+      assertion_line: 835,
       tag: "dsl_attribute_tenant_scope_mutation",
       test_name: "attribute multitenancy requires the tenant discriminator in scope",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3995,7 +3995,7 @@ defmodule AshOnetime.MutationCheck do
       original: "not is_nil(tenant_attribute) and attribute == tenant_attribute",
       mutated: "not is_nil(tenant_attribute) and is_atom(attribute)",
       test: "test/compile_fixtures_test.exs",
-      assertion_line: 833,
+      assertion_line: 835,
       tag: "dsl_attribute_tenant_scope_equality_mutation",
       test_name: "attribute multitenancy rejects a non-tenant attribute in scope",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -4010,7 +4010,7 @@ defmodule AshOnetime.MutationCheck do
       mutated:
         "      field: [\n        type: {:list, :atom},\n        default: [],\n        doc: \"mutant alias that accepts the typo the guard rejects.\"\n      ],\n      fields: [\n        type: {:list, :atom},\n        default: [],\n        doc:\n          \"The stored response's field allowlist. The first tracked caller receives this \" <>\n            \"projection too: an attribute not named here is unavailable to it (returned as \" <>\n            \"`Ash.NotLoaded`), not only to replays. Untracked execution returns the action's \" <>\n            \"own result. A value only the executing caller may receive is declared with \" <>\n            \"`executing_only`, delivered only through `AshOnetime.deliver/2`, and never stored.\"\n      ],",
       test: "test/compile_fixtures_test.exs",
-      assertion_line: 746,
+      assertion_line: 748,
       tag: "response_unknown_opt_mutation",
       test_name: "response rejects unknown options (no silent drop)",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -4084,7 +4084,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "maintenance_isolation_mutation",
       test_name: "SQL rejects NULL and out of range bounds and repeatable read",
       assertion: "pg_code: \"25001\"",
-      assertion_line: 5965
+      assertion_line: 5989
     },
     "roll-plan-isolation" => %{
       path: "priv/templates/migrations/maintenance/roll.sql",
@@ -4094,7 +4094,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "maintenance_isolation_mutation",
       test_name: "SQL rejects NULL and out of range bounds and repeatable read",
       assertion: "pg_code: \"25001\"",
-      assertion_line: 5965
+      assertion_line: 5989
     },
     "prune-busy-probe-retry" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
@@ -4106,7 +4106,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "owner-driven prune distinct transactions on the same reader backend let an empty month drop",
       assertion: "assert observe_phase(prefix, task, \"prune\") == :sleeping",
-      assertion_line: 810
+      assertion_line: 815
     },
     "prune-empty-probe-rollback" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
@@ -4116,7 +4116,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "rls_prune_empty_probe_rollback_mutation",
       test_name: "an empty probe releases its child lock before a persistent parent refusal",
       assertion: "assert exclusive_child_locks(prefix) == 0",
-      assertion_line: 2035
+      assertion_line: 2054
     },
     "prune-child-probe" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
@@ -4126,8 +4126,8 @@ defmodule AshOnetime.MutationCheck do
       tag: "rls_prune_preprobe_mutation",
       test_name:
         "owner-driven prune an occupied month keeps no payload lock while a parent reader runs",
-      assertion: "payload_partitions_refused: %{}",
-      assertion_line: 688
+      assertion: "assert counts == %{",
+      assertion_line: 691
     },
     "prune-long-holder" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
@@ -4139,7 +4139,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "owner-driven prune a persistent parent holder halts prune without queuing a parent lock",
       assertion: "assert observe_phase(prefix, task, \"prune\") == :sleeping",
-      assertion_line: 732
+      assertion_line: 734
     },
     "roll-default-probe-rollback" => %{
       path: "priv/templates/migrations/maintenance/roll.sql",
@@ -4150,7 +4150,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "owner-driven prune a fully covered roll keeps no DEFAULT lock while a parent reader runs",
       assertion: "assert {:ok, 0} = Task.await(task, 1_500)",
-      assertion_line: 937
+      assertion_line: 939
     },
     "roll-long-holder" => %{
       path: "priv/templates/migrations/maintenance/roll.sql",
@@ -4162,7 +4162,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "owner-driven prune roll refuses a persistent DEFAULT holder without queuing the parent and then resumes",
       assertion: "assert observe_phase(prefix, task, \"roll\") == :sleeping",
-      assertion_line: 953
+      assertion_line: 958
     },
     "long-holder-transaction" => %{
       path: "priv/templates/migrations/maintenance/long_holder.sql",
@@ -4173,7 +4173,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "owner-driven prune distinct transactions on the same reader backend let an empty month drop",
       assertion: "assert observe_phase(prefix, task, \"prune\", :parent_wait) == :queued",
-      assertion_line: 813
+      assertion_line: 818
     },
     "long-holder-intersection" => %{
       path: "priv/templates/migrations/maintenance/long_holder.sql",
@@ -4184,7 +4184,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "owner-driven prune a persistent parent holder halts prune without queuing a parent lock",
       assertion: "assert {result, false} = watch_waiter(task, payload_relation(prefix))",
-      assertion_line: 733
+      assertion_line: 735
     },
     "long-holder-cancel" => %{
       path: "priv/templates/migrations/maintenance/long_holder.sql",
@@ -4194,7 +4194,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "rls_prune_gate_cancel_mutation",
       test_name: "owner-driven prune an interrupted sample is a transient prune refusal",
       assertion: "assert {:ok, {:ok, %{rows:",
-      assertion_line: 791
+      assertion_line: 796
     },
     "rls-prune-unforce" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
@@ -4373,7 +4373,7 @@ defmodule AshOnetime.MutationCheck do
         "owner-driven prune an event trigger blocking ALTER TABLE keeps partitions and fails nothing",
       assertion: "(raise_exception) DDL blocked",
       mutated: "WHEN OTHERS THEN RAISE;",
-      assertion_line: 1270
+      assertion_line: 1276
     },
     "payload-partition-count" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
@@ -4418,7 +4418,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "rls_prune_lock_mutation",
       test_name: "owner-driven prune a late parent holder gets only the remaining half budget",
       assertion: "assert exclusive_child_locks(prefix) == 0",
-      assertion_line: 869
+      assertion_line: 874
     },
     "rls-prune-lock-timeout" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
@@ -4428,7 +4428,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "rls_prune_lock_mutation",
       test_name: "owner-driven prune a late parent holder gets only the remaining half budget",
       assertion: "assert {:ok, {:ok, counts}} = Task.yield(task, remaining)",
-      assertion_line: 872
+      assertion_line: 877
     },
     "rls-prune-pass-budget" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
@@ -4439,7 +4439,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "rls_prune_budget_mutation",
       test_name: "owner-driven prune a late parent holder gets only the remaining half budget",
       assertion: "assert {:ok, {:ok, counts}} = Task.yield(task, remaining)",
-      assertion_line: 872
+      assertion_line: 877
     },
     "rls-prune-single-pruner" => %{
       tag: "rls_prune_single_pruner_mutation",
@@ -4451,7 +4451,7 @@ defmodule AshOnetime.MutationCheck do
       assertion:
         "assert {a.payload_partitions_refused, b.payload_partitions_refused} == {%{}, %{}}",
       mutated: "IF false THEN",
-      assertion_line: 1040
+      assertion_line: 1046
     },
     "prune-child-nowait" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
@@ -4474,7 +4474,7 @@ defmodule AshOnetime.MutationCheck do
         "owner-driven prune a DEFAULT holder arriving during the observation window never queues the drop",
       assertion:
         "assert {result, false} = watch_waiter(task, payload_relation(prefix, :default))",
-      assertion_line: 839
+      assertion_line: 844
     },
     "rls-prune-catalog-count" => %{
       path: "priv/templates/migrations/maintenance/settings.sql",
@@ -4513,7 +4513,7 @@ defmodule AshOnetime.MutationCheck do
         "owner-driven prune occupied partitions emit no refusal event and a non-owner reports refusals",
       assertion: "refute_receive {:cleanup_event, _, %{result_class: :partitions_kept}}",
       mutated: "if counts.payload_partitions_kept > 0 do",
-      assertion_line: 1118
+      assertion_line: 1124
     },
     "rls-prune-foreign-child" => %{
       path: "priv/templates/migrations/maintenance/trust.sql",
@@ -4801,15 +4801,14 @@ defmodule AshOnetime.MutationCheck do
       assertion: "assert {:error, %AshOnetime.Error{code: :store_invariant}} ="
     },
     "completion-partition-clock" => %{
-      path: "lib/ash_onetime/admission.ex",
-      original: ":ok <- validate_claim_state(claim, :complete),",
-      mutated:
-        ":ok <- validate_claim_state(claim, :complete),\n         true <- claim.response_partition == Date.utc_today(),",
+      path: "lib/ash_onetime/store/postgres.ex",
+      original: "\"SELECT (\#{timestamp} AT TIME ZONE 'UTC')::date\"",
+      mutated: "\"SELECT \#{timestamp}::date\"",
       test: "test/ash_onetime/action_transaction_test.exs",
       tag: "completion_partition_clock_mutation",
       test_name:
-        "completion trusts the PostgreSQL transaction date across an application date boundary",
-      assertion: "assert {:ok, :completed} ="
+        "completion dates the payload partition on the UTC calendar under any session TimeZone",
+      assertion: "assert %{rows: [[^utc_date]]} ="
     },
     "completion-state" => %{
       path: "lib/ash_onetime/admission.ex",
@@ -4925,7 +4924,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "notifier_guard_mutation",
       test_name: "protected CRUD actions reject notifier delivery at compile time",
       assertion: "assert status != 0, output",
-      assertion_line: 626
+      assertion_line: 628
     },
     "around-capability" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
@@ -4943,7 +4942,7 @@ defmodule AshOnetime.MutationCheck do
         {"rejects matrix case global_around_action at its semantic option",
          "assert status != 0, output"}
       ],
-      assertion_line: 599
+      assertion_line: 601
     },
     "nonce-around-capability" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
@@ -4961,7 +4960,7 @@ defmodule AshOnetime.MutationCheck do
         {"rejects matrix case nonce_global_around_action at its semantic option",
          "assert status != 0, output"}
       ],
-      assertion_line: 599
+      assertion_line: 601
     },
     "pure-producer-capability" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
@@ -4979,7 +4978,7 @@ defmodule AshOnetime.MutationCheck do
         {"rejects matrix case global_pure_notification_producer at its semantic option",
          "assert status != 0, output"}
       ],
-      assertion_line: 599
+      assertion_line: 601
     },
     "marker-consumption-capability" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
@@ -4994,7 +4993,7 @@ defmodule AshOnetime.MutationCheck do
         {"rejects matrix case marker_blind_notification_producer at its semantic option",
          "assert status != 0, output"}
       ],
-      assertion_line: 599
+      assertion_line: 601
     },
     "wrapper-protection" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
@@ -5249,7 +5248,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "nonce_minted_composite_mutation",
       test_name: "a fresh minted nonce source cannot join a verified key",
       assertion: "assert status != 0, output",
-      assertion_line: 618
+      assertion_line: 620
     },
     "canonical-domain-tag" => %{
       path: "lib/ash_onetime/canonical.ex",
@@ -5395,7 +5394,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "executing_only_verifier_mutation",
       test_name: "rejects matrix case executing_only_nonce at its semantic option",
       assertion: "assert status != 0, output",
-      assertion_line: 599
+      assertion_line: 601
     },
     "executing-only-require-atomic" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
@@ -5405,7 +5404,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "executing_only_verifier_mutation",
       test_name: "rejects matrix case executing_only_atomic_update at its semantic option",
       assertion: "assert status != 0, output",
-      assertion_line: 599,
+      assertion_line: 601,
       required_failures: [
         {"rejects matrix case executing_only_atomic_update at its semantic option",
          "assert status != 0, output"},
@@ -5451,17 +5450,17 @@ defmodule AshOnetime.MutationCheck do
       tag: "returned_record_validation_mutation",
       test_name: "accepts matrix case returned_fields",
       assertion: "assert status == 0, output",
-      assertion_line: 653,
+      assertion_line: 655,
       required_failures: [
         %{
           test_name: "accepts matrix case returned_fields",
           assertion: "assert status == 0, output",
-          assertion_line: 653
+          assertion_line: 655
         },
         %{
           test_name: "rejects matrix case returned_action_field at its semantic option",
           assertion: "assert status != 0, output",
-          assertion_line: 599
+          assertion_line: 601
         }
       ]
     },
@@ -5484,7 +5483,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "returned_record_embedded_mutation",
       test_name: "rejects matrix case returned_embedded_struct_field at its semantic option",
       assertion: "assert status != 0, output",
-      assertion_line: 599
+      assertion_line: 601
     },
     "executing-only-embedded-return" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
@@ -5495,7 +5494,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "returned_record_embedded_mutation",
       test_name: "rejects matrix case executing_only_embedded_attribute at its semantic option",
       assertion: "assert status != 0, output",
-      assertion_line: 599,
+      assertion_line: 601,
       required_failures: [
         {"rejects matrix case executing_only_embedded_attribute at its semantic option",
          "assert status != 0, output"},
@@ -5517,7 +5516,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "rejects matrix case executing_only_record_array_attribute at its semantic option",
       assertion: "assert status != 0, output",
-      assertion_line: 599
+      assertion_line: 601
     },
     "executing-only-compiled-return" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
@@ -5527,7 +5526,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "matrix_case:executing_only_uncompiled_return",
       test_name: "rejects matrix case executing_only_uncompiled_return at its semantic option",
       assertion: "assert status != 0, output",
-      assertion_line: 599
+      assertion_line: 601
     },
     "delivery-entry-cell" => %{
       path: "lib/ash_onetime/delivery.ex",
@@ -5796,7 +5795,7 @@ defmodule AshOnetime.MutationCheck do
       test: "test/ash_onetime/verified_test.exs",
       tag: "verified_duplicate_keys_mutation",
       test_name: "rejects duplicate keys",
-      assertion: "assert reason =~ \"unique\""
+      assertion: "assert {:error, reason} ="
     },
     "verified-missing-required" => %{
       path: "lib/ash_onetime/verified.ex",
@@ -6796,7 +6795,7 @@ defmodule AshOnetime.MutationCheck do
                  original: "RAISE EXCEPTION 'untrusted_dependency: routine support';",
                  mutated: "NULL;",
                  test_name: "executable pg_proc metadata rejects support",
-                 assertion_line: 5110
+                 assertion_line: 5134
                },
                "maintenance-routine-executable-trees" => %{
                  tag: "routine_executable_mutation",
@@ -6806,7 +6805,7 @@ defmodule AshOnetime.MutationCheck do
                  original: "RAISE EXCEPTION 'untrusted_dependency: routine executable trees';",
                  mutated: "NULL;",
                  test_name: "executable pg_proc metadata rejects argument_default",
-                 assertion_line: 5105
+                 assertion_line: 5129
                },
                "claim-trigger-inline-active" => %{
                  tag: "external_state_claim_trigger_mutation",
@@ -7033,7 +7032,7 @@ defmodule AshOnetime.MutationCheck do
                  test_name:
                    "DEFAULT recovery failure at move changes no rows, partitions, flags, ACLs, or records",
                  assertion: "assert",
-                 assertion_line: 4954
+                 assertion_line: 4978
                },
                "inventory-unmarked-reraise" => %{
                  path: "scripts/mutation_inventory.exs",
@@ -7044,7 +7043,7 @@ defmodule AshOnetime.MutationCheck do
                  test_name:
                    "the inventory refuses an unmarked re-raise in the rendered roll routine",
                  assertion: "assert_raise",
-                 assertion_line: 141
+                 assertion_line: 144
                },
                "routine-step-definer" => %{
                  path: "priv/templates/migrations/maintenance/settings.sql",
@@ -7339,7 +7338,7 @@ defmodule AshOnetime.MutationCheck do
                      assertion: "assert message == reason"
                    }
                  ],
-                 assertion_line: 5110
+                 assertion_line: 5134
                },
                "current-delete-unarmed" => %{
                  path: "priv/templates/migrations/maintenance/guard_idempotency.sql",
@@ -8406,18 +8405,18 @@ defmodule AshOnetime.MutationCheck do
                  tag: "enforcement_logical_column_check_mutation",
                  test_name: "plain: logical-column-check refuses at its owning migration guard",
                  assertion: "assert_raise Postgrex.Error",
-                 assertion_line: 147,
+                 assertion_line: 151,
                  required_failures: [
                    %{
                      test_name:
                        "plain: logical-column-check refuses at its owning migration guard",
                      assertion: "assert_raise Postgrex.Error",
-                     assertion_line: 147
+                     assertion_line: 151
                    },
                    %{
                      test_name: "2: logical-column-check refuses at its owning migration guard",
                      assertion: "assert_raise Postgrex.Error",
-                     assertion_line: 147
+                     assertion_line: 151
                    }
                  ]
                },
@@ -8431,19 +8430,19 @@ defmodule AshOnetime.MutationCheck do
                  test_name:
                    "plain: logical-downgrade-refusal refuses at its owning migration guard",
                  assertion: "assert_raise Postgrex.Error",
-                 assertion_line: 147,
+                 assertion_line: 151,
                  required_failures: [
                    %{
                      test_name:
                        "plain: logical-downgrade-refusal refuses at its owning migration guard",
                      assertion: "assert_raise Postgrex.Error",
-                     assertion_line: 147
+                     assertion_line: 151
                    },
                    %{
                      test_name:
                        "2: logical-downgrade-refusal refuses at its owning migration guard",
                      assertion: "assert_raise Postgrex.Error",
-                     assertion_line: 147
+                     assertion_line: 151
                    }
                  ]
                },
@@ -8457,19 +8456,19 @@ defmodule AshOnetime.MutationCheck do
                  test_name:
                    "plain: logical-collision-required refuses at its owning migration guard",
                  assertion: "assert_raise Postgrex.Error",
-                 assertion_line: 147,
+                 assertion_line: 151,
                  required_failures: [
                    %{
                      test_name:
                        "plain: logical-collision-required refuses at its owning migration guard",
                      assertion: "assert_raise Postgrex.Error",
-                     assertion_line: 147
+                     assertion_line: 151
                    },
                    %{
                      test_name:
                        "2: logical-collision-required refuses at its owning migration guard",
                      assertion: "assert_raise Postgrex.Error",
-                     assertion_line: 147
+                     assertion_line: 151
                    }
                  ]
                },
@@ -8482,18 +8481,18 @@ defmodule AshOnetime.MutationCheck do
                  tag: "enforcement_operation_hold_check_mutation",
                  test_name: "plain: operation-hold-check refuses at its owning migration guard",
                  assertion: "assert_raise Postgrex.Error",
-                 assertion_line: 147,
+                 assertion_line: 151,
                  required_failures: [
                    %{
                      test_name:
                        "plain: operation-hold-check refuses at its owning migration guard",
                      assertion: "assert_raise Postgrex.Error",
-                     assertion_line: 147
+                     assertion_line: 151
                    },
                    %{
                      test_name: "2: operation-hold-check refuses at its owning migration guard",
                      assertion: "assert_raise Postgrex.Error",
-                     assertion_line: 147
+                     assertion_line: 151
                    }
                  ]
                },
@@ -8507,19 +8506,19 @@ defmodule AshOnetime.MutationCheck do
                  test_name:
                    "plain: operation-hold-rollback-held refuses at its owning migration guard",
                  assertion: "assert_raise Postgrex.Error",
-                 assertion_line: 147,
+                 assertion_line: 151,
                  required_failures: [
                    %{
                      test_name:
                        "plain: operation-hold-rollback-held refuses at its owning migration guard",
                      assertion: "assert_raise Postgrex.Error",
-                     assertion_line: 147
+                     assertion_line: 151
                    },
                    %{
                      test_name:
                        "2: operation-hold-rollback-held refuses at its owning migration guard",
                      assertion: "assert_raise Postgrex.Error",
-                     assertion_line: 147
+                     assertion_line: 151
                    }
                  ]
                },
@@ -8533,19 +8532,19 @@ defmodule AshOnetime.MutationCheck do
                  test_name:
                    "plain: operation-hold-rollback-unresolved refuses at its owning migration guard",
                  assertion: "assert_raise Postgrex.Error",
-                 assertion_line: 147,
+                 assertion_line: 151,
                  required_failures: [
                    %{
                      test_name:
                        "plain: operation-hold-rollback-unresolved refuses at its owning migration guard",
                      assertion: "assert_raise Postgrex.Error",
-                     assertion_line: 147
+                     assertion_line: 151
                    },
                    %{
                      test_name:
                        "2: operation-hold-rollback-unresolved refuses at its owning migration guard",
                      assertion: "assert_raise Postgrex.Error",
-                     assertion_line: 147
+                     assertion_line: 151
                    }
                  ]
                },
@@ -8558,18 +8557,18 @@ defmodule AshOnetime.MutationCheck do
                  tag: "enforcement_external_hold_required_mutation",
                  test_name: "plain: external-hold-required refuses at its owning migration guard",
                  assertion: "assert_raise Postgrex.Error",
-                 assertion_line: 147,
+                 assertion_line: 151,
                  required_failures: [
                    %{
                      test_name:
                        "plain: external-hold-required refuses at its owning migration guard",
                      assertion: "assert_raise Postgrex.Error",
-                     assertion_line: 147
+                     assertion_line: 151
                    },
                    %{
                      test_name: "2: external-hold-required refuses at its owning migration guard",
                      assertion: "assert_raise Postgrex.Error",
-                     assertion_line: 147
+                     assertion_line: 151
                    }
                  ]
                },
@@ -8583,19 +8582,19 @@ defmodule AshOnetime.MutationCheck do
                  test_name:
                    "plain: maintenance-hold-required refuses at its owning migration guard",
                  assertion: "assert_raise Postgrex.Error",
-                 assertion_line: 147,
+                 assertion_line: 151,
                  required_failures: [
                    %{
                      test_name:
                        "plain: maintenance-hold-required refuses at its owning migration guard",
                      assertion: "assert_raise Postgrex.Error",
-                     assertion_line: 147
+                     assertion_line: 151
                    },
                    %{
                      test_name:
                        "2: maintenance-hold-required refuses at its owning migration guard",
                      assertion: "assert_raise Postgrex.Error",
-                     assertion_line: 147
+                     assertion_line: 151
                    }
                  ]
                },
@@ -8609,19 +8608,19 @@ defmodule AshOnetime.MutationCheck do
                  test_name:
                    "plain: maintenance-external-required refuses at its owning migration guard",
                  assertion: "assert_raise Postgrex.Error",
-                 assertion_line: 147,
+                 assertion_line: 151,
                  required_failures: [
                    %{
                      test_name:
                        "plain: maintenance-external-required refuses at its owning migration guard",
                      assertion: "assert_raise Postgrex.Error",
-                     assertion_line: 147
+                     assertion_line: 151
                    },
                    %{
                      test_name:
                        "2: maintenance-external-required refuses at its owning migration guard",
                      assertion: "assert_raise Postgrex.Error",
-                     assertion_line: 147
+                     assertion_line: 151
                    }
                  ]
                },
@@ -8636,19 +8635,19 @@ defmodule AshOnetime.MutationCheck do
                  test_name:
                    "plain: the hold upgrade activates the claim guard in every replication mode",
                  assertion: "assert",
-                 assertion_line: 170,
+                 assertion_line: 174,
                  required_failures: [
                    %{
                      test_name:
                        "plain: the hold upgrade activates the claim guard in every replication mode",
                      assertion: "assert",
-                     assertion_line: 170
+                     assertion_line: 174
                    },
                    %{
                      test_name:
                        "2: the hold upgrade activates the claim guard in every replication mode",
                      assertion: "assert",
-                     assertion_line: 170
+                     assertion_line: 174
                    }
                  ]
                },
@@ -10070,15 +10069,15 @@ defmodule AshOnetime.MutationCheck do
                      test_name:
                        "plain: install-owner-set-role identifies its native install refusal",
                      assertion: "assert actual",
-                     assertion_line: 144
+                     assertion_line: 146
                    },
                    %{
                      test_name: "2: install-owner-set-role identifies its native install refusal",
                      assertion: "assert actual",
-                     assertion_line: 144
+                     assertion_line: 146
                    }
                  ],
-                 assertion_line: 144
+                 assertion_line: 146
                },
                "install-owner-schema-create" => %{
                  path: "priv/templates/migrations/maintenance_helpers.exs",
@@ -10095,16 +10094,16 @@ defmodule AshOnetime.MutationCheck do
                      test_name:
                        "plain: install-owner-schema-create identifies its native install refusal",
                      assertion: "assert actual",
-                     assertion_line: 144
+                     assertion_line: 146
                    },
                    %{
                      test_name:
                        "2: install-owner-schema-create identifies its native install refusal",
                      assertion: "assert actual",
-                     assertion_line: 144
+                     assertion_line: 146
                    }
                  ],
-                 assertion_line: 144
+                 assertion_line: 146
                },
                "install-function-ownership" => %{
                  path: "priv/templates/migrations/maintenance_helpers.exs",
@@ -10121,16 +10120,16 @@ defmodule AshOnetime.MutationCheck do
                      test_name:
                        "plain: install-function-ownership identifies its native install refusal",
                      assertion: "assert actual",
-                     assertion_line: 144
+                     assertion_line: 146
                    },
                    %{
                      test_name:
                        "2: install-function-ownership identifies its native install refusal",
                      assertion: "assert actual",
-                     assertion_line: 144
+                     assertion_line: 146
                    }
                  ],
-                 assertion_line: 144
+                 assertion_line: 146
                },
                "install-maintenance-role-exists" => %{
                  path: "priv/templates/migrations/maintenance_helpers.exs",
@@ -10147,16 +10146,16 @@ defmodule AshOnetime.MutationCheck do
                      test_name:
                        "plain: install-maintenance-role-exists identifies its native install refusal",
                      assertion: "assert actual",
-                     assertion_line: 144
+                     assertion_line: 146
                    },
                    %{
                      test_name:
                        "2: install-maintenance-role-exists identifies its native install refusal",
                      assertion: "assert actual",
-                     assertion_line: 144
+                     assertion_line: 146
                    }
                  ],
-                 assertion_line: 144
+                 assertion_line: 146
                },
                "install-reserved-policy-refusal" => %{
                  path: "priv/templates/migrations/maintenance_helpers.exs",
@@ -10173,16 +10172,16 @@ defmodule AshOnetime.MutationCheck do
                      test_name:
                        "plain: install-reserved-policy-refusal identifies its native install refusal",
                      assertion: "assert actual",
-                     assertion_line: 144
+                     assertion_line: 146
                    },
                    %{
                      test_name:
                        "2: install-reserved-policy-refusal identifies its native install refusal",
                      assertion: "assert actual",
-                     assertion_line: 144
+                     assertion_line: 146
                    }
                  ],
-                 assertion_line: 144
+                 assertion_line: 146
                },
                "trust-partition-bound-refusal" => %{
                  path: "priv/templates/migrations/maintenance/trust.sql",
@@ -10383,19 +10382,19 @@ defmodule AshOnetime.MutationCheck do
                  test_name:
                    "plain: rollback-policy-permissive restores policies after mixed-owner function recreation",
                  assertion: "assert after_rollback",
-                 assertion_line: 77,
+                 assertion_line: 81,
                  required_failures: [
                    %{
                      test_name:
                        "plain: rollback-policy-permissive restores policies after mixed-owner function recreation",
                      assertion: "assert after_rollback",
-                     assertion_line: 77
+                     assertion_line: 81
                    },
                    %{
                      test_name:
                        "2: rollback-policy-permissive restores policies after mixed-owner function recreation",
                      assertion: "assert after_rollback",
-                     assertion_line: 77
+                     assertion_line: 81
                    }
                  ]
                },
@@ -10410,19 +10409,19 @@ defmodule AshOnetime.MutationCheck do
                  test_name:
                    "plain: rollback-policy-check restores policies after mixed-owner function recreation",
                  assertion: "assert after_rollback",
-                 assertion_line: 77,
+                 assertion_line: 81,
                  required_failures: [
                    %{
                      test_name:
                        "plain: rollback-policy-check restores policies after mixed-owner function recreation",
                      assertion: "assert after_rollback",
-                     assertion_line: 77
+                     assertion_line: 81
                    },
                    %{
                      test_name:
                        "2: rollback-policy-check restores policies after mixed-owner function recreation",
                      assertion: "assert after_rollback",
-                     assertion_line: 77
+                     assertion_line: 81
                    }
                  ]
                },

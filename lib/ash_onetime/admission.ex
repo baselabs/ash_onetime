@@ -1101,7 +1101,6 @@ defmodule AshOnetime.Admission do
     with :ok <- validate_locator(claim, state.request, state.target),
          true <- claim.id == state.claim.id,
          :match <- fingerprint_disposition(claim, state.request),
-         # rule:completion-partition-clock
          # rule:completion-state
          :ok <- validate_claim_state(claim, :complete),
          # rule:completion-codec

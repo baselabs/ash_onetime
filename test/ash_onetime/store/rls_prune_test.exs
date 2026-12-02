@@ -685,12 +685,14 @@ defmodule AshOnetime.Store.RLSPruneTest do
                  query!(Repo, "SET LOCAL row_security = on")
                  query!(Repo, "SET LOCAL lock_timeout = '7s'")
 
-                 assert {:ok,
-                         %{
-                           payload_partitions: 0,
-                           payload_partitions_kept: 1,
-                           payload_partitions_refused: %{}
-                         }} = prune_counts!(Postgres.for_repo(Repo, prefix), 100, 1)
+                 # Equality, not a match: the occupied month is kept without a refusal.
+                 assert {:ok, counts} = prune_counts!(Postgres.for_repo(Repo, prefix), 100, 1)
+
+                 assert counts == %{
+                          payload_partitions: 0,
+                          payload_partitions_kept: 1,
+                          payload_partitions_refused: %{}
+                        }
 
                  assert scalar!(Repo, "SELECT current_setting('row_security')", []) == "on"
                  assert scalar!(Repo, "SELECT current_setting('lock_timeout')", []) == "7s"

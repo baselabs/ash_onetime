@@ -1011,32 +1011,33 @@ defmodule AshOnetime.ActionTransactionTest do
   end
 
   @tag completion_partition_clock_mutation: true
-  test "completion trusts the PostgreSQL transaction date across an application date boundary", %{
-    prefix: prefix
-  } do
+  test "completion dates the payload partition on the UTC calendar under any session TimeZone",
+       %{prefix: prefix} do
     assert {:ok, :completed} =
              Repo.transaction(fn ->
-               application_date = Date.utc_today()
+               %{rows: [[utc_date]]} =
+                 SQL.query!(Repo, "SELECT (transaction_timestamp() AT TIME ZONE 'UTC')::date", [])
 
+               # UTC-12 and UTC+14 never share a calendar day with UTC at the same instant.
                timezone =
                  Enum.find(["Etc/GMT+12", "Pacific/Kiritimati"], fn timezone ->
-                   %{rows: [[database_date]]} =
+                   %{rows: [[local_date]]} =
                      SQL.query!(
                        Repo,
                        "SELECT (transaction_timestamp() AT TIME ZONE $1)::date",
                        [timezone]
                      )
 
-                   database_date != application_date
+                   local_date != utc_date
                  end)
 
                assert is_binary(timezone)
                SQL.query!(Repo, "SELECT set_config('TimeZone', $1, true)", [timezone])
 
-               assert %{rows: [[database_date]]} =
+               assert %{rows: [[session_date]]} =
                         SQL.query!(Repo, "SELECT transaction_timestamp()::date", [])
 
-               refute database_date == application_date
+               refute session_date == utc_date
 
                assert {:ok, _record, _notifications} =
                         Resource
@@ -1051,7 +1052,7 @@ defmodule AshOnetime.ActionTransactionTest do
                         |> Ash.Changeset.set_tenant(prefix)
                         |> Ash.create(return_notifications?: true)
 
-               assert %{rows: [[^database_date]]} =
+               assert %{rows: [[^utc_date]]} =
                         SQL.query!(
                           Repo,
                           "SELECT response_partition FROM #{relation(prefix, "ash_onetime_idempotency_claims")} WHERE state = 'complete'",
