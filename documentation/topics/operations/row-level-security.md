@@ -138,6 +138,19 @@ delay the parent lock within that remainder. Under the parent lock, the child an
 locks use `NOWAIT`. A busy child or DEFAULT keeps that candidate as `:lock_unavailable`
 and the pass can continue with the remaining budget. Prune counts only candidates assessed.
 
+After shortening retention, months written under the old horizon may still occupy the
+front of the oldest-first window. Occupied months count toward `partition_limit`.
+Raise the limit, up to 128, to reach newer empty months.
+
+Schedule full maintenance outside backup windows. During a backup, run
+`AshOnetime.Maintenance.run(install, steps: [:cleanup])` to keep claim cleanup
+running with pruning paused.
+
+Generic query plans can lock every monthly child. The child-only probe then has to
+use the parent path even for occupied months. If those readers persist across both
+samples, each pass can spend half its budget observing locks and leave the months
+attached.
+
 Successful drops hold their locks, including the advisory key, through commit. Direct
 routine callers must commit promptly. Prune requires READ COMMITTED so that the post-lock
 check sees rows committed during the wait. See the
