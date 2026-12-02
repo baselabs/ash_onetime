@@ -4,7 +4,7 @@
 
 defmodule AshOnetime.RecoveryInput do
   @moduledoc """
-  The admitted claim and current attempt passed to `AshOnetime.ExternalEffect.recover/3`.
+  The admitted claim and current attempt passed to `c:AshOnetime.ExternalEffect.recover/3`.
 
   See [External effects and recovery](../../documentation/topics/admission/external-effects.md).
 

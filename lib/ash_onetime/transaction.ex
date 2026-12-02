@@ -264,9 +264,6 @@ defmodule AshOnetime.Transaction do
         {:ok, count} -> {:ok, count}
         %Result{} = result -> result_error(result)
       end
-    else
-      {:error, %Error{}} = error -> error
-      _other -> invalid_request()
     end
   rescue
     _exception -> unavailable()
@@ -314,9 +311,6 @@ defmodule AshOnetime.Transaction do
          key_hash: key_hash,
          key: key
        }}
-    else
-      {:error, %Error{} = error} -> {:error, error}
-      _other -> invalid_request()
     end
   end
 

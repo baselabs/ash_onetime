@@ -1000,24 +1000,28 @@ defmodule AshOnetime.Resource.Transformer do
     do: verify_recovery_action(actions, name, protection, :pending)
 
   defp verify_recovery_action(actions, name, protection, mode) do
-    action = Enum.find(actions, &(&1.name == name))
+    case Enum.find(actions, &(&1.name == name)) do
+      # rule:recovery-action-exists
+      nil -> {:error, "recovery action #{inspect(name)} does not exist"}
+      action -> verify_recovery_shape(action, protection, mode)
+    end
+  end
 
-    {runner, result, argument_error} =
-      case mode do
-        :recover ->
-          {AshOnetime.Recovery.Run, AshOnetime.Recovery.Result,
-           "recovery action requires a non-null claim_id of type :uuid"}
+  defp recovery_contract(:recover) do
+    {AshOnetime.Recovery.Run, AshOnetime.Recovery.Result,
+     "recovery action requires a non-null claim_id of type :uuid"}
+  end
 
-        :pending ->
-          {AshOnetime.Recovery.Pending, AshOnetime.Recovery.Page,
-           "pending action requires limit of type :integer bounded from 1 to 100 and after of type :string"}
-      end
+  defp recovery_contract(:pending) do
+    {AshOnetime.Recovery.Pending, AshOnetime.Recovery.Page,
+     "pending action requires limit of type :integer bounded from 1 to 100 and after of type :string"}
+  end
+
+  defp verify_recovery_shape(action, protection, mode) do
+    name = action.name
+    {runner, result, argument_error} = recovery_contract(mode)
 
     cond do
-      # rule:recovery-action-exists
-      is_nil(action) ->
-        {:error, "recovery action #{inspect(name)} does not exist"}
-
       # rule:recovery-action-generic
       action.type != :action ->
         {:error, "recovery action #{inspect(name)} must be generic"}
