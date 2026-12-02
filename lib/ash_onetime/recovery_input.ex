@@ -4,7 +4,7 @@
 
 defmodule AshOnetime.RecoveryInput do
   @moduledoc """
-  The admitted claim and current attempt passed to `AshOnetime.ExternalEffect.recover/3`.
+  The admitted claim and current attempt passed to `c:AshOnetime.ExternalEffect.recover/3`.
 
   `binding` is the decoded value captured at admission. An original-key retry for a claim
   admitted before recovery bindings were introduced has a nil binding. `subject` is the

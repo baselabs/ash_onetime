@@ -12,9 +12,8 @@ defmodule AshOnetime.MutationCheck do
   @mutations %{
     "recovery-action-exists" => %{
       path: "lib/ash_onetime/resource/transformer.ex",
-      original:
-        "is_nil(action) ->\n        {:error, \"recovery action \#{inspect(name)} does not exist\"}",
-      mutated: "is_nil(action) ->\n        :ok",
+      original: "nil -> {:error, \"recovery action \#{inspect(name)} does not exist\"}",
+      mutated: "nil -> :ok",
       test: "test/ash_onetime/external_state/claim_recovery_test.exs",
       tag: "recovery_action_exists",
       test_name: "recovery declaration refuses recovery_action_exists",
@@ -270,8 +269,8 @@ defmodule AshOnetime.MutationCheck do
     "recovery-pending-tenant" => %{
       path: "lib/ash_onetime/store/postgres.ex",
       original:
-        "-- rule:recovery-pending-tenant\n          AND claims.recovery_tenant=$3\n          AND pg_catalog.sha256(claims.recovery_tenant)=pg_catalog.sha256($3)",
-      mutated: "-- rule:recovery-pending-tenant\n          AND $3::bytea IS NOT NULL",
+        "-- rule:recovery-pending-tenant\n      AND claims.recovery_tenant=$3\n      AND pg_catalog.sha256(claims.recovery_tenant)=pg_catalog.sha256($3)",
+      mutated: "-- rule:recovery-pending-tenant\n      AND $3::bytea IS NOT NULL",
       test: "test/ash_onetime/external_state/claim_recovery_test.exs",
       tag: "recovery_pending_tenant",
       test_name:
