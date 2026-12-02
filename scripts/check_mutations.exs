@@ -3268,8 +3268,8 @@ defmodule AshOnetime.MutationCheck do
     },
     "maintenance-budget-floor" => %{
       path: "lib/ash_onetime/maintenance/deadline.ex",
-      original: "timeout > @headroom",
-      mutated: "timeout >= @headroom",
+      original: "is_integer(timeout) and timeout > @headroom and timeout <= @maximum",
+      mutated: "is_integer(timeout) and timeout >= @headroom and timeout <= @maximum",
       test: "test/ash_onetime/maintenance_test.exs",
       tag: "maintenance_budget_floor",
       test_name: "validates the whole-call budget before checkout and refuses nested maintenance",
