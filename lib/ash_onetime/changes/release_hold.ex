@@ -34,7 +34,7 @@ defmodule AshOnetime.Changes.ReleaseHold do
 
   @opt_schema [
     reference: [type: {:or, [:atom, {:fun, 1}]}, required: true],
-    resource: [type: :module],
+    resource: [type: {:spark, Ash.Resource}],
     action: [type: :atom]
   ]
 
