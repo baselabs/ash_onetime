@@ -47,7 +47,8 @@ defmodule AshOnetime.Delivery.TaskRouteTest do
     install!(prefix)
   end
 
-  @timeouts [:none, {:opt, :infinity}, {:opt, 5_000}, {:changeset, 5_000}]
+  # A finite Store timeout must exceed the Store's 5,000 ms PostgreSQL margin.
+  @timeouts [:none, {:opt, :infinity}, {:opt, 10_000}, {:changeset, 10_000}]
 
   for route <- [:create, :update, :destroy, :soft_destroy] do
     @route route
@@ -82,7 +83,7 @@ defmodule AshOnetime.Delivery.TaskRouteTest do
                for(
                  cell <- cells,
                  not cell.transaction?,
-                 cell.timeout in [{:opt, 5_000}, {:changeset, 5_000}],
+                 cell.timeout in [{:opt, 10_000}, {:changeset, 10_000}],
                  cell.caller == :none,
                  not cell.disable_async?,
                  do: cell
