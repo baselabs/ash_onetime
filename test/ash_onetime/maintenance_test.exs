@@ -168,7 +168,10 @@ defmodule AshOnetime.MaintenanceTest do
     assert Maintenance.ready?(Declared)
 
     foreign = Postgres.for_repo(Repo, "other_ledger", install: Declared)
-    assert %Result{reason: :install_mismatch} = Postgres.claim(foreign, request)
+    assert %Result{reason: :maintenance_undeclared} = Postgres.claim(foreign, request)
+
+    wrong_install = Postgres.for_repo(Repo, c.schema, install: Duplicate)
+    assert %Result{reason: :install_mismatch} = Postgres.claim(wrong_install, request)
 
     Application.put_env(:ash_onetime, :maintenance_test_prefixes, :invalid)
     assert {:error, %Error{code: :prefix_enumeration_failed}} = Install.refresh(Declared)
@@ -189,7 +192,7 @@ defmodule AshOnetime.MaintenanceTest do
     assert {:ok, pid} = Install.start_link(FastRefresh)
     on_exit(fn -> if Process.alive?(pid), do: GenServer.stop(pid) end)
 
-    assert %Result{reason: :install_mismatch} = Store.claim(target, request)
+    assert %Result{reason: :maintenance_undeclared} = Store.claim(target, request)
 
     Application.put_env(:ash_onetime, :maintenance_test_prefixes, [c.schema])
 

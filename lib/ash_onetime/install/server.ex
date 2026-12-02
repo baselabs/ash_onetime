@@ -16,7 +16,8 @@ defmodule AshOnetime.Install.Server do
   def start_link(install) do
     if Install.enforced?() do
       with {:ok, repo} <- Install.repo(install) do
-        GenServer.start_link(__MODULE__, {install, repo, repo.get_dynamic_repo()}, name: install)
+        identity = repo_identity(repo.get_dynamic_repo())
+        GenServer.start_link(__MODULE__, {install, repo, identity}, name: install)
       end
     else
       :ignore
@@ -34,17 +35,14 @@ defmodule AshOnetime.Install.Server do
   def admit(%{install: nil}), do: {:error, :maintenance_undeclared}
 
   def admit(target) do
-    instance = GenServer.whereis(target.dynamic_repo)
-    key = {target.repo_module, instance, target.prefix}
+    identity = repo_identity(target.dynamic_repo)
 
-    registrations =
-      if is_pid(instance) and Process.alive?(instance), do: Registry.lookup(@registry, key), else: []
-
-    case registrations do
+    case Registry.lookup(@registry, {target.repo_module, identity, target.prefix}) do
       [{pid, {install, verdict}}] ->
         cond do
-          install != target.install -> {:error, :install_mismatch}
           not Process.alive?(pid) -> {:error, :maintenance_undeclared}
+          install != target.install -> {:error, :install_mismatch}
+          not running_repo?(target.repo_module, identity) -> {:error, :maintenance_unverified}
           verdict.expires_at <= System.monotonic_time(:millisecond) -> {:error, :maintenance_unverified}
           :maintenance_unverified in verdict.reasons -> {:error, :maintenance_unverified}
           verdict.refused? -> {:error, :maintenance_overdue}
@@ -52,9 +50,7 @@ defmodule AshOnetime.Install.Server do
         end
 
       [] ->
-        if is_atom(target.install) and Process.whereis(target.install),
-          do: {:error, :install_mismatch},
-          else: {:error, :maintenance_undeclared}
+        {:error, :maintenance_undeclared}
     end
   end
 
@@ -64,7 +60,6 @@ defmodule AshOnetime.Install.Server do
       install: install,
       repo: repo,
       dynamic_repo: dynamic_repo,
-      instance: GenServer.whereis(dynamic_repo),
       interval: Status.refresh_interval(Install.settings(install)),
       schemas: [],
       timer: nil
@@ -99,23 +94,17 @@ defmodule AshOnetime.Install.Server do
     end
   end
 
-  defp read_and_register(previous_state) do
-    %{repo: repo, install: install, dynamic_repo: dynamic_repo} = previous_state
+  defp read_and_register(state) do
+    %{repo: repo, install: install, dynamic_repo: dynamic_repo} = state
 
-    with {:ok, instance} <- running_instance(repo, dynamic_repo),
+    with :ok <- require_running_repo(repo, dynamic_repo),
          {:ok, deadline} <- Deadline.new([]),
          {:ok, prefixes} <- Install.prefixes(install),
          {:ok, maintainer, readers} <- Install.roles(install),
-         state = registration_state(previous_state, instance),
          :ok <- check_conflicts(prefixes, state),
          {:ok, status} <- read_status(state, repo, prefixes, deadline, {maintainer, readers}),
          schemas = retain_verified_schemas(status.schemas, state.schemas),
          :ok <- register(schemas, state) do
-      if instance != previous_state.instance do
-        for schema <- previous_state.schemas,
-            do: Registry.unregister(@registry, key(previous_state, schema.prefix))
-      end
-
       {:ok, %{state | schemas: schemas}}
     end
   end
@@ -135,24 +124,32 @@ defmodule AshOnetime.Install.Server do
     end)
   end
 
-  defp registration_state(%{instance: instance} = state, instance), do: state
-
-  defp registration_state(state, instance), do: %{state | instance: instance, schemas: []}
-
-  defp running_instance(repo, dynamic_repo) do
-    with pid when is_pid(pid) <- GenServer.whereis(dynamic_repo),
-         true <- Process.alive?(pid),
-         %{repo: ^repo} <- Ecto.Adapter.lookup_meta(pid) do
-      {:ok, pid}
-    else
-      _ -> repo_unavailable()
+  defp repo_identity(repo) when is_pid(repo) do
+    case Process.info(repo, :registered_name) do
+      {:registered_name, name} -> name
+      _ -> repo
     end
-  rescue
-    ArgumentError -> repo_unavailable()
   end
 
-  defp repo_unavailable,
-    do: {:error, Error.new(:checkout_unavailable, "maintenance install Repo is not running")}
+  defp repo_identity(repo), do: repo
+
+  defp running_repo?(repo, identity) do
+    with pid when is_pid(pid) <- GenServer.whereis(identity),
+         true <- Process.alive?(pid),
+         %{repo: ^repo} <- Ecto.Adapter.lookup_meta(pid) do
+      true
+    else
+      _ -> false
+    end
+  rescue
+    ArgumentError -> false
+  end
+
+  defp require_running_repo(repo, identity) do
+    if running_repo?(repo, identity),
+      do: :ok,
+      else: {:error, Error.new(:checkout_unavailable, "maintenance install Repo is not running")}
+  end
 
   defp read_status(state, repo, prefixes, deadline, roles) do
     target = %{repo_module: repo, dynamic_repo: state.dynamic_repo}
@@ -164,7 +161,7 @@ defmodule AshOnetime.Install.Server do
 
   defp check_conflicts(prefixes, state) do
     if Enum.any?(prefixes, fn prefix ->
-         Enum.any?(Registry.lookup(@registry, key(state, prefix)), fn {pid, _} -> pid != self() end)
+         Enum.any?(Registry.lookup(@registry, key(state, prefix)), fn {pid, _} -> pid != self() and Process.alive?(pid) end)
        end),
        do: mismatch(),
        else: :ok
@@ -224,7 +221,7 @@ defmodule AshOnetime.Install.Server do
     %{state | timer: {ref, tick}}
   end
 
-  defp key(state, prefix), do: {state.repo, state.instance, prefix}
+  defp key(state, prefix), do: {state.repo, state.dynamic_repo, prefix}
 
   defp mismatch,
     do: {:error, Error.new(:install_mismatch, "maintenance schema belongs to a different install")}
