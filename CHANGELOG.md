@@ -11,8 +11,8 @@ All notable changes to this project are documented in this file.
 ## Unreleased — 2.0.0
 
 - Maintenance skips a step when another transaction holds its per-schema key and
-  continues with the remaining work. Context-boundary appends use bigint advisory
-  keys. Drain legacy boundary writers before resuming appends on the new code.
+  continues with the remaining work. Context-boundary appends take the legacy
+  two-integer key before the bigint key so 1.9.2 and 2.0 writers serialize during rolling upgrades.
 - Check documentation archives for stale pages, missing relative targets, and broken anchors.
 - Publish the qualified Hex archives through workload identity and verify the served bytes.
 - `executing_only` validates return fields through Ash NewTypes, every union member,

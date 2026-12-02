@@ -125,11 +125,13 @@ calls. Roll waits for its key within the statement deadline. Prune tries its
 key without waiting. An orchestrated call already owns the routine's key in
 its transaction.
 
-Context-boundary appends reserve a single `bigint` per tenant and tag. The
-high 32 bits hold `hashtext(tenant)` and the low 32 bits hold `hashtext(tag)`.
-PostgreSQL separates the two key spaces and releases these locks when their
-transactions end. Keep host advisory locks outside these keys. See the
-[upgrading guide](upgrading.md#deployment-order) for the writer cutover.
+For each tenant and tag, context-boundary appends first take the two-integer
+key `(hashtext(tenant), hashtext(tag))`, then take a `bigint` key. Its high 32 bits
+hold the tenant hash and its low 32 bits hold the tag hash. This order lets
+writers share the pair during a [rolling upgrade](upgrading.md#deployment-order).
+
+PostgreSQL separates the two key spaces and releases the locks at transaction end.
+Keep host advisory locks outside the package's keys.
 
 ## Operation holds
 

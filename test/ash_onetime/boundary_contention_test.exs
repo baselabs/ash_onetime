@@ -285,7 +285,7 @@ defmodule AshOnetime.BoundaryContentionTest do
   end
 
   @tag :boundary_key_space_mutation
-  test "boundary appends hold only the packed bigint key" do
+  test "boundary appends hold the pair and packed bigint keys" do
     tenant = unique_tenant("boundary-key-space")
 
     RealConnection.with_connection(fn ->
@@ -312,7 +312,7 @@ defmodule AshOnetime.BoundaryContentionTest do
                             tenant: tenant
                           )
 
-                 assert %{rows: [[true, true, 1]]} =
+                 assert %{rows: [[true, true, 1], [true, true, 2]]} =
                           SQL.query!(
                             Repo,
                             """
@@ -320,6 +320,7 @@ defmodule AshOnetime.BoundaryContentionTest do
                                    objid = hashtext($2::text)::oid, objsubid
                             FROM pg_locks
                             WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND granted
+                            ORDER BY objsubid
                             """,
                             [tenant, tag]
                           )
@@ -327,5 +328,76 @@ defmodule AshOnetime.BoundaryContentionTest do
                  :checked
                end)
     end)
+  end
+
+  @tag :boundary_legacy_lock_mutation
+  test "an append waits for a legacy writer and sees its committed fact" do
+    tenant = unique_tenant("boundary-legacy")
+    tag = "cart:legacy"
+    query = {:tag, tag}
+    facts = [%{type: "hold", tags: [tag]}]
+
+    {task, legacy_seq} =
+      RealConnection.with_connection(fn ->
+        {:ok, result} =
+          Repo.transaction(fn ->
+            SQL.query!(
+              Repo,
+              "SELECT pg_advisory_xact_lock(hashtext($1::text), hashtext($2::text))",
+              [tenant, tag]
+            )
+
+            %{rows: [[legacy_seq]]} =
+              SQL.query!(
+                Repo,
+                """
+                INSERT INTO boundary_example_facts (tenant, type, tags)
+                VALUES ($1, 'hold', $2::text[]) RETURNING seq
+                """,
+                [tenant, [tag]]
+              )
+
+            task = spawn_append(tenant, query, 0, facts)
+            assert await_legacy_wait(tenant, tag, task.pid, 250) == :waiting
+            {task, legacy_seq}
+          end)
+
+        result
+      end)
+
+    assert {:ok, {:error, {:context_changed, ^legacy_seq}}} = Task.await(task, 5_000)
+  end
+
+  defp await_legacy_wait(_tenant, _tag, _writer, 0), do: :wait_not_observed
+
+  defp await_legacy_wait(tenant, tag, writer, attempts) do
+    %{rows: [[waiting?]]} =
+      SQL.query!(
+        Repo,
+        """
+        SELECT EXISTS (
+          SELECT 1 FROM pg_locks AS waiting
+          WHERE waiting.locktype = 'advisory' AND waiting.objsubid = 2 AND NOT waiting.granted
+            AND waiting.classid = hashtext($1::text)::oid AND waiting.objid = hashtext($2::text)::oid
+            AND pg_backend_pid() = ANY(pg_blocking_pids(waiting.pid))
+            AND NOT EXISTS (
+              SELECT 1 FROM pg_locks AS held
+              WHERE held.pid = waiting.pid AND held.locktype = 'advisory'
+                AND held.objsubid = 1 AND held.granted
+            )
+        )
+        """,
+        [tenant, tag]
+      )
+
+    if waiting? do
+      :waiting
+    else
+      receive do
+        {^writer, result} -> {:completed, result}
+      after
+        20 -> await_legacy_wait(tenant, tag, writer, attempts - 1)
+      end
+    end
   end
 end

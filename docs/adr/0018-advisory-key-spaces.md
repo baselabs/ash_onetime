@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT
 # ADR 0018: Advisory key spaces
 
 This record explains how maintenance runners and context-boundary writers
-coordinate in one PostgreSQL database and how to switch writer versions.
+coordinate in one PostgreSQL database during rolling upgrades.
 
 ## Decision
 
@@ -22,19 +22,25 @@ same classes in their database routines, so a direct routine caller and an
 orchestrated call contend on the same key. Both acquisitions inside an
 orchestrated roll or prune belong to the same transaction.
 
-Boundary writers take one bigint key per tag in sorted, deduplicated tag order.
-The key packs the tenant hash above the masked tag hash. PostgreSQL records
-bigint keys with `pg_locks.objsubid = 1` and two-integer keys with
-`objsubid = 2`, even when both forms carry the same 64 bits.
+Boundary writers in 2.0 take a two-integer key and then a bigint key for each tag
+in sorted, deduplicated tag order. The pair is `(hashtext(tenant), hashtext(tag))`.
+The bigint packs the tenant hash above the masked tag hash. PostgreSQL records
+bigint keys with `pg_locks.objsubid = 1` and pairs with `objsubid = 2`, even when
+both forms carry the same 64 bits.
 
-## Deployment
+## Rolling upgrades
 
-The legacy boundary writer takes two-integer keys. A legacy writer and a bigint
-writer could both pass a cutoff check while holding keys for the same tag in
-different spaces. The writer cutover drains legacy transactions and then sends
-appends only to upgraded nodes. Older nodes may continue to serve unrelated
-traffic. Rollback drains in the other direction.
-[Deployment order](../../documentation/topics/operations/upgrading.md#deployment-order)
+Writers on 1.9.2 take the same pair keys in the same tag order. The shared pair
+serializes the cutoff check across versions. In 2.0 every holder of the bigint
+also owns the corresponding pair, so introducing the bigint adds no lock cycle
+between these writers. A later release drops the pair when its rolling upgrade
+starts from 2.0 or later, since every 2.0 writer already holds the bigint.
+
+Boundary pairs share the two-integer space with maintenance for this release.
+A collision needs `hashtext(tenant)` to equal one of the four maintenance classes
+and `hashtext(tag)` to equal a payload parent OID cast to `integer`. A colliding
+boundary writer can wait, or the maintenance pass can report one step as
+`:skipped`. The cutoff check still runs under the writer locks.
 
 ## Implementation
 

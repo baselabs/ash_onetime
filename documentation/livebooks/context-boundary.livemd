@@ -162,9 +162,9 @@ AshOnetime.Boundary.read(AshOnetimeDemo.Invitation, {:tag, "email:ada@example.or
 
 ## Append on an unchanged context
 
-`append_if/5` runs inside the caller's transaction. It takes a transaction-scoped advisory
-lock for every tag the query names and every tag the facts carry, checks that no fact
-matching the query has a `seq` above the cutoff, and only then appends.
+`append_if/5` runs inside the caller's transaction. It takes advisory locks for the sorted
+union of query and fact tags, then checks that no matching fact has a `seq` above the cutoff
+before appending.
 
 ```elixir
 query = {:all, [tag: "email:ada@example.org", type: "invitation"]}
