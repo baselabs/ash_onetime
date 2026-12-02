@@ -756,7 +756,7 @@ defmodule AshOnetime.Resource.Transformer do
          action: %{type: :action, returns: type, constraints: constraints},
          dsl_state: dsl_state
        }) do
-    collect_return_sources([{type, constraints || []}], dsl_state, MapSet.new(), [])
+    collect_return_sources([{type, constraints || []}], dsl_state, %{}, [])
   end
 
   defp returned_value_sources(%{dsl_state: dsl_state}), do: {:ok, [dsl_state]}
@@ -765,10 +765,10 @@ defmodule AshOnetime.Resource.Transformer do
 
   defp collect_return_sources([{type, constraints} = spec | rest], dsl_state, seen, sources) do
     # Recursive unions can revisit the same lazy NewType with the same constraints.
-    if MapSet.member?(seen, spec) do
+    if Map.has_key?(seen, spec) do
       collect_return_sources(rest, dsl_state, seen, sources)
     else
-      seen = MapSet.put(seen, spec)
+      seen = Map.put(seen, spec, true)
 
       case returned_value_type(Ash.Type.get_type(type), constraints, dsl_state) do
         {:types, members} -> collect_return_sources(members ++ rest, dsl_state, seen, sources)
