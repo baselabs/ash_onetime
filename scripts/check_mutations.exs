@@ -5559,7 +5559,7 @@ defmodule AshOnetime.MutationCheck do
       test: "test/ash_onetime/verified_test.exs",
       tag: "verified_duplicate_keys_mutation",
       test_name: "rejects duplicate keys",
-      assertion: "assert reason =~ \"unique\""
+      assertion: "assert {:error, reason} ="
     },
     "verified-missing-required" => %{
       path: "lib/ash_onetime/verified.ex",
