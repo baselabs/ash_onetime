@@ -15,10 +15,11 @@ defmodule AshOnetime.Install.Server do
 
   def start_link(install) do
     if Install.enforced?() do
-      with {:ok, repo} <- Install.repo(install) do
-        identity = repo_identity(repo.get_dynamic_repo())
-        GenServer.start_link(__MODULE__, {install, repo, identity}, name: install)
-      else
+      case Install.repo(install) do
+        {:ok, repo} ->
+          identity = repo_identity(repo.get_dynamic_repo())
+          GenServer.start_link(__MODULE__, {install, repo, identity}, name: install)
+
         {:error, _error} = error ->
           emit_failed_refresh(install, [], Install.prefixes(install))
           error
@@ -42,32 +43,33 @@ defmodule AshOnetime.Install.Server do
     identity = repo_identity(target.dynamic_repo)
 
     case Registry.lookup(@registry, {target.repo_module, identity, target.prefix}) do
-      [{pid, {install, verdict}}] ->
-        cond do
-          not Process.alive?(pid) ->
-            {:error, :maintenance_undeclared}
+      [{pid, {install, verdict}}] -> admit_registered(target, identity, pid, install, verdict)
+      [] -> {:error, :maintenance_undeclared}
+    end
+  end
 
-          install != target.install ->
-            {:error, :install_mismatch}
-
-          not running_repo?(target.repo_module, identity) ->
-            {:error, :maintenance_unverified}
-
-          verdict.expires_at <= System.monotonic_time(:millisecond) ->
-            {:error, :maintenance_unverified}
-
-          :maintenance_unverified in verdict.reasons ->
-            {:error, :maintenance_unverified}
-
-          verdict.refused? ->
-            {:error, :maintenance_overdue}
-
-          true ->
-            :ok
-        end
-
-      [] ->
+  defp admit_registered(target, identity, pid, install, verdict) do
+    cond do
+      not Process.alive?(pid) ->
         {:error, :maintenance_undeclared}
+
+      install != target.install ->
+        {:error, :install_mismatch}
+
+      not running_repo?(target.repo_module, identity) ->
+        {:error, :maintenance_unverified}
+
+      verdict.expires_at <= System.monotonic_time(:millisecond) ->
+        {:error, :maintenance_unverified}
+
+      :maintenance_unverified in verdict.reasons ->
+        {:error, :maintenance_unverified}
+
+      verdict.refused? ->
+        {:error, :maintenance_overdue}
+
+      true ->
+        :ok
     end
   end
 
@@ -196,13 +198,13 @@ defmodule AshOnetime.Install.Server do
   end
 
   defp check_conflicts(prefixes, state) do
-    if Enum.any?(prefixes, fn prefix ->
-         Enum.any?(Registry.lookup(@registry, key(state, prefix)), fn {pid, _} ->
-           pid != self() and Process.alive?(pid)
-         end)
-       end),
-       do: mismatch(),
-       else: :ok
+    if Enum.any?(prefixes, &registered_elsewhere?(state, &1)), do: mismatch(), else: :ok
+  end
+
+  defp registered_elsewhere?(state, prefix) do
+    Enum.any?(Registry.lookup(@registry, key(state, prefix)), fn {pid, _} ->
+      pid != self() and Process.alive?(pid)
+    end)
   end
 
   defp register(schemas, state) do
@@ -218,18 +220,21 @@ defmodule AshOnetime.Install.Server do
     # our additions and keep the last successful enumeration and verdict.
     case claim_additions(schemas, previous, state) do
       {:ok, _added} ->
-        for schema <- schemas, schema.prefix in previous do
-          Registry.update_value(@registry, key(state, schema.prefix), fn _ ->
-            {state.install, schema}
-          end)
-        end
-
+        update_registrations(schemas, previous, state)
         for prefix <- previous -- prefixes, do: Registry.unregister(@registry, key(state, prefix))
         :ok
 
       {:error, added} ->
         for prefix <- added, do: Registry.unregister(@registry, key(state, prefix))
         mismatch()
+    end
+  end
+
+  defp update_registrations(schemas, previous, state) do
+    for schema <- schemas, schema.prefix in previous do
+      Registry.update_value(@registry, key(state, schema.prefix), fn _ ->
+        {state.install, schema}
+      end)
     end
   end
 

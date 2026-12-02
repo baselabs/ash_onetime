@@ -7,6 +7,8 @@ Code.require_file(Path.join(__DIR__, "compile_fixtures/support.exs"))
 defmodule AshOnetime.CompileFixturesTest do
   use ExUnit.Case, async: false
 
+  alias Ash.Resource.Actions.Implementation.Builtins
+  alias Ash.Resource.Info
   alias AshOnetime.CompileFixture.FreshMinter
 
   @fixtures %{
@@ -785,16 +787,16 @@ defmodule AshOnetime.CompileFixturesTest do
     assert ticket in modules
     assert reactor in modules
 
-    assert %{run: {AshOnetime.GenericAction, inferred}} =
-             Ash.Resource.Info.action(ticket, :redeem_inferred)
+    assert %{run: {AshOnetime.GenericAction, inferred}} = Info.action(ticket, :redeem_inferred)
 
     assert inferred[:original] == {reactor, []}
 
-    assert %{run: {AshOnetime.GenericAction, explicit}} =
-             Ash.Resource.Info.action(ticket, :redeem_explicit)
+    assert %{run: {AshOnetime.GenericAction, explicit}} = Info.action(ticket, :redeem_explicit)
 
-    assert explicit[:original] == Ash.Resource.Actions.Implementation.Builtins.reactor(reactor)
-    assert :ok = AshOnetime.Resource.Verifier.verify(apply(ticket, :spark_dsl_config, []))
+    assert explicit[:original] == Builtins.reactor(reactor)
+    # The fixture compiles at runtime; take the module from the compiler's result.
+    compiled_ticket = Enum.find(modules, &(&1 == ticket))
+    assert :ok = AshOnetime.Resource.Verifier.verify(compiled_ticket.spark_dsl_config())
   end
 
   def run_fixture(fixture, expected) do

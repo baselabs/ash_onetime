@@ -289,6 +289,8 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
   end
 
   if Code.ensure_loaded?(Igniter) do
+    alias Igniter.Project.Config
+
     defp generate_with_status_roles(repo, options) do
       if options[:operation_hold] && !options[:maintenance] do
         Mix.raise("--status-role with --operation-hold requires --maintenance")
@@ -325,8 +327,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
           app = Igniter.Project.Application.app_name(igniter)
           config = igniter |> Igniter.Project.Application.config_path() |> Path.basename()
 
-          configured =
-            Igniter.Project.Config.configure(igniter, config, app, [:status_roles], readers)
+          configured = Config.configure(igniter, config, app, [:status_roles], readers)
 
           configured =
             if configured.warnings == igniter.warnings do

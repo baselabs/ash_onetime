@@ -6,6 +6,8 @@ defmodule AshOnetime.BoundaryTest do
   use AshOnetime.Test.DataCase, async: false
 
   alias AshOnetime.Boundary
+  alias AshOnetime.Boundary.Change
+  alias AshOnetime.Changes.ReleaseHold
   alias AshOnetime.Error
   alias AshOnetime.Test.Repo
   alias AshOnetime.Test.Support.{BoundaryResource, UnscopedBoundaryResource}
@@ -52,11 +54,10 @@ defmodule AshOnetime.BoundaryTest do
       tennat: "tenant"
     ]
 
-    assert {:error, message} = AshOnetime.Boundary.Change.init(options)
+    assert {:error, message} = Change.init(options)
     assert message =~ "tennat"
 
-    assert {:error, message} =
-             AshOnetime.Changes.ReleaseHold.init(reference: fn -> "reference" end)
+    assert {:error, message} = ReleaseHold.init(reference: fn -> "reference" end)
 
     assert message =~ "reference"
     assert message =~ "arity"

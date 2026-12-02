@@ -7,9 +7,12 @@ defmodule AshOnetime.Mix.Maintenance do
 
   alias AshOnetime.Install
 
+  # The install module is compiled before the task runs, so its name is an existing atom.
   def install!(name) when is_binary(name) do
-    install = Module.concat([name])
+    install = Module.safe_concat([name])
     if Install.declared?(install), do: install, else: Mix.raise("install is not available")
+  rescue
+    ArgumentError -> Mix.raise("install is not available")
   end
 
   def install!(_name), do: Mix.raise("--install is required")
