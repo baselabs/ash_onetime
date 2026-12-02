@@ -137,6 +137,8 @@ defmodule AshOnetime.Transaction do
   With explicit retention,
   a verified late replay returns `:nonce_already_used` through the stored deadline,
   inclusive, and `:invalid_nonce_window` after it regardless of cleanup timing.
+  A proof whose own cleanup deadline is at or before the store's nonce cleanup bound
+  returns `:invalid_nonce_window` once cleanup has removed its claim.
   """
   @spec nonce(Ecto.Repo.t(), keyword()) :: :ok | {:error, Error.t()}
   def nonce(repo, options) when is_atom(repo) and is_list(options) do

@@ -16,6 +16,7 @@ general row-security bypass.
 | Reap | Abandoned, unheld local processing claims past retention and the abandonment horizon | Preserved, including legacy unknown rows and every per-attempt outcome |
 | Response expiry | Completed, unheld responses past `response_retain_until`, with exactly one payload | Preserved |
 | Cleanup | Completed, unheld claims past `retain_until`; deletes the response and cascades outcomes | Preserved |
+| Nonce cleanup | Nonce claims past `retain_until`, after moving the nonce cleanup bound to the same cutoff | Not applicable |
 | Prune | Expired monthly payload partitions proved empty under the owner | Preserved |
 | Roll | Creates monthly coverage and relocates DEFAULT payloads atomically | Preserved |
 | Ordered rollback | Locks the claim and outcome parents before its exact refusal count | Refuses unresolved external rows before removing protection |

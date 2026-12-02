@@ -41,6 +41,15 @@ one command. Fresh installs include all three shapes.
 mix ash_onetime.gen.migrations --repo MyApp.Repo --operation-hold --maintenance --role-config my_app:maintenance_role
 ```
 
+The external-state migration also creates the `ash_onetime_nonce_cleanup_bound` relation
+and sets the bound to the migration's transaction time. Every role can read it; only the
+installation owner's routines change it. If the application keeps its own record of
+removed nonce claims, such as a trigger on `ash_onetime_nonce_claims`, replace it after the
+external-state migration and before the maintenance migration. In one migration, drop
+that trigger and pass the latest recorded cutoff to the install schema's
+`ash_onetime_raise_nonce_cleanup_bound(timestamptz)`. The maintenance migration refuses
+extra triggers on package relations.
+
 Use `--prefix` for a named schema and `--tenants` for a tenant migration directory.
 Apply the files with `mix ecto.migrate` or your application's tenant migration command.
 
@@ -93,6 +102,9 @@ prerequisites before the new chain.
    Protected requests require a current maintenance verdict. Handle
    `:maintenance_undeclared`, `:maintenance_unverified`, `:maintenance_overdue`, and
    `:install_mismatch` using the [error catalog](../../reference/errors.md).
+
+Request nodes still on 1.9.2 admit nonces without consulting the nonce cleanup bound.
+Replace them before relying on the bound after a database clock correction.
 
 Move host advisory locks away from the [package's keys](operations.md#advisory-lock-keys).
 Maintenance uses the two-integer space for each step class and payload-parent OID.
@@ -210,7 +222,7 @@ keeps the claim open.
 Stop request traffic and maintenance before reversing maintenance, external state,
 and operation holds in that order. Each down migration refuses unresolved peer claims.
 The external-state rollback also refuses expired responses that the old schema cannot
-represent. The operation-hold rollback refuses outstanding holds.
+represent, and drops the nonce cleanup bound with the 2.0 routines. The operation-hold rollback refuses outstanding holds.
 
 Keep the owner-only `ash_onetime_external_state_restore` journal intact. It holds the
 routine definitions and execution grants needed to restore the prior schema. The

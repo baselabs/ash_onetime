@@ -118,7 +118,8 @@ A registered schema without a current verdict returns `:maintenance_unverified`.
 
 ### Retention observation
 
-Each schema's status facts include `cleanup_backlog` for `idempotency` and `nonce`,
+Each schema's status facts include `nonce_cleanup_bound`, the latest cutoff nonce
+cleanup has used, and `cleanup_backlog` for `idempotency` and `nonce`,
 and `default_rows` for the payload DEFAULT partition. Each count is exact through
 10,000 rows and sets `capped` when the actual count exceeds that limit. Each store
 has an exact `oldest_age_seconds` or `nil` when it has no eligible rows. Eligibility
@@ -171,6 +172,14 @@ The roll and prune SQL routines also acquire their respective keys for direct
 calls. Roll waits for its key within the statement deadline. Prune tries its
 key without waiting. An orchestrated call already owns the routine's key in
 its transaction.
+
+Nonce admission and nonce cleanup share the class `1095716418` (`0x414F4E42`). The
+second integer is the OID of the schema's `ash_onetime_nonce_cleanup_bound` relation
+cast to `integer`. Admission holds the key shared until its transaction ends. Cleanup,
+`ash_onetime_raise_nonce_cleanup_bound(timestamptz)`, and any update of the bound hold it
+exclusively until they commit. A cleanup waiting for the key holds back new nonce
+admissions in that schema until it gets the key or its five-second lock timeout expires.
+Keep transactions that admit nonces short.
 
 For each tenant and tag, context-boundary appends first take the two-integer
 key `(hashtext(tenant), hashtext(tag))`, then take a `bigint` key. Its high 32 bits
@@ -246,6 +255,14 @@ a transaction persists across both samples. A fully covered roll with an empty D
 does not need the parent's exclusive lock. See [Pruning with a busy parent](row-level-security.md#pruning-with-a-busy-parent)
 for the prune budget and [Partition maintenance lock contention](../../how-to/operational-runbooks.md#partition-maintenance-lock-contention)
 for troubleshooting.
+
+Nonce cleanup moves the schema's nonce cleanup bound to its cutoff before deleting; see
+[One-time nonces](../strategies/one-time-nonces.md#cleanup-cannot-reopen-a-spent-proof).
+When another component removed nonce claims under a cutoff of its own, pass that cutoff
+to `ash_onetime_raise_nonce_cleanup_bound(timestamptz)` as the installation owner or
+maintenance role. The routine moves the bound only forward, refuses `NULL` and infinite
+values, and returns the bound. It lives in the routine schema once maintenance is
+installed, and in the install schema before that.
 
 Inspect coverage and the `_default` backlog with the live doctor. For scheduling and
 pool failures, use the [operational runbooks](../../how-to/operational-runbooks.md).

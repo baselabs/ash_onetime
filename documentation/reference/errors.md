@@ -86,7 +86,7 @@ records the catalog and its versioning rule.
 | `:invalid_key_role` | `:invalid` | 422 | `:invalid` | A key source role is unrecognized. |
 | `:invalid_message` | `:invalid` | 422 | `:invalid` | A signer message is invalid. |
 | `:invalid_namespace` | `:invalid` | 422 | `:invalid` | The token namespace is malformed. |
-| `:invalid_nonce_window` | `:rejected` | 422 | `:forbidden` | A well-formed nonce is outside its acceptance window. |
+| `:invalid_nonce_window` | `:rejected` | 422 | `:forbidden` | A well-formed nonce is outside its acceptance window, or its cleanup deadline is at or before the store's nonce cleanup bound. |
 | `:invalid_option` | `:invalid` | 422 | `:invalid` | A DSL option is invalid. |
 | `:invalid_options` | `:invalid` | 422 | `:invalid` | DSL options are invalid. |
 | `:invalid_request` | `:failure` | 400 | `:invalid` | Request options or bounds are invalid. A maintenance budget must leave a positive server deadline. |

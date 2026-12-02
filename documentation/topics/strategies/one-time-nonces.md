@@ -113,6 +113,26 @@ does not abort the caller's transaction or discard its earlier writes.
 No migration is required: nonce claims already store `retain_until`. Existing rows keep
 their original deadlines; changing configuration affects newly admitted claims.
 
+## Cleanup cannot reopen a spent proof
+
+Each store keeps one nonce cleanup bound: the latest cutoff nonce cleanup has used.
+Cleanup moves the bound to its cutoff before it deletes, in the same transaction, even
+when nothing is eligible. Admission refuses a proof whose cleanup deadline is at or
+before the bound. It returns `:invalid_nonce_window`, or `:nonce_already_used` while the
+proof's claim still exists.
+
+Admission compares the deadline derived from the proof, not the stored `retain_until`.
+The stored deadline is at least one cleanup margin past the database admission time, so
+it follows the database clock. When that clock runs ahead of the clock that accepts
+proofs, or later moves back, cleanup can remove a claim whose proof is still accepted.
+The bound keeps that proof refused. The bound only passes the database clock when an
+operator hands over a later cutoff, so a fresh proof is refused only after the database
+clock has passed its cleanup deadline.
+
+Cleanup holds the bound's [advisory key](../operations/operations.md#advisory-lock-keys)
+until it commits, and admission waits for it before reading the bound. A direct `DELETE`
+of a nonce claim is refused unless its `retain_until` is at or before the bound.
+
 ## DPoP replay fencing (`commit: :independent`)
 
 By default a nonce spend commits **inside** the action's transaction, so an action-body
