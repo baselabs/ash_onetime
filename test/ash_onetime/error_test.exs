@@ -109,7 +109,7 @@ defmodule AshOnetime.ErrorTest do
     test "pattern matching on %AshOnetime.Error{code: :x} still works" do
       error = Error.new(:duplicate_map_key, "duplicate")
 
-      # The code-specific match sites (token.ex:222,225) must survive Splode membership.
+      # The code-specific match sites (token.ex:224,227) must survive Splode membership.
       result =
         case error do
           %Error{code: :duplicate_map_key} -> :matched
