@@ -1349,27 +1349,7 @@ defmodule AshOnetime.Store.RLSPruneTest do
 
     task =
       start_maintenance!(repo, fn ->
-        Repo.checkout(fn ->
-          send(test, {:reader_ready, self()})
-
-          receive do
-            :read ->
-              for _ <- 1..Keyword.get(options, :transactions, 1) do
-                {:ok, :ok} =
-                  Repo.transaction(fn ->
-                    query!(repo, "LOCK TABLE #{table} IN ACCESS SHARE MODE")
-                    send(test, {:reader_held, self()})
-
-                    receive do
-                      :release -> :ok
-                    end
-                  end)
-              end
-
-            :release ->
-              :ok
-          end
-        end)
+        Repo.checkout(fn -> run_reader(test, repo, table, options) end)
       end)
 
     on_exit(fn -> send(task.pid, :release) end)
@@ -1377,6 +1357,29 @@ defmodule AshOnetime.Store.RLSPruneTest do
     pid = task.pid
     assert_receive {:reader_ready, ^pid}, 2_000
     task
+  end
+
+  defp run_reader(test, repo, table, options) do
+    send(test, {:reader_ready, self()})
+
+    receive do
+      :read ->
+        for _ <- 1..Keyword.get(options, :transactions, 1) do
+          {:ok, :ok} = Repo.transaction(fn -> hold_reader_lock(test, repo, table) end)
+        end
+
+      :release ->
+        :ok
+    end
+  end
+
+  defp hold_reader_lock(test, repo, table) do
+    query!(repo, "LOCK TABLE #{table} IN ACCESS SHARE MODE")
+    send(test, {:reader_held, self()})
+
+    receive do
+      :release -> :ok
+    end
   end
 
   defp lock_reader!(task) do
