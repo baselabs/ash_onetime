@@ -756,7 +756,7 @@ defmodule AshOnetime.Resource.Transformer do
          action: %{type: :action, returns: type, constraints: constraints},
          dsl_state: dsl_state
        }) do
-    collect_return_sources([{type, constraints || []}], dsl_state, MapSet.new(), [])
+    collect_return_sources([{type, constraints || []}], dsl_state, %{}, [])
   end
 
   defp returned_value_sources(%{dsl_state: dsl_state}), do: {:ok, [dsl_state]}
@@ -765,10 +765,10 @@ defmodule AshOnetime.Resource.Transformer do
 
   defp collect_return_sources([{type, constraints} = spec | rest], dsl_state, seen, sources) do
     # Recursive unions can revisit the same lazy NewType with the same constraints.
-    if MapSet.member?(seen, spec) do
+    if Map.has_key?(seen, spec) do
       collect_return_sources(rest, dsl_state, seen, sources)
     else
-      seen = MapSet.put(seen, spec)
+      seen = Map.put(seen, spec, true)
 
       case returned_value_type(Ash.Type.get_type(type), constraints, dsl_state) do
         {:types, members} -> collect_return_sources(members ++ rest, dsl_state, seen, sources)
@@ -1037,24 +1037,28 @@ defmodule AshOnetime.Resource.Transformer do
     do: verify_recovery_action(actions, name, protection, :pending)
 
   defp verify_recovery_action(actions, name, protection, mode) do
-    action = Enum.find(actions, &(&1.name == name))
+    case Enum.find(actions, &(&1.name == name)) do
+      # rule:recovery-action-exists
+      nil -> {:error, "recovery action #{inspect(name)} does not exist"}
+      action -> verify_recovery_shape(action, protection, mode)
+    end
+  end
 
-    {runner, result, argument_error} =
-      case mode do
-        :recover ->
-          {AshOnetime.Recovery.Run, AshOnetime.Recovery.Result,
-           "recovery action requires a non-null claim_id of type :uuid"}
+  defp recovery_contract(:recover) do
+    {AshOnetime.Recovery.Run, AshOnetime.Recovery.Result,
+     "recovery action requires a non-null claim_id of type :uuid"}
+  end
 
-        :pending ->
-          {AshOnetime.Recovery.Pending, AshOnetime.Recovery.Page,
-           "pending action requires limit of type :integer bounded from 1 to 100 and after of type :string"}
-      end
+  defp recovery_contract(:pending) do
+    {AshOnetime.Recovery.Pending, AshOnetime.Recovery.Page,
+     "pending action requires limit of type :integer bounded from 1 to 100 and after of type :string"}
+  end
+
+  defp verify_recovery_shape(action, protection, mode) do
+    name = action.name
+    {runner, result, argument_error} = recovery_contract(mode)
 
     cond do
-      # rule:recovery-action-exists
-      is_nil(action) ->
-        {:error, "recovery action #{inspect(name)} does not exist"}
-
       # rule:recovery-action-generic
       action.type != :action ->
         {:error, "recovery action #{inspect(name)} must be generic"}

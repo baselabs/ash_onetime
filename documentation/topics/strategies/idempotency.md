@@ -38,7 +38,7 @@ A custom codec implements `AshOnetime.Codec` with `format_tag/0`, `encode/3`, an
 `decode/4`. Tags are 1 to 81 bytes from `A-Z`, `a-z`, `0-9`, `.`, `_`, and `-`.
 Keep the codec compatible with retained responses.
 
-The classifier implements `AshOnetime.ResponseClassifier.classify/2`. Use
+The classifier implements `c:AshOnetime.ResponseClassifier.classify/2`. Use
 `{:store, value}` for a replayable result. The `{:reject, value}` and `{:rollback, value}`
 outcomes return `:response_rejected` and `:response_rollback`. An exception or
 an invalid classifier outcome also fails completion.
