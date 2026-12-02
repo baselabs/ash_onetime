@@ -65,7 +65,8 @@ defmodule AshOnetime.Install.Server do
       timer: nil
     }
 
-    with :ok <- verify_oban(install),
+    with {:ok, _cap} <- Deadline.statement_cap(),
+         :ok <- verify_oban(install),
          {:ok, state} <- read_and_register(state) do
       {:ok, schedule(state)}
     else

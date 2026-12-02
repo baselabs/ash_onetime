@@ -261,4 +261,31 @@ defmodule AshOnetime.MaintenanceTest do
     assert :ok = MaintenanceWorker.perform(%Oban.Job{args: %{"install" => inspect(Scheduled)}})
     assert {:discard, :invalid_install} = MaintenanceWorker.perform(%Oban.Job{args: %{"install" => "Unknown"}})
   end
+
+  test "install boots with a five-second statement cap and names an invalid cap" do
+    Application.put_env(:ash_onetime, :enforce_maintenance, true)
+    previous = Application.fetch_env(:ash_onetime, :maintenance_statement_timeout_ms)
+
+    on_exit(fn ->
+      Application.put_env(:ash_onetime, :enforce_maintenance, false)
+
+      case previous do
+        {:ok, cap} -> Application.put_env(:ash_onetime, :maintenance_statement_timeout_ms, cap)
+        :error -> Application.delete_env(:ash_onetime, :maintenance_statement_timeout_ms)
+      end
+    end)
+
+    Application.put_env(:ash_onetime, :maintenance_statement_timeout_ms, 5_000)
+    assert {:ok, pid} = Install.start_link(Declared)
+    on_exit(fn -> if Process.alive?(pid), do: GenServer.stop(pid) end)
+    assert :ok = GenServer.stop(pid)
+
+    Application.put_env(:ash_onetime, :maintenance_statement_timeout_ms, 0)
+
+    assert {:error, %Error{code: :invalid_request, message: message}} =
+             Install.start_link(Declared)
+
+    assert message =~ "maintenance_statement_timeout_ms"
+  end
+
 end

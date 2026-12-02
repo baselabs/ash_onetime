@@ -3054,7 +3054,7 @@ defmodule AshOnetime.Store.MaintenanceTest do
     sql!(c.owner_repo, body)
     reseal_fixture_routine(c, "ash_onetime_roll_payload_partitions(integer)")
     previous = Application.get_env(:ash_onetime, :maintenance_statement_timeout_ms)
-    Application.put_env(:ash_onetime, :maintenance_statement_timeout_ms, 5_200)
+    Application.put_env(:ash_onetime, :maintenance_statement_timeout_ms, 200)
 
     on_exit(fn ->
       if is_nil(previous),

@@ -72,7 +72,7 @@ that can lead needs the install's cron entry. A queue-only or web-only node uses
 | `partition_limit` | Eight partitions per pass, within 1 to 128. |
 | `reap_after` | Seven days, with a one-day minimum. Size it above legitimate local processing. |
 | Prune lock budget | 2,000 ms. Set `:partition_prune_lock_timeout_ms` in the package configuration. |
-| `timeout:` | Milliseconds for a full run or status read. Defaults to `:maintenance_statement_timeout_ms` (60,000 ms). The server bound is the remaining budget minus 5,000 ms. |
+| `timeout:` | Milliseconds for a run or status read, with a 65,000 ms default. The server uses the smaller of the statement cap and the remaining budget minus 5,000 ms. |
 
 A pass rolls, cleans up, reaps, and prunes, in that order. Each step has its own
 transaction. The report lists counts, refusals, and duration per step and schema.
@@ -502,7 +502,8 @@ back while retaining the committed processing claim for recovery.
 
 Store maintenance calls each run in a transaction with a separate
 `SET LOCAL statement_timeout` statement before the function call. Configure
-`config :ash_onetime, :maintenance_statement_timeout_ms, 60_000` (1–2,147,483,647 ms).
+`config :ash_onetime, :maintenance_statement_timeout_ms, 60_000` to cap each server
+statement. The valid range is 1 through 2,147,483,647 ms.
 Invoke Store maintenance outside a caller-owned transaction. It refuses nested calls with
 `:in_transaction` before sending SQL, preserving the caller's settings and pending work.
 A direct caller of any definer function must set its own `statement_timeout` before calling
