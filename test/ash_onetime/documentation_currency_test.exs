@@ -179,13 +179,12 @@ defmodule AshOnetime.DocumentationCurrencyTest do
     end
   end
 
-  test "docs source links use the checkout commit" do
+  test "docs source links use the release tag" do
     docs = docs_config()
-    assert {commit, 0} = System.cmd("git", ["rev-parse", "--verify", "HEAD"])
-    source_url = Keyword.fetch!(docs, :source_url)
+    version = Keyword.fetch!(Mix.Project.config(), :version)
 
-    assert Keyword.fetch!(docs, :source_url_pattern) ==
-             "#{source_url}/blob/#{String.trim(commit)}/%{path}#L%{line}"
+    assert Keyword.fetch!(docs, :source_ref) == "baselabs_ash_onetime-v#{version}"
+    refute Keyword.has_key?(docs, :source_url_pattern)
   end
 
   defp docs_config do
