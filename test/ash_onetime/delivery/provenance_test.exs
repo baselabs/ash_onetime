@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Delivery.ProvenanceTest do
   # §2.7.5: `deliver/2` takes its outcome only from the `:done` entry, and completion is the
   # one place that writes it. Each row arms an entry exactly as `deliver/2` does, drives the

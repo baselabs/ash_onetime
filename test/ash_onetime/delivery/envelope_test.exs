@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Delivery.EnvelopeTest do
   # The envelope's negative probes (§2.7.3). Each tampered or malformed envelope is
   # refused with its own internal reason and no exception, so every check is observable

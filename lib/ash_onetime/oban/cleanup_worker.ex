@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 if Code.ensure_loaded?(Oban.Worker) do
   defmodule AshOnetime.Oban.CleanupWorker do
     @moduledoc """

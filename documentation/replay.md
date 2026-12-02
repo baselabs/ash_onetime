@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+
+SPDX-License-Identifier: MIT
+-->
+
 # Replay: fresh execution vs stored replay
 
 The most common reason to adopt an idempotency library is a Stripe-style HTTP layer: return

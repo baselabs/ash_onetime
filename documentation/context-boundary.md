@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+
+SPDX-License-Identifier: MIT
+-->
+
 # Context boundaries
 
 A context boundary admits an append only if nothing relevant changed since the caller

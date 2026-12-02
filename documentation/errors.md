@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+
+SPDX-License-Identifier: MIT
+-->
+
 # Errors and HTTP mapping
 
 Ash preserves `AshOnetime.Error` as a Splode leaf, either directly or inside an

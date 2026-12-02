@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.ActionTransactionTest do
   use AshOnetime.Test.StoreCase, async: false
 
@@ -8,7 +12,7 @@ defmodule AshOnetime.ActionTransactionTest do
 
   setup_all do
     installation = install_store!()
-    {:ok, prefix: installation.schema}
+    {:ok, prefix: installation.schema, routed_prefix: install_store!().schema}
   end
 
   setup %{prefix: prefix} do
@@ -1193,4 +1197,58 @@ defmodule AshOnetime.ActionTransactionTest do
   end
 
   defp relation(prefix, table), do: ~s("#{prefix}"."#{table}")
+
+  for action <- [:update, :destroy] do
+    test "#{action} writes its ledger in Ash's physical tenant despite a schema override", ctx do
+      table = "ash_onetime_action_examples"
+      routed = relation(ctx.routed_prefix, table)
+      SQL.query!(
+        Repo,
+        "CREATE TABLE #{routed} (LIKE #{relation(ctx.prefix, table)} INCLUDING ALL)",
+        []
+      )
+
+      assert {:ok, record} =
+               Resource
+               |> Ash.Changeset.for_create(
+                 :charge,
+                 charge_input(Ecto.UUID.generate(), 10, "seed-routed-lifecycle"),
+                 tenant: ctx.routed_prefix
+               )
+               |> Ash.create()
+
+      opts = [tenant: ctx.routed_prefix, context: %{data_layer: %{schema: ctx.prefix}}]
+      assert :ok = run_routed_mutation(unquote(action), record, opts)
+
+      assert table_count(ctx.prefix, table) == 0
+      assert table_count(ctx.prefix, "ash_onetime_idempotency_claims") == 0
+      assert table_count(ctx.routed_prefix, "ash_onetime_idempotency_claims") == 2
+    end
+  end
+
+  defp run_routed_mutation(:update, record, opts) do
+    assert {:ok, %{amount: 20}} =
+             record
+             |> Ash.Changeset.for_update(:adjust, %{amount: 20, request_key: "routed-update"}, opts)
+             |> Ash.update()
+
+    assert %{rows: [[20]]} =
+             SQL.query!(
+               Repo,
+               "SELECT amount FROM #{relation(opts[:tenant], "ash_onetime_action_examples")}",
+               []
+             )
+
+    :ok
+  end
+
+  defp run_routed_mutation(:destroy, record, opts) do
+    assert :ok =
+             record
+             |> Ash.Changeset.for_destroy(:remove, %{request_key: "routed-destroy"}, opts)
+             |> Ash.destroy()
+
+    assert table_count(opts[:tenant], "ash_onetime_action_examples") == 0
+    :ok
+  end
 end

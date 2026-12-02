@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Test.ExitBoundary do
   @moduledoc false
 
@@ -20,6 +24,8 @@ defmodule AshOnetime.Test.ExitBoundary do
   }
 
   @deadline 10_000
+
+  def deadline, do: @deadline
 
   defmodule Run do
     @moduledoc false

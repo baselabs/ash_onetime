@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
   @moduledoc """
   Generates the PostgreSQL objects required by `ash_onetime`.
@@ -191,6 +195,8 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
 
   @doc "Renders the install migration deterministically for explicit options."
   @spec render(module(), keyword()) :: binary()
+  # The local generator selects a packaged template and appends a fixed suffix to the repo module.
+  # sobelow_skip ["RCE.EEx", "DOS.ModuleConcat"]
   def render(repo, options) when is_atom(repo) and is_list(options) do
     hash_partitions = render_partitioning!(Keyword.get(options, :hash_partitions))
     partition_start = render_partition_start!(Keyword.get(options, :partition_start))
@@ -217,6 +223,8 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
 
   @doc "Renders the transactional external-claim state upgrade for an operation-hold installation."
   @spec render_external_state_upgrade(module(), keyword()) :: binary()
+  # The template and migration module suffix are fixed by the local generator.
+  # sobelow_skip ["RCE.EEx", "DOS.ModuleConcat"]
   def render_external_state_upgrade(repo, options) when is_atom(repo) and is_list(options) do
     "external_state.exs"
     |> template_path()
@@ -240,6 +248,8 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
 
   @doc "Renders the reversible owner-maintenance upgrade for an operation-hold installation."
   @spec render_maintenance_upgrade(module(), keyword()) :: binary()
+  # The template and migration module suffix are fixed by the local generator.
+  # sobelow_skip ["RCE.EEx", "DOS.ModuleConcat"]
   def render_maintenance_upgrade(repo, options) when is_atom(repo) and is_list(options) do
     role = Keyword.fetch!(options, :maintenance_role)
 
@@ -265,6 +275,8 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
   and is reversible. Pure (no filesystem writes).
   """
   @spec render_fact_tables(module(), keyword()) :: binary()
+  # The template and migration module suffix are fixed by the local generator.
+  # sobelow_skip ["RCE.EEx", "DOS.ModuleConcat"]
   def render_fact_tables(repo, options) when is_atom(repo) and is_list(options) do
     fact_tables = render_fact_table_names!(Keyword.get(options, :fact_tables))
     module = Module.concat([repo, Migrations, AddAshOnetimeBoundaryFacts])
@@ -281,6 +293,8 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
 
   @doc "Renders the reversible logical-partition upgrade for an existing installation."
   @spec render_logical_partition_upgrade(module(), keyword()) :: binary()
+  # The template and migration module suffix are fixed by the local generator.
+  # sobelow_skip ["RCE.EEx", "DOS.ModuleConcat"]
   def render_logical_partition_upgrade(repo, options)
       when is_atom(repo) and is_list(options) do
     if options != [], do: raise(ArgumentError, "logical partition upgrade accepts no options")
@@ -304,6 +318,8 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
   replaces the delete guard and cleanup function. Accepts no rendering options.
   """
   @spec render_operation_hold_upgrade(module(), keyword()) :: binary()
+  # The template and migration module suffix are fixed by the local generator.
+  # sobelow_skip ["RCE.EEx", "DOS.ModuleConcat"]
   def render_operation_hold_upgrade(repo, options) when is_atom(repo) and is_list(options) do
     if options != [], do: raise(ArgumentError, "operation hold upgrade accepts no options")
 

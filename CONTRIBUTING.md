@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+
+SPDX-License-Identifier: MIT
+-->
+
 # Contributing
 
 The tests require a dedicated PostgreSQL server: `DATABASE_URL` must name
@@ -12,9 +18,8 @@ per-job containers do.
 Every database job uses [the shared PostgreSQL action](.github/actions/postgres/action.yml).
 Qualification and all other database lanes use the single checked-in
 [engine reference](.github/postgres.ref), which currently selects PostgreSQL
-18.6. Before pulling or starting it, the action anonymously resolves the public
-`ghcr.io/baselabs/postgres:current` digest, refuses a mismatch, and pulls the checked reference
-by digest. It never pulls the moving tag or reads private infra or runner configuration.
+18.6. The action pulls that reference by digest. It never pulls a moving tag or reads
+private infra or runner configuration.
 
 The action starts the engine with `--entrypoint baselabs-test-postgres`, the shape infra
 qualifies; that command runs as the image's PostgreSQL user. The action
@@ -79,19 +84,14 @@ action, never by starting a replacement server elsewhere.
 Develop on macOS, Linux, or WSL2. In WSL2, clone inside the Linux filesystem,
 not under `/mnt/c`. CI runs on Linux.
 
-CI runs these checks:
+This project follows the [shared Ash contribution guide](https://github.com/ash-project/.github/blob/main/CONTRIBUTING.md).
+Run `mix check` with the dedicated PostgreSQL fixture and `pipx` available before submitting
+a change. It runs both compile and Dialyzer environments, ExUnit, formatting, strict Credo,
+DSL documentation checks, dependency audits, Sobelow, and REUSE through `pipx` with
+`reuse[charset-normalizer]==6.3.0`. The hosted quality job runs the same checks with ExUnit
+in its own PostgreSQL job.
 
-```sh
-mix format --check-formatted
-mix compile --warnings-as-errors
-mix test --exclude exit_boundary
-mix credo --strict
-mix dialyzer
-MIX_ENV=test mix dialyzer
-mix deps.audit
-mix hex.audit
-mix hex.build
-```
+The Ash compatibility jobs also build the Hex archive with `mix hex.build`.
 
 Work and qualification run the same Ash floor/latest, additional BEAM, security,
 release-gates and mutation job definitions. Every work-branch push exercises the local

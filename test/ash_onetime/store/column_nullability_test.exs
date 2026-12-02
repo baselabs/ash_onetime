@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Store.ColumnNullabilityTest do
   use AshOnetime.Test.ExternalStateCase, async: false
 

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.ResponseClassifier do
   @moduledoc """
   Normalizes application response classification at the persistence boundary.

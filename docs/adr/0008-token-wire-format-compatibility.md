@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+
+SPDX-License-Identifier: MIT
+-->
+
 # ADR 0008: Token wire-format compatibility
 
 Within 1.x, readers must verify earlier writers' tokens throughout their acceptance windows

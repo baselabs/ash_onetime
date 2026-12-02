@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.OperationHoldActionTest do
   use AshOnetime.Test.StoreCase, async: false
 
@@ -9,7 +13,8 @@ defmodule AshOnetime.OperationHoldActionTest do
 
   setup_all do
     installation = install_store!()
-    {:ok, prefix: installation.schema}
+    routed = install_store!()
+    {:ok, prefix: installation.schema, routed_prefix: routed.schema}
   end
 
   setup ctx do
@@ -53,6 +58,93 @@ defmodule AshOnetime.OperationHoldActionTest do
              record |> Ash.Changeset.for_update(:settle, %{}, tenant: ctx.prefix) |> Ash.update()
 
     assert held_count(ctx.prefix, reference) == 0
+  end
+
+  test "admission and ReleaseHold use the schema selected for Ash inserts", ctx do
+    routed = ctx.routed_prefix
+    install_routed_tables(ctx)
+
+    reference = Ecto.UUID.generate()
+    opts = [tenant: ctx.prefix, context: %{data_layer: %{schema: routed}}]
+
+    assert {:ok, _} =
+             open_with_options(reference, true, opts)
+
+    assert held_count(routed, reference) == 1
+    assert held_count(ctx.prefix, reference) == 0
+    assert %{rows: [[1]]} =
+             SQL.query!(Repo, ~s|SELECT count(*) FROM "#{routed}".hold_operations|, [])
+
+    assert %{rows: [[0]]} =
+             SQL.query!(Repo, ~s|SELECT count(*) FROM "#{ctx.prefix}".hold_operations|, [])
+
+    assert {:ok, _} =
+             Settlement
+             |> Ash.Changeset.for_create(:settle, %{reference: reference}, opts)
+             |> Ash.create()
+
+    assert held_count(routed, reference) == 0
+  end
+
+  test "a settling update releases the hold placed by a create in the override schema", ctx do
+    install_routed_tables(ctx)
+    reference = Ecto.UUID.generate()
+    opts = [tenant: ctx.prefix, context: %{data_layer: %{schema: ctx.routed_prefix}}]
+
+    assert {:ok, pending} = settle(ctx.prefix, Ecto.UUID.generate())
+    assert {:ok, _} = open(ctx.prefix, reference)
+    assert {:ok, _} = open_with_options(reference, true, opts)
+    assert held_count(ctx.prefix, reference) == 1
+    assert held_count(ctx.routed_prefix, reference) == 1
+
+    assert {:ok, _} =
+             pending
+             |> Ash.Changeset.for_update(:settle_pending, %{reference: reference}, opts)
+             |> Ash.update()
+
+    assert held_count(ctx.routed_prefix, reference) == 0
+    assert held_count(ctx.prefix, reference) == 1
+  end
+
+  test "a settling create releases the hold placed by an update in the tenant schema", ctx do
+    install_routed_tables(ctx)
+    reference = Ecto.UUID.generate()
+    opts = [tenant: ctx.prefix, context: %{data_layer: %{schema: ctx.routed_prefix}}]
+
+    assert {:ok, record} = open(ctx.prefix, reference, false)
+    assert {:ok, _} = open_with_options(reference, true, opts)
+
+    assert {:ok, _} =
+             record
+             |> Ash.Changeset.for_update(:reopen, %{open: true, request_key: reference}, opts)
+             |> Ash.update()
+
+    assert held_count(ctx.prefix, reference) == 1
+    assert held_count(ctx.routed_prefix, reference) == 1
+
+    assert {:ok, _} =
+             Settlement
+             |> Ash.Changeset.for_create(:settle_update_hold, %{reference: reference}, opts)
+             |> Ash.create()
+
+    assert held_count(ctx.prefix, reference) == 0
+    assert held_count(ctx.routed_prefix, reference) == 1
+  end
+
+  test "ReleaseHold requires a protected action when its candidates route to different schemas",
+       ctx do
+    install_routed_tables(ctx)
+    reference = Ecto.UUID.generate()
+    opts = [tenant: ctx.prefix, context: %{data_layer: %{schema: ctx.routed_prefix}}]
+    assert {:ok, record} = open(ctx.prefix, reference)
+    assert {:ok, _} = open_with_options(reference, true, opts)
+
+    assert {:error, error} =
+             record |> Ash.Changeset.for_update(:settle, %{}, opts) |> Ash.update()
+
+    assert AshOnetime.Error.code(error) == :invalid_request
+    assert held_count(ctx.prefix, reference) == 1
+    assert held_count(ctx.routed_prefix, reference) == 1
   end
 
   test "invalid hold callback references, outcomes, and exceptions are typed and roll back",
@@ -235,6 +327,23 @@ defmodule AshOnetime.OperationHoldActionTest do
     end
   end
 
+  test "ReleaseHold validates the protecting action option" do
+    assert {:ok, options} =
+             ReleaseHold.init(reference: :reference, resource: Operation, action: :open)
+
+    assert options[:action] == :open
+    assert {:ok, options} = ReleaseHold.init(reference: :reference)
+    refute Keyword.has_key?(options, :action)
+
+    for action <- [nil, "open"] do
+      assert {:error, message} = ReleaseHold.init(reference: :reference, action: action)
+      assert message =~ "action"
+    end
+
+    assert {:error, _} =
+             ReleaseHold.init(reference: :reference, action: :open, action: :reopen)
+  end
+
   test "ReleaseHold rejects a free-form partition option" do
     assert {:error, _} =
              ReleaseHold.init(reference: :reference, partition: "drift")
@@ -275,13 +384,26 @@ defmodule AshOnetime.OperationHoldActionTest do
     end
   end
 
+  defp install_routed_tables(ctx) do
+    for table <- ~w(hold_operations hold_settlements) do
+      SQL.query!(
+        Repo,
+        ~s|CREATE TABLE "#{ctx.routed_prefix}".#{table} (LIKE "#{ctx.prefix}".#{table} INCLUDING ALL)|,
+        []
+      )
+    end
+  end
+
   defp open(prefix, reference, open? \\ true),
+    do: open_with_options(reference, open?, tenant: prefix)
+
+  defp open_with_options(reference, open?, options),
     do:
       Operation
       |> Ash.Changeset.for_create(
         :open,
         %{reference: reference, open: open?, request_key: reference},
-        tenant: prefix
+        options
       )
       |> Ash.create()
 

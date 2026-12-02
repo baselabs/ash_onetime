@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.ReplayFenceTest do
   @moduledoc """
   Independent nonce admission fails closed, commits before the body, and remains

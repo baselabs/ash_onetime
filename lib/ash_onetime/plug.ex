@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 if Code.ensure_loaded?(Plug.Conn) do
   defmodule AshOnetime.Plug do
     @moduledoc """

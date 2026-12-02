@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Store.Postgres do
   @moduledoc false
 
@@ -91,21 +95,20 @@ defmodule AshOnetime.Store.Postgres do
   @spec target(Ash.Resource.t(), keyword()) :: {:ok, Target.t()} | Result.t()
   def target(resource, options \\ []) when is_atom(resource) and is_list(options) do
     repo = AshPostgres.DataLayer.Info.repo(resource, :mutate)
-    dynamic_repo = data_layer_repo(options) || repo.get_dynamic_repo()
+    context = Keyword.get(options, :data_layer_context) || %{}
     context_multitenant? = Ash.Resource.Info.multitenancy_strategy(resource) == :context
     logical_partition = Keyword.get(options, :logical_partition, @default_logical_partition)
 
-    prefix =
-      if context_multitenant? do
-        Keyword.get(options, :tenant)
-      else
-        AshPostgres.DataLayer.Info.schema(resource)
-      end
+    default_prefix =
+      if context_multitenant?,
+        do: options[:tenant],
+        else: AshPostgres.DataLayer.Info.schema(resource)
 
-    if (context_multitenant? and not valid_prefix?(prefix)) or
-         not valid_logical_partition?(logical_partition) do
-      Result.failure(:missing_prefix, :not_started, :not_applicable)
-    else
+    prefix = options[:prefix] || action_schema(context, options[:action_type]) || default_prefix
+
+    with true <- (is_nil(prefix) and not context_multitenant?) or valid_prefix?(prefix),
+         true <- valid_logical_partition?(logical_partition),
+         {:ok, dynamic_repo} <- resolve_repo(repo, context[:repo]) do
       {:ok,
        %Target{
          repo_module: repo,
@@ -114,10 +117,49 @@ defmodule AshOnetime.Store.Postgres do
          logical_partition: logical_partition,
          context_multitenant?: context_multitenant?
        }}
+    else
+      false -> Result.failure(:missing_prefix, :not_started, :not_applicable)
+      {:error, reason} -> Result.failure(reason, :not_started, :not_applicable)
     end
   rescue
     _exception -> Result.failure(:invalid_request, :not_started, :not_applicable)
   end
+
+  # Native update and destroy use the tenant or configured schema for writes.
+  defp action_schema(_context, action_type) when action_type in [:update, :destroy], do: nil
+  defp action_schema(context, _action_type), do: context[:schema]
+
+  defp resolve_repo(repo, override) do
+    default? = override in [nil, repo]
+    instance = if default?, do: repo.get_dynamic_repo(), else: override
+    owner = instance_repo(instance)
+
+    # AshPostgres calls the selected Repo module, which uses its own dynamic Repo.
+    # The ledger follows the declared module and accepts only its instances.
+    # rule:recovery-foreign-repo
+    cond do
+      allowed_repo_name?(override, repo) and owner == {:ok, repo} -> {:ok, instance}
+      default? and owner == :unavailable -> {:error, :checkout_unavailable}
+      true -> {:error, :invalid_request}
+    end
+  end
+
+  defp allowed_repo_name?(name, repo) when is_atom(name) and name not in [nil, repo],
+    do: not (Code.ensure_loaded?(name) and function_exported?(name, :__adapter__, 0))
+
+  defp allowed_repo_name?(_name, _repo), do: true
+
+  defp instance_repo(instance) when is_atom(instance) or is_pid(instance) do
+    if pid = GenServer.whereis(instance) do
+      {:ok, Ecto.Adapter.lookup_meta(pid).repo}
+    else
+      :unavailable
+    end
+  rescue
+    ArgumentError -> :unavailable
+  end
+
+  defp instance_repo(_instance), do: :invalid
 
   @impl AshOnetime.Store
   def claim(%Target{} = target, %Request{} = request) do
@@ -237,6 +279,8 @@ defmodule AshOnetime.Store.Postgres do
     end)
   end
 
+  # The table identifier is quoted, the column variants are fixed, and values use parameters.
+  # sobelow_skip ["SQL.Query"]
   defp insert_outcome(target, claim, outcome, lock_timeout_ms) do
     # rule:outcome-worker-timeout
     with :ok <- arm_claim_lock_timeout(target, lock_timeout_ms),
@@ -921,6 +965,8 @@ defmodule AshOnetime.Store.Postgres do
     end
   end
 
+  # The sole caller supplies the nonce deadline statement with a quoted table and bound values.
+  # sobelow_skip ["SQL.Query"]
   defp nonce_deadline_query(target, sql, parameters) do
     # A failed observation must not abort the host's earlier writes. Postgrex
     # savepoint mode requires an existing transaction; outside one use a normal read.
@@ -1797,6 +1843,9 @@ defmodule AshOnetime.Store.Postgres do
   defp maintenance_query(_target, _sql, _arguments, _bound),
     do: {:error, Result.failure(:invalid_request, :not_started, :not_applicable)}
 
+  # The caller bounds the integer timeout. Maintenance statements quote the routine schema
+  # and pass arguments separately.
+  # sobelow_skip ["SQL.Query"]
   defp maintenance_transaction(target, sql, arguments, bound) do
     target.repo_module.transaction(
       fn ->
@@ -2087,6 +2136,8 @@ defmodule AshOnetime.Store.Postgres do
     end
   end
 
+  # Callers build statements in this module with quoted identifiers and bound values.
+  # sobelow_skip ["SQL.Query"]
   defp dispatched_query(target, sql, parameters) do
     Process.put(@phase_key, :sent)
 
@@ -2308,19 +2359,14 @@ defmodule AshOnetime.Store.Postgres do
 
   defp quote_identifier(value), do: ~s("#{String.replace(value, "\"", "\"\"")}")
 
-  def data_layer_repo(options) do
-    case Keyword.get(options, :data_layer_context, %{}) do
-      %{repo: repo} when is_atom(repo) or is_pid(repo) -> repo
-      %{data_layer: %{repo: repo}} when is_atom(repo) or is_pid(repo) -> repo
-      _other -> nil
-    end
-  end
-
   # PostgreSQL silently truncates identifiers at 63 bytes (NAMEDATALEN), so two context
   # tenants sharing a 63-byte prefix would route to the same physical schema. Fail closed
   # on an over-long prefix, matching the cleanup-side bound (cleanup_worker.ex, prune task).
   # rule:prefix-length-bound
-  defp valid_prefix?(value), do: is_binary(value) and byte_size(value) in 1..63
+  defp valid_prefix?(value) do
+    is_binary(value) and byte_size(value) in 1..63 and String.valid?(value) and
+      not String.contains?(value, <<0>>)
+  end
 
   defp valid_logical_partition?(value) do
     is_binary(value) and byte_size(value) in 1..@max_logical_partition_bytes and

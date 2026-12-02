@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+
+SPDX-License-Identifier: MIT
+-->
+
 # External effects and recovery
 
 An external peer cannot share the local PostgreSQL transaction. Protected external effects
@@ -83,10 +89,12 @@ new execution delivers `:executed` with its values. See
 ## Recover an admitted claim by id
 
 Declare a transactional generic Ash action using `AshOnetime.Recovery.Run`, with a
-`:uuid` claim id and an `AshOnetime.Recovery.Result` return. Bind the action and your
+`:uuid` argument named `claim_id` and `allow_nil?: false`. Return an
+`AshOnetime.Recovery.Result`. Bind the action and your
 `AshOnetime.RecoveryContext` module inside the protection's `recovery` block. A separate
 optional `pending` action uses `AshOnetime.Recovery.Pending` and returns a
-`AshOnetime.Recovery.Page`.
+`AshOnetime.Recovery.Page`. Declare a non-null `:integer` argument named `limit`
+with `min: 1` and `max: 100` constraints, and a `:string` argument named `after`.
 
 `AshOnetime.recover_claim/4` runs the declared action with Ash authorization. The
 library checks the stored ownership and trusted tenant before admitting an attempt.
@@ -95,11 +103,20 @@ library checks the stored ownership and trusted tenant before admitting an attem
 A cursor is scoped to the operation and tenant. It can expire after retention removes
 its anchor.
 
-Recovery uses the resource's declared Repo. Outside a caller transaction, recovery honors
-any trusted instance of that Repo. Inside a caller transaction, the selected instance
-must be the one holding that transaction. A different instance or a different Repo
-module returns `:invalid_request` before recovery reads a claim. The caller, grant, and
-outcome connections all use the selected instance.
+For an actor allowed to run recovery, an undeclared recovery protection and an
+absent or invisible claim all return `:claim_not_found`. Ash can refuse access to
+a declared recovery action before any claim lookup. That distinction reflects the
+resource's compile-time recovery declarations.
+
+The ledger uses the protected action's physical schema and the resource's declared Repo.
+Creates and generic effects honor a data-layer schema override. Updates and destroys
+use the context tenant or configured schema selected by AshPostgres. Recovery
+accepts actor, tenant and shared data-layer context through Ash scope options. Outside
+a caller transaction, recovery honors any trusted instance of the declared Repo.
+Inside a caller transaction, the selected instance must hold that transaction.
+Selecting a different instance in a transaction or selecting an instance started
+by another Repo module returns `:invalid_request` before recovery reads a claim.
+The caller, grant, and outcome connections all use the selected instance.
 
 The adapter's `recover/3` receives `AshOnetime.RecoveryInput` with the admitted binding
 and current attempt. A proven result can complete through the application action that

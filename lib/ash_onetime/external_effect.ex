@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.ExternalEffect do
   @moduledoc """
   Contract for a peer effect that is idempotent and recoverable by operation key.

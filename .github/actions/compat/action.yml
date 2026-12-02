@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 name: Ash compatibility
 description: Run the ash compatibility battery for qualification and upstream drift
 inputs:
@@ -72,33 +76,9 @@ runs:
         mix deps.get
 
     - shell: bash
-      run: mix format --check-formatted
-    - shell: bash
-      run: mix compile --warnings-as-errors
-    # hex.audit (not deps.audit) is what surfaces Hex security advisories such as
-    # EEF-CVE-2026-55736; it fails the build on any retired/advised dependency. Both audits
-    # read the cell's lock.
-    - shell: bash
-      run: mix hex.audit
-    # deps.audit reads <path>/mix.lock, so it is pointed at the directory of the lock mix.exs
-    # selected for this cell.
-    - name: mix deps.audit
-      shell: bash
-      run: |
-        lock_dir=$(mix run --no-start --no-compile --no-deps-check -e 'IO.write(Path.dirname(Mix.Project.config()[:lockfile]))')
-        mix deps.audit --path "$lock_dir"
-    - shell: bash
-      run: mix test --exclude exit_boundary
+      run: mix check
       env:
         ASH_ONETIME_RLS_PRUNE_TESTS: "1"
-    - shell: bash
-      run: mix credo --strict
-    - shell: bash
-      run: mix dialyzer
-    - shell: bash
-      run: MIX_ENV='test' mix dialyzer
-    - shell: bash
-      run: mix docs --warnings-as-errors
     - shell: bash
       run: mix hex.build
 

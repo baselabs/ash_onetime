@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+
+SPDX-License-Identifier: MIT
+-->
+
 # ADR 0014: Durable external claims and per-attempt outcomes
 
 Accepted. Amends ADR 0002 and ADR 0010. ADR 0009 remains rejected.

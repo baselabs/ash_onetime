@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 # Test stub: a repo whose get_dynamic_repo/0 raises, so committed_claim_transaction's rescue
 # (inside claim_committed/2's spawned worker) fires — exercising the rescue→telemetry wiring
 # through the PUBLIC claim_committed/2 entry without exposing the un-spawned inner fn.

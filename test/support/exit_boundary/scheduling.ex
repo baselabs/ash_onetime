@@ -1,7 +1,11 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Test.ExitBoundary.Scheduling do
   alias AshOnetime.Test.ExitBoundary.Capture
-  @moduledoc false
   alias AshOnetime.Test.ExitBoundary.Registry
+  @moduledoc false
 
   # Signal arrival is a scheduling choice; its source and payload are not. Each
   # alternative below consumes a complete protocol instance and keeps its source
@@ -61,14 +65,55 @@ defmodule AshOnetime.Test.ExitBoundary.Scheduling do
   defp schedule(
          %{
            event:
-             {parent, :send, {parent, ref, ref, [parent], {:erlang, :apply, [fun, []]}} = message,
-              child}
+             {caller, :send, {:db_connection, {caller, lock}, {:checkout, _, _, _}} = request,
+              pool},
+           stack: stack
          } = e,
          s,
          events
        )
-       when is_function(fun),
+       when is_pid(pool) and is_reference(lock) do
+    if {DBConnection.Holder, :checkout, 5} in stack,
+      do: checkout_reply(e, caller, pool, lock, request, events, s),
+      else: s
+  end
+
+  defp schedule(
+         %{
+           event: {caller, :send, {:"$gen_call", {caller, tag}, _} = request, server},
+           stack: stack
+         } = e,
+         s,
+         events
+       )
+       when is_pid(server) do
+    if {:gen, :call, 4} in stack,
+      do: call_reply(e, caller, server, tag, request, events, s),
+      else: s
+  end
+
+  defp schedule(
+         %{
+           event:
+             {parent, :send,
+              {parent, ref, ref, [parent | _], {:erlang, :apply, [fun, []]}} = message, child}
+         } = e,
+         s,
+         events
+       )
+       when is_function(fun) and is_reference(ref) and is_pid(child),
        do: task(e, parent, child, message, events, s)
+
+  defp schedule(
+         %{
+           event:
+             {parent, :call,
+              {AshOnetime.Store.Postgres, :receive_committed_claim, [child, monitor, ref, _]}}
+         } = e,
+         s,
+         events
+       ),
+       do: committed_reply(e, parent, child, monitor, ref, events, s)
 
   defp schedule(%{event: {parent, :getting_unlinked, child}} = e, s, events),
     do: unlinked(e, parent, child, events, s)
@@ -89,6 +134,124 @@ defmodule AshOnetime.Test.ExitBoundary.Scheduling do
        do: down(e, caller, ref, child, reason, events, s)
 
   defp schedule(_e, s, _events), do: s
+
+  # The receiver can admit a reply while the send BIF is still returning. Place
+  # either native arrival just before the receive branch's demonitor. Moving a
+  # receipt forward preserves its earlier source for the origin reducers.
+  defp checkout_reply(sent, caller, pool, lock, request, events, s) do
+    [:reply_during_send, :reply_after_send] = Registry.scheduling(:checkout_reply, :request_reply)
+
+    with %{} = returned <- send_return(events, sent, caller, 2, request),
+         %{
+           event:
+             {_, :return_from, _,
+              {:ok, {:pool_ref, ^pool, queue, _, holder, ^lock}, _, checkin, _}}
+         } = checkout <-
+           following(events, sent, fn
+             %{
+               event:
+                 {^caller, :return_from, {DBConnection.Holder, :checkout, 5},
+                  {:ok, {:pool_ref, ^pool, _, _, _, ^lock}, _, _, _}}
+             } ->
+               true
+
+             _ ->
+               false
+           end),
+         [receipt] <-
+           select(events, fn event ->
+             event.event ===
+               {caller, :receive, {:"ETS-TRANSFER", holder, pool, {lock, queue, checkin}}}
+           end),
+         %{} = demonitor <- demonitor_call(events, returned, caller, lock),
+         true <- sent.index < receipt.index and receipt.index < demonitor.index,
+         true <- demonitor.index < checkout.index do
+      before_demonitor(s, receipt, returned, demonitor)
+    else
+      _ -> s
+    end
+  end
+
+  defp call_reply(sent, caller, server, tag, request, events, s) do
+    [:reply_during_send, :reply_after_send] = Registry.scheduling(:gen_call_reply, :request_reply)
+
+    s = call_dispatch(s, sent, server, request, events)
+
+    with {ref, arity, value} <- gen_call_source(tag, request),
+         %{child: ^server, source: monitor} <- monitor_reference(events, caller, ref),
+         true <- monitor.index < sent.index,
+         %{} = returned <- send_return(events, sent, caller, arity, value),
+         %{} = demonitor <- demonitor_call(events, returned, caller, ref),
+         %{event: {_, :return_from, _, {:ok, reply}}} <-
+           following(events, demonitor, fn
+             %{event: {^caller, :return_from, {:gen, :call, 4}, _}} -> true
+             _ -> false
+           end),
+         [receipt] <- select(events, &(&1.event === {caller, :receive, {tag, reply}})),
+         true <- sent.index < receipt.index and receipt.index < demonitor.index do
+      before_demonitor(s, receipt, returned, demonitor)
+    else
+      _ -> s
+    end
+  end
+
+  # If the GenServer is in the capture, its next request can enter its mailbox
+  # while the previous callback is finishing. Dispatch binds the exact envelope.
+  defp call_dispatch(s, sent, server, request, events) do
+    with [receipt] <- select(events, &(&1.event === {server, :receive, request})),
+         true <- sent.index < receipt.index,
+         [dispatch] <-
+           select(events, fn
+             %{event: {^server, :call, {:gen_server, :decode_msg, [_, _, _, _, _, ^request]}}} ->
+               true
+
+             _ ->
+               false
+           end),
+         true <- receipt.index < dispatch.index do
+      move(s, receipt, {:before, Capture.address(dispatch)})
+    else
+      _ -> s
+    end
+  end
+
+  defp gen_call_source([:alias | ref], _request) when is_reference(ref), do: {ref, 3, :ok}
+  defp gen_call_source(ref, request) when is_reference(ref), do: {ref, 2, request}
+  defp gen_call_source(_tag, _request), do: nil
+
+  defp send_return(events, sent, caller, arity, value) do
+    if {:erlang, :send, arity} in sent.stack do
+      returned =
+        following(events, sent, fn
+          %{event: {^caller, :return_from, {:erlang, :send, ^arity}, _}} -> true
+          _ -> false
+        end)
+
+      case returned do
+        %{event: {_, _, _, ^value}} = returned -> returned
+        _ -> nil
+      end
+    end
+  end
+
+  # The checkpoint program also validates the stack at this instruction. Check
+  # it in its actual placement before projecting the stack after send returns.
+  defp before_demonitor(s, receipt, %{stack: [{:erlang, :send, _} | stack]} = returned, demonitor) do
+    expected = if receipt.index < returned.index, do: returned.stack, else: stack
+
+    if receipt.stack === expected,
+      do: move(s, %{receipt | stack: stack}, {:before, Capture.address(demonitor)}),
+      else: s
+  end
+
+  defp before_demonitor(s, _receipt, _returned, _demonitor), do: s
+
+  defp demonitor_call(events, after_event, caller, ref) do
+    following(events, after_event, fn
+      %{event: {^caller, :call, {:erlang, :demonitor, [^ref, [:flush]]}}} -> true
+      _ -> false
+    end)
+  end
 
   defp deferred(source, caller, f, ref, events, s) do
     [:immediate_result, :reference_then_same_result] =
@@ -216,7 +379,7 @@ defmodule AshOnetime.Test.ExitBoundary.Scheduling do
     end
   end
 
-  defp task(source, parent, child, message, events, s) do
+  defp task(source, parent, child, {_, ref, _, _, _} = message, events, s) do
     [:startup_after_spawned, :startup_at_spawned] =
       Registry.scheduling(:task_startup, :spawn_send_receive)
 
@@ -225,9 +388,69 @@ defmodule AshOnetime.Test.ExitBoundary.Scheduling do
          [received] <- select(events, &(&1.event == {child, :receive, message})),
          %{event: {^child, :spawned, ^parent, _}} = spawned <-
            Enum.find(events, &match?(%{event: {^child, :spawned, ^parent, _}}, &1)) do
-      move(s, received, {:after, Capture.address(spawned)})
+      s
+      |> move(received, {:after, Capture.address(spawned)})
+      |> task_reply(source, parent, child, ref, events)
     else
       _ -> failure(s, source, :task_startup, :incomplete, :spawn_send_receive)
+    end
+  end
+
+  defp task_reply(s, startup, parent, child, ref, events) do
+    [:reply_during_startup, :reply_before_join] = Registry.scheduling(:task_reply, :task_join)
+
+    with %{child: ^child, source: monitor} <- monitor_reference(events, parent, ref),
+         true <- monitor.index < startup.index,
+         %{} = demonitor <- demonitor_call(events, startup, parent, ref),
+         [%{event: {_, :send, message, _}} = sent] <-
+           select(events, fn
+             %{event: {^child, :send, {^ref, _}, ^ref}} -> true
+             _ -> false
+           end),
+         [receipt] <- select(events, &(&1.event === {parent, :receive, message})),
+         true <- startup.index < sent.index and sent.index < receipt.index,
+         true <- receipt.index < demonitor.index do
+      move(s, receipt, {:before, Capture.address(demonitor)})
+    else
+      _ -> s
+    end
+  end
+
+  defp committed_reply(join, parent, child, monitor, ref, events, s) do
+    [:reply_before_join, :reply_during_join] =
+      Registry.scheduling(:committed_worker_reply, :worker_join)
+
+    with %{child: ^child, source: spawn} <- monitor_reference(events, parent, monitor),
+         true <- spawn.index < join.index,
+         [%{event: {_, :send, {_, result} = message, _}} = sent] <-
+           select(events, fn
+             %{event: {^child, :send, {^ref, %AshOnetime.Store.Result{}}, ^parent}} -> true
+             _ -> false
+           end),
+         [reply] <- select(events, &(&1.event === {parent, :receive, message})),
+         down_event = {parent, :receive, {:DOWN, monitor, :process, child, :normal}},
+         [down] <- select(events, &(&1.event === down_event)),
+         %{event: {_, :return_from, _, ^result}} = returned <-
+           following(events, join, fn
+             %{
+               event:
+                 {^parent, :return_from, {AshOnetime.Store.Postgres, :receive_committed_claim, 4},
+                  _}
+             } ->
+               true
+
+             _ ->
+               false
+           end),
+         true <- sent.index < reply.index and reply.index < down.index,
+         true <- down.index < returned.index do
+      # The worker may still be issuing SQL when the caller enters the join.
+      # Keep the wire row and worker send ahead of both receipts in this view.
+      s
+      |> move(reply, {:before, Capture.address(returned)})
+      |> move(down, {:before, Capture.address(returned)})
+    else
+      _ -> s
     end
   end
 
@@ -266,18 +489,15 @@ defmodule AshOnetime.Test.ExitBoundary.Scheduling do
 
     with %{child: ^child, source: origin} <- monitor_reference(events, caller, ref),
          true <- origin.index < source.index,
-         %{} = demonitor <-
-           following(
-             events,
-             source,
-             &match?(%{event: {^caller, :call, {:erlang, :demonitor, [^ref, [:flush]]}}}, &1)
-           ),
-         %{} <-
+         [^source] <- select(events, &(&1.event === source.event)),
+         %{} = demonitor <- demonitor_call(events, origin, caller, ref),
+         %{} = returned <-
            following(
              events,
              demonitor,
              &match?(%{event: {^caller, :return_from, {:erlang, :demonitor, 2}, true}}, &1)
            ),
+         true <- source.index < returned.index,
          true <- Enum.any?(events, &match?(%{event: {^child, :exit, ^reason}}, &1)) do
       claim(s, source)
     else

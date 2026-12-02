@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Oban.CleanupWorkerTest do
   use AshOnetime.Test.StoreCase, async: false
 

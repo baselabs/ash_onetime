@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.MixDependencySecurityTest do
   # ADR 0004: no published requirement may resolve to a
   # version with a known unpatched advisory. Each test pins its package's consumer

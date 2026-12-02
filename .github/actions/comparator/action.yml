@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 name: Delivery comparator
 description: Run declared comparator partitions on one disposable PostgreSQL engine
 inputs:

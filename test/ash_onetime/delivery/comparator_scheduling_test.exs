@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Delivery.ComparatorSchedulingTest do
   alias AshOnetime.Test.ExitBoundary.Comparator
   alias AshOnetime.Test.ExitBoundary.Diagnostics

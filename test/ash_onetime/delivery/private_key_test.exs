@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Delivery.PrivateKeyTest do
   # Key custody (decision 5): the X25519 private key `deliver/2` generates never leaves
   # its process. The subject's context carries only `%{ref: ref}`. Every X25519 private key

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Codec.ReturnedTest do
   # §2.7.6: a generic action that returns a resource record stores the projection its
   # `fields` allow, validated against the returned resource, not the action's resource.

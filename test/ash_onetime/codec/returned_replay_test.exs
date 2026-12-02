@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Codec.ReturnedReplayTest do
   # §2.7.6 through the real store: a generic action that returns a record of another
   # resource replays the stored projection of that record, `:loaded`, with the replay

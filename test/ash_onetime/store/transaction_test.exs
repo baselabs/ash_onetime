@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Store.TransactionTest do
   use AshOnetime.Test.StoreCase, async: false
 
@@ -97,6 +101,20 @@ defmodule AshOnetime.Store.TransactionTest do
     assert %Postgres.Target{prefix: ^within_bound} = Postgres.for_repo(Repo, within_bound)
 
     assert_raise ArgumentError, fn -> Postgres.for_repo(Repo, over_bound) end
+  end
+
+  test "target bounds explicit Ash schema overrides on a non-context resource" do
+    prefix = String.duplicate("s", 63)
+
+    assert {:ok, %Postgres.Target{prefix: ^prefix}} =
+             Postgres.target(AshOnetime.Test.StoreResource, data_layer_context: %{schema: prefix})
+
+    for invalid <- [prefix <> "s", <<0>>, <<255>>] do
+      assert %Result{reason: :missing_prefix} =
+               Postgres.target(AshOnetime.Test.StoreResource,
+                 data_layer_context: %{schema: invalid}
+               )
+    end
   end
 
   test "quoted prefix selects the installed tenant-local store", %{prefix: prefix} do

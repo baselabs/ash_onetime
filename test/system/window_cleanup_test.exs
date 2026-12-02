@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.System.WindowCleanupTest do
   use AshOnetime.Test.StoreCase, async: false
 

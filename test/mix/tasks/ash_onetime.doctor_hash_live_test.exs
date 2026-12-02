@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule Mix.Tasks.AshOnetime.DoctorHashLiveTest do
   use ExUnit.Case, async: false
 

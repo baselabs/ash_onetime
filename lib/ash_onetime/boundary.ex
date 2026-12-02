@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Boundary do
   @moduledoc """
   Conditional append over a context: admit only if nothing relevant changed since read.
@@ -114,25 +118,36 @@ defmodule AshOnetime.Boundary do
   refused with `{:error, {:context_changed, max_seq}}` — re-read and decide again.
   On success returns the appended facts with their assigned `seq` values.
 
-  `:tenant` is required; lock keys include it. Optional `:timeout` is forwarded to
-  each SQL statement. The Ash change uses the changeset's timeout.
+  `:tenant` is required and lock keys include it. An Ash changeset supplies the
+  data-layer context and physical tenant for appends inside its action. The optional
+  `:timeout` applies to each SQL statement. The Ash change passes its changeset timeout.
   """
-  @spec append_if(Ash.Resource.t(), Query.expr(), cutoff(), [fact_input()], keyword()) ::
+  @spec append_if(
+          Ash.Resource.t() | Ash.Changeset.t(),
+          Query.expr(),
+          cutoff(),
+          [fact_input()],
+          keyword()
+        ) ::
           {:ok, [fact()]} | {:error, {:context_changed, pos_integer()}} | {:error, Error.t()}
-  def append_if(resource, query, cutoff, facts, options \\ [])
+  def append_if(subject, query, cutoff, facts, options \\ [])
 
-  def append_if(resource, query, cutoff, facts, options)
-      when is_atom(resource) and is_list(options) do
+  def append_if(subject, query, cutoff, facts, options)
+      when (is_atom(subject) or is_struct(subject, Ash.Changeset)) and is_list(options) do
     with {:ok, options} <- validate_options(options, @append_options),
          {:ok, validated} <- Query.validate(query),
          {:ok, tenant} <- tenant(options),
          {:ok, cutoff} <- bounded_cutoff(cutoff),
          {:ok, normalized} <- normalize_facts(facts),
          :ok <- lock_ceiling(validated, normalized),
-         {:ok, target, table} <- resolve(resource, options),
-         target = %{target | query_timeout: options[:timeout]},
-         :ok <- transaction_preconditions(target) do
-      append_under_locks(target, table, tenant, validated, cutoff, normalized)
+         {:ok, target, table} <- resolve(subject, options) do
+      target = %{target | query_timeout: options[:timeout]}
+
+      Postgres.with_dynamic_repo(target, fn ->
+        with :ok <- transaction_preconditions(target) do
+          append_under_locks(target, table, tenant, validated, cutoff, normalized)
+        end
+      end)
     else
       {:error, %Error{}} = error -> error
       _other -> invalid_request()
@@ -364,10 +379,23 @@ defmodule AshOnetime.Boundary do
     if distinct <= @max_lock_tags, do: :ok, else: invalid_request()
   end
 
+  defp resolve(%Ash.Changeset{} = changeset, options) do
+    options =
+      options
+      |> Keyword.delete(:prefix)
+      |> Keyword.merge(
+        action_type: changeset.action.type,
+        tenant: changeset.to_tenant,
+        data_layer_context: changeset.context[:data_layer]
+      )
+
+    resolve(changeset.resource, options)
+  end
+
   defp resolve(resource, options) do
     with %{fact_table: table} when is_binary(table) <- Info.context_boundary(resource),
-         {:ok, repo, prefix} <- data_layer_target(resource, options) do
-      {:ok, Postgres.for_repo(repo, prefix), table}
+         {:ok, target} <- Postgres.target(resource, options) do
+      {:ok, target, table}
     else
       _other -> invalid_request()
     end
@@ -375,17 +403,8 @@ defmodule AshOnetime.Boundary do
     _exception -> invalid_request()
   end
 
-  defp data_layer_target(resource, options) do
-    repo = AshPostgres.DataLayer.Info.repo(resource, :mutate)
-    prefix = options[:prefix] || AshPostgres.DataLayer.Info.schema(resource)
-
-    if is_nil(prefix) or (is_binary(prefix) and byte_size(prefix) in 1..63) do
-      {:ok, repo, prefix}
-    else
-      {:error, :invalid_prefix}
-    end
-  end
-
+  # Calls originate in this module, with quoted identifiers and bound data values.
+  # sobelow_skip ["SQL.Query"]
   defp dispatched(target, sql, params) do
     options = if is_nil(target.query_timeout), do: [], else: [timeout: target.query_timeout]
 

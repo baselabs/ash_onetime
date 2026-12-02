@@ -1,2 +1,6 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 # Check out text with LF line endings on every supported platform.
 * text=auto eol=lf

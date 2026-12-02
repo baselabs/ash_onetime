@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 spark_locals_without_parens = [
   action: 1,
   classify: 1,
@@ -31,7 +35,7 @@ spark_locals_without_parens = [
 
 [
   import_deps: [:ash, :ash_postgres, :spark],
-  inputs: ["{mix,.formatter}.exs", "{config,lib,scripts,test}/**/*.{ex,exs}"],
+  inputs: ["{mix,.check,.formatter}.exs", "{config,lib,scripts,test}/**/*.{ex,exs}"],
   export: [locals_without_parens: spark_locals_without_parens],
   locals_without_parens: spark_locals_without_parens,
   plugins: [Spark.Formatter]

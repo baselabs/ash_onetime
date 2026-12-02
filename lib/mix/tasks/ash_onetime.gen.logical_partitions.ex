@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule Mix.Tasks.AshOnetime.Gen.LogicalPartitions do
   @moduledoc """
   Generates the reversible logical-partition upgrade for an existing `ash_onetime` install.

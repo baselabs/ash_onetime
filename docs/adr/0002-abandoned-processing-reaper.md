@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+
+SPDX-License-Identifier: MIT
+-->
+
 # ADR 0002: Abandoned processing-claim reaper
 
 The opt-in reaper bounds abandoned idempotency recovery points; nonce claims are unaffected.

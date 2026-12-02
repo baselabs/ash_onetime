@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Recovery.Pending do
   @moduledoc """
   Reads one bounded page through a consumer's transactional generic Ash action.

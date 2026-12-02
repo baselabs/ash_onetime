@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Boundary.Change do
   @moduledoc """
   Places a conditional context-boundary append on a create action.
@@ -80,7 +84,7 @@ defmodule AshOnetime.Boundary.Change do
          {:ok, tenant} <- resolve_tenant(opts[:tenant], changeset) do
       options = [tenant: tenant, timeout: changeset.timeout]
 
-      case Boundary.append_if(changeset.resource, query, cutoff, facts, options) do
+      case Boundary.append_if(changeset, query, cutoff, facts, options) do
         {:ok, appended} ->
           Ash.Changeset.put_context(changeset, :ash_onetime_boundary, %{
             seqs: Enum.map(appended, & &1.seq)

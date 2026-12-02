@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Recovery do
   @moduledoc """
   Read the external-effect ledger through consumer Ash actions.
@@ -15,6 +19,21 @@ defmodule AshOnetime.Recovery do
 
   @max_page_size 100
   @default_page_size 25
+  @ash_options [
+    actor: [type: :any],
+    authorize?: [type: {:in, [true]}, default: true],
+    context: [type: :map, default: %{}],
+    domain: [type: :atom],
+    scope: [type: :any],
+    tenant: [type: :any],
+    tracer: [type: {:or, [:atom, {:list, :atom}]}]
+  ]
+  @page_options [
+    limit: [type: {:in, 1..@max_page_size}, default: @default_page_size],
+    after: [type: {:or, [:string, {:in, [nil]}]}]
+  ]
+  @action_options Spark.Options.new!(@ash_options)
+  @pending_options Spark.Options.new!(@ash_options ++ @page_options)
 
   @doc "Reads the derived claim state without admitting a new attempt or contacting the peer."
   @spec state(module(), atom(), Ecto.UUID.t(), keyword()) :: {:ok, Result.t()} | {:error, term()}
@@ -29,12 +48,7 @@ defmodule AshOnetime.Recovery do
   """
   @spec pending(module(), atom(), keyword()) :: {:ok, Page.t()} | {:error, term()}
   def pending(resource, protection, opts \\ []) do
-    args = %{
-      limit: Keyword.get(opts, :limit, @default_page_size),
-      after: Keyword.get(opts, :after)
-    }
-
-    dispatch(resource, protection, :pending, args, opts)
+    dispatch(resource, protection, :pending, %{}, opts)
   end
 
   @doc false
@@ -45,49 +59,88 @@ defmodule AshOnetime.Recovery do
   end
 
   defp dispatch(resource, action, mode, params, opts) do
-    context = Keyword.get(opts, :context, %{})
-    layer = Map.get(context, :data_layer, %{})
-    override = Postgres.data_layer_repo(data_layer_context: layer)
-    tenant = Ash.ToTenant.to_tenant(Keyword.get(opts, :tenant), resource)
-
-    with %{recovery: %{} = declaration} <- Info.protection(resource, action),
-         name when is_atom(name) and not is_nil(name) <- declared_action(declaration, mode),
-         {:ok, target} <- Postgres.target(resource, tenant: tenant, data_layer_context: layer),
-         :ok <- check_repo_override(target, override) do
-      context =
-        context
-        |> Map.put(:data_layer, Map.delete(layer, :repo))
-        |> Map.update(:private, %{ash_onetime_recovery_mode: mode}, fn private ->
-          Map.put(private, :ash_onetime_recovery_mode, mode)
-        end)
-
-      opts =
-        opts
-        |> Keyword.take([:actor, :tenant, :domain, :tracer])
-        |> Keyword.merge(authorize?: true, context: context)
+    with {:ok, opts} <- validate_options(mode, opts),
+         {:ok, name} <- recovery_action(resource, action, mode),
+         {:ok, input} <- recovery_input(resource, name, params, opts),
+         %{type: type} <- Ash.Resource.Info.action(resource, action),
+         {:ok, target} <- action_target(input, type),
+         true <- same_transaction_target?(target) do
+      input = %{input | context: without_repo(input.context)}
+      input = Ash.ActionInput.set_context(input, %{private: %{ash_onetime_recovery_mode: mode}})
 
       Postgres.with_dynamic_repo(target, fn ->
-        resource
-        |> Ash.ActionInput.for_action(name, params, opts)
-        |> Ash.run_action(authorize?: true)
+        case Ash.run_action(input, authorize?: true) do
+          {:error, error} = result ->
+            if Error.code(error) == :claim_not_found, do: error_class(not_found()), else: result
+
+          result ->
+            result
+        end
       end)
     else
-      %StoreResult{reason: reason} -> store_error(reason)
+      {:error, %Error{}} = error -> error_class(error)
+      %StoreResult{reason: reason} -> error_class(store_error(reason))
+      false -> error_class(invalid_request())
+      nil -> error_class(not_found())
+    end
+  end
+
+  defp validate_options(mode, opts) do
+    schema = if mode == :pending, do: @pending_options, else: @action_options
+
+    with true <- Keyword.keyword?(opts),
+         {:ok, validated} <- Spark.Options.validate(opts, schema),
+         true <- valid_context?(validated[:context]) do
+      {:ok, validated}
+    else
       _invalid -> invalid_request()
     end
   end
 
+  defp valid_context?(context) when is_map(context) do
+    Enum.all?([:private, :shared, :data_layer], &is_map(Map.get(context, &1, %{}))) and
+      is_map(Map.get(Map.get(context, :shared, %{}), :data_layer, %{}))
+  end
+
+  defp valid_context?(_context), do: false
+
+  defp recovery_action(resource, action, mode) when is_atom(resource) and is_atom(action) do
+    with %{recovery: %{} = declaration} <- Info.protection(resource, action),
+         name when is_atom(name) and not is_nil(name) <- declared_action(declaration, mode) do
+      {:ok, name}
+    else
+      _undeclared -> not_found()
+    end
+  end
+
+  defp recovery_action(_resource, _action, _mode), do: invalid_request()
+
   defp declared_action(declaration, :pending), do: declaration.pending
   defp declared_action(declaration, _mode), do: declaration.action
 
-  defp check_repo_override(target, repo) do
-    # rule:recovery-foreign-repo
-    if allowed_repo?(repo, target.repo_module) and same_transaction_target?(target) do
-      :ok
-    else
+  defp recovery_input(resource, name, params, opts) do
+    {args, opts} = Keyword.split(opts, [:limit, :after])
+    input = Ash.ActionInput.for_action(resource, name, Enum.into(args, params), opts)
+
+    if valid_context?(input.context), do: {:ok, input}, else: invalid_request()
+  rescue
+    _error in [Ash.Error.Invalid, BadMapError, Protocol.UndefinedError] ->
       invalid_request()
+  end
+
+  defp without_repo(context) do
+    context = Map.update(context, :data_layer, %{}, &Map.delete(&1, :repo))
+
+    case context[:shared] do
+      %{data_layer: layer} when is_map(layer) ->
+        put_in(context, [:shared, :data_layer], Map.delete(layer, :repo))
+
+      _other ->
+        context
     end
   end
+
+  defp error_class({:error, error}), do: {:error, Ash.Error.to_error_class(error)}
 
   defp same_transaction_target?(target) do
     current = target.repo_module.get_dynamic_repo()
@@ -104,17 +157,6 @@ defmodule AshOnetime.Recovery do
     end
   end
 
-  defp allowed_repo?(nil, _declared), do: true
-  defp allowed_repo?(declared, declared), do: true
-  defp allowed_repo?(pid, _declared) when is_pid(pid), do: Process.alive?(pid)
-
-  defp allowed_repo?(name, _declared) when is_atom(name) do
-    not (Code.ensure_loaded?(name) and function_exported?(name, :__adapter__, 0)) and
-      is_pid(Process.whereis(name))
-  end
-
-  defp allowed_repo?(_override, _declared), do: false
-
   @doc false
   def run(input, [protection: action], %{authorize?: true} = ash_context) do
     mode = get_in(input.context, [:private, :ash_onetime_recovery_mode]) || :recover
@@ -123,7 +165,6 @@ defmodule AshOnetime.Recovery do
     with %{recovery: %{action: name} = declaration} = protection <-
            Info.protection(input.resource, action),
          true <- name == input.action.name,
-         {:ok, id} <- Ecto.UUID.cast(id),
          :ok <- guard_mode(mode, input.resource, action),
          {:ok, target, operation, tenant, context} <- locate(input, action, ash_context),
          {:ok, %{effect_attempt: attempt} = claim} when attempt > 0 <-
@@ -152,7 +193,6 @@ defmodule AshOnetime.Recovery do
 
     with %{recovery: %{pending: name} = declaration} <- Info.protection(input.resource, action),
          true <- name == input.action.name,
-         true <- is_integer(limit) and limit in 1..@max_page_size,
          {:ok, cursor} <- decode_cursor(cursor),
          {:ok, target, operation, tenant, context} <- locate(input, action, ash_context),
          {:ok, rows} <- Postgres.pending_recovery(target, operation, tenant, cursor, limit + 1) do
@@ -181,7 +221,7 @@ defmodule AshOnetime.Recovery do
   defp locate(input, action, ash_context) do
     action_info = Ash.Resource.Info.action(input.resource, action)
 
-    with {:ok, target} <- Postgres.target(input.resource, tenant: input.to_tenant),
+    with {:ok, target} <- action_target(input, action_info.type),
          {:ok, operation} <-
            Admission.operation_hash(%{resource: input.resource, action: action_info}),
          {:ok, tenant} <- Binding.tenant(input.to_tenant) do
@@ -194,6 +234,14 @@ defmodule AshOnetime.Recovery do
 
       {:ok, target, operation, tenant, context}
     end
+  end
+
+  defp action_target(input, action_type) do
+    Postgres.target(input.resource,
+      action_type: action_type,
+      tenant: input.to_tenant,
+      data_layer_context: input.context[:data_layer]
+    )
   end
 
   defp recover(target, protection, authorized, value, input, context) do

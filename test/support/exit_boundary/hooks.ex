@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Test.ExitBoundary.Hooks do
   alias AshOnetime.Test.ExitBoundary.FailureTwins
   alias AshOnetime.Test.ExitBoundary.References

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 # Tests require a dedicated loopback PostgreSQL instance.
 # DATABASE_URL must use ecto, 127.0.0.1, postgres, and the dedicated test database.
 # PGPORT may vary by machine, but the default port 5432 is refused.

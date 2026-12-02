@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Delivery.NestedClaimTest do
   # §2.7.4's nested-claim matrix, driven through the real `AshOnetime.deliver/2` against
   # the real store. Consumer code runs at every callback Ash runs ahead of the package's

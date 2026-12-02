@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+
+SPDX-License-Identifier: MIT
+-->
+
 # Recipes
 
 Four end-to-end patterns — payment idempotency, webhook deduplication, redemption-link

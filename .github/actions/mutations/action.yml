@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 name: Mutation battery
 description: >-
   Run one shard of the mutation battery for qualification, upstream drift and work runs. Each

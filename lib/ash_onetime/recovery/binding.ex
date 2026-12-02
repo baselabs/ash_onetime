@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Recovery.Binding do
   @moduledoc false
 
@@ -44,6 +48,8 @@ defmodule AshOnetime.Recovery.Binding do
 
   def tenant(value) when is_binary(value) or is_integer(value) or is_nil(value),
     do: Canonical.encode(value)
+
+  def tenant(value) when is_atom(value), do: Canonical.encode(["atom", Atom.to_string(value)])
 
   def tenant(_value), do: invalid()
 

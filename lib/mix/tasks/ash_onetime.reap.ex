@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule Mix.Tasks.AshOnetime.Reap do
   @moduledoc """
   Removes one bounded batch of abandoned `processing` idempotency recovery points past an

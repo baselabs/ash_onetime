@@ -19,6 +19,7 @@ Protect effectful Ash actions with explicit keyed-effect semantics.
 ### Nested DSLs
  * [protect](#onetime-protect)
    * response
+   * recovery
 
 
 
@@ -34,6 +35,7 @@ Protects one effectful action with explicit keyed-effect semantics.
 
 ### Nested DSLs
  * [response](#onetime-protect-response)
+ * [recovery](#onetime-protect-recovery)
 
 
 
@@ -96,6 +98,32 @@ Declares the response codec, field allowlist, and result classifier.
 ### Introspection
 
 Target: `AshOnetime.Resource.Response`
+
+### onetime.protect.recovery
+
+
+Declares authorized recovery of external effects by claim id.
+
+
+
+
+
+
+### Options
+
+| Name | Type | Default | Docs |
+|------|------|---------|------|
+| [`action`](#onetime-protect-recovery-action){: #onetime-protect-recovery-action .spark-required} | `atom` |  | The transactional Ash recovery action. |
+| [`context`](#onetime-protect-recovery-context){: #onetime-protect-recovery-context .spark-required} | `module` |  | The AshOnetime.RecoveryContext module. |
+| [`pending`](#onetime-protect-recovery-pending){: #onetime-protect-recovery-pending } | `atom` |  | The transactional Ash action that pages unresolved claims. |
+
+
+
+
+
+### Introspection
+
+Target: `AshOnetime.Resource.Recovery`
 
 
 

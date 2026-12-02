@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+
+SPDX-License-Identifier: MIT
+-->
+
 # Operations
 
 Generate the PostgreSQL installation through Igniter or the deterministic Mix task:

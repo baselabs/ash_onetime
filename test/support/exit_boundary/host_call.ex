@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Test.ExitBoundary.HostCall do
   @moduledoc false
   alias AshOnetime.Test.ExitBoundary.{Capture, External, Producer, ReturnedExternal}

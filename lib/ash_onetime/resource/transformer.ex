@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Resource.Transformer do
   @moduledoc false
   use Spark.Dsl.Transformer
@@ -954,27 +958,40 @@ defmodule AshOnetime.Resource.Transformer do
     declared = Transformer.get_entities(dsl_state, [:onetime])
 
     with :ok <- verify_recovery_boundary(declaration, declared),
-         # rule:recovery-context-callbacks
-         :ok <-
-           ensure_callbacks(declaration.context,
-             version: 0,
-             capture: 2,
-             authorize: 2,
-             finalize: 3
-           ),
-         :ok <- verify_recovery_action(actions, declaration.action, protection, :recover),
-         :ok <- verify_pending_action(actions, declaration.pending, protection) do
+         {:context, :ok} <- {:context, verify_recovery_context(declaration.context)},
+         {:action, :ok} <-
+           {:action, verify_recovery_action(actions, declaration.action, protection, :recover)},
+         {:pending, :ok} <-
+           {:pending, verify_pending_action(actions, declaration.pending, protection)} do
       :ok
     else
-      {:error, message} -> error(dsl_state, protection, :recovery, message)
+      {option, {:error, message}} ->
+        {:error,
+         DslError.exception(
+           module: Transformer.get_persisted(dsl_state, :module),
+           path: [:onetime, :protect, protection.action, :recovery, option],
+           location: Entity.property_anno(declaration, option) || Entity.anno(declaration),
+           message: message
+         )}
     end
   end
 
+  defp verify_recovery_context(context) do
+    # rule:recovery-context-callbacks
+    ensure_callbacks(context, version: 0, capture: 2, authorize: 2, finalize: 3)
+  end
+
   defp verify_recovery_boundary(declaration, protections) do
+    conflicting =
+      Enum.find([action: declaration.action, pending: declaration.pending], fn {_option, name} ->
+        Enum.any?(protections, &(&1.action == name))
+      end)
+
     # rule:recovery-boundary
-    if Enum.any?(protections, &(&1.action in [declaration.action, declaration.pending])),
-      do: {:error, "recovery actions cannot themselves be protected"},
-      else: :ok
+    case conflicting do
+      {option, _action} -> {option, {:error, "recovery actions cannot themselves be protected"}}
+      nil -> :ok
+    end
   end
 
   defp verify_pending_action(_actions, nil, _protection), do: :ok
@@ -985,16 +1002,15 @@ defmodule AshOnetime.Resource.Transformer do
   defp verify_recovery_action(actions, name, protection, mode) do
     action = Enum.find(actions, &(&1.name == name))
 
-    {runner, result, arguments, argument_error} =
+    {runner, result, argument_error} =
       case mode do
         :recover ->
-          {AshOnetime.Recovery.Run, AshOnetime.Recovery.Result, [claim_id: Ash.Type.UUID],
-           "recovery action requires claim_id of type :uuid"}
+          {AshOnetime.Recovery.Run, AshOnetime.Recovery.Result,
+           "recovery action requires a non-null claim_id of type :uuid"}
 
         :pending ->
           {AshOnetime.Recovery.Pending, AshOnetime.Recovery.Page,
-           [limit: Ash.Type.Integer, after: Ash.Type.String],
-           "pending action requires limit of type :integer and after of type :string"}
+           "pending action requires limit of type :integer bounded from 1 to 100 and after of type :string"}
       end
 
     cond do
@@ -1011,9 +1027,7 @@ defmodule AshOnetime.Resource.Transformer do
         {:error, "recovery action #{inspect(name)} requires transaction? true"}
 
       # rule:recovery-action-arguments
-      not Enum.all?(arguments, fn {argument, type} ->
-        Enum.any?(action.arguments, &(&1.name == argument and &1.type == type))
-      end) ->
+      not recovery_arguments?(action.arguments, mode) ->
         {:error, argument_error}
 
       # rule:recovery-action-result
@@ -1028,6 +1042,19 @@ defmodule AshOnetime.Resource.Transformer do
       true ->
         :ok
     end
+  end
+
+  defp recovery_arguments?(arguments, :recover) do
+    Enum.any?(arguments, &match?(%{name: :claim_id, type: Ash.Type.UUID, allow_nil?: false}, &1))
+  end
+
+  defp recovery_arguments?(arguments, :pending) do
+    limit = Enum.find(arguments, &(&1.name == :limit))
+    cursor = Enum.find(arguments, &(&1.name == :after))
+
+    match?(%{type: Ash.Type.Integer, allow_nil?: false}, limit) and
+      limit.constraints[:min] == 1 and limit.constraints[:max] == 100 and
+      match?(%{type: Ash.Type.String}, cursor)
   end
 
   defp verify_external_effect(%{external_effect: nil} = protection, context) do

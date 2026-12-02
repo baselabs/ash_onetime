@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.KeyCustody do
   @moduledoc """
   Trusted cryptographic custody for canonical token bytes.

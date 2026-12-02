@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Recovery.Result do
   @moduledoc """
   A claim's derived state and attempt. A recovery that completes or replays a claim

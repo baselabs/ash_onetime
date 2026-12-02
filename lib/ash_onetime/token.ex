@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Token do
   @moduledoc """
   Mints, signs, and verifies bounded self-identifying canonical tokens.

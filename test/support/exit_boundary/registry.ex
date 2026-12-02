@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Test.ExitBoundary.Registry do
   alias AshOnetime.Test.ExitBoundary.Compiled
   alias AshOnetime.Test.ExitBoundary.External
@@ -333,6 +337,34 @@ defmodule AshOnetime.Test.ExitBoundary.Registry do
       locations: [:receive],
       expression: :spawn_send_receive,
       alternatives: [:startup_after_spawned, :startup_at_spawned]
+    },
+    %{
+      id: :checkout_reply,
+      source: {DBConnection.Holder, :checkout, 5},
+      locations: [:receive],
+      expression: :request_reply,
+      alternatives: [:reply_during_send, :reply_after_send]
+    },
+    %{
+      id: :gen_call_reply,
+      source: {:gen, :call, 4},
+      locations: [:receive, :dispatch],
+      expression: :request_reply,
+      alternatives: [:reply_during_send, :reply_after_send]
+    },
+    %{
+      id: :task_reply,
+      source: {:erlang, :monitor, 3},
+      locations: [:receive],
+      expression: :task_join,
+      alternatives: [:reply_during_startup, :reply_before_join]
+    },
+    %{
+      id: :committed_worker_reply,
+      source: {AshOnetime.Store.Postgres, :receive_committed_claim, 4},
+      locations: [:receive],
+      expression: :worker_join,
+      alternatives: [:reply_before_join, :reply_during_join]
     },
     %{
       id: :task_unlink,

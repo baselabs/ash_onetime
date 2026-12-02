@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.System.CacheDegradationTest do
   use AshOnetime.Test.StoreCase, async: false
 
