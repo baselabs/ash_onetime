@@ -68,20 +68,22 @@ defmodule AshOnetime.Recovery do
       input = %{input | context: without_repo(input.context)}
       input = Ash.ActionInput.set_context(input, %{private: %{ash_onetime_recovery_mode: mode}})
 
-      Postgres.with_dynamic_repo(target, fn ->
-        case Ash.run_action(input, authorize?: true) do
-          {:error, error} = result ->
-            if Error.code(error) == :claim_not_found, do: error_class(not_found()), else: result
-
-          result ->
-            result
-        end
-      end)
+      Postgres.with_dynamic_repo(target, fn -> run_recovery_action(input) end)
     else
       {:error, %Error{}} = error -> error_class(error)
       %StoreResult{reason: reason} -> error_class(store_error(reason))
       false -> error_class(invalid_request())
       nil -> error_class(not_found())
+    end
+  end
+
+  defp run_recovery_action(input) do
+    case Ash.run_action(input, authorize?: true) do
+      {:error, error} = result ->
+        if Error.code(error) == :claim_not_found, do: error_class(not_found()), else: result
+
+      result ->
+        result
     end
   end
 
@@ -198,14 +200,7 @@ defmodule AshOnetime.Recovery do
          {:ok, rows} <- Postgres.pending_recovery(target, operation, tenant, cursor, limit + 1) do
       {window, remaining} = Enum.split(rows, limit)
 
-      ids =
-        Enum.flat_map(window, fn claim ->
-          case Binding.authorize(claim.recovery_binding, declaration, tenant, context) do
-            {:ok, _value} -> [claim.id]
-            :forbidden -> []
-          end
-        end)
-
+      ids = authorized_claim_ids(window, declaration, tenant, context)
       next = if remaining != [], do: encode_cursor(List.last(window))
       {:ok, %Page{ids: ids, next: next}}
     else
@@ -217,6 +212,15 @@ defmodule AshOnetime.Recovery do
   end
 
   def run_pending(_input, _opts, _context), do: invalid_request()
+
+  defp authorized_claim_ids(claims, declaration, tenant, context) do
+    Enum.flat_map(claims, fn claim ->
+      case Binding.authorize(claim.recovery_binding, declaration, tenant, context) do
+        {:ok, _value} -> [claim.id]
+        :forbidden -> []
+      end
+    end)
+  end
 
   defp locate(input, action, ash_context) do
     action_info = Ash.Resource.Info.action(input.resource, action)

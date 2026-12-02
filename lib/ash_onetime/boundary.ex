@@ -144,9 +144,7 @@ defmodule AshOnetime.Boundary do
       target = %{target | query_timeout: options[:timeout]}
 
       Postgres.with_dynamic_repo(target, fn ->
-        with :ok <- transaction_preconditions(target) do
-          append_under_locks(target, table, tenant, validated, cutoff, normalized)
-        end
+        append_under_locks(target, table, tenant, validated, cutoff, normalized)
       end)
     else
       {:error, %Error{}} = error -> error
@@ -171,7 +169,8 @@ defmodule AshOnetime.Boundary do
     # at least one tag.
     tags = sorted_lock_tags(validated.tags ++ Enum.flat_map(normalized, & &1.tags))
 
-    with :ok <- lock_tags(target, tenant, tags) do
+    with :ok <- transaction_preconditions(target),
+         :ok <- lock_tags(target, tenant, tags) do
       case context_max_seq(target, table, tenant, validated, cutoff) do
         {:ok, 0} -> insert_facts(target, table, tenant, normalized)
         {:ok, changed_to} -> {:error, {:context_changed, changed_to}}
