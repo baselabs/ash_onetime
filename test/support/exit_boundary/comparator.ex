@@ -2148,6 +2148,7 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
     state = validate_subject_declaration(a, :run, state, path)
     state = validate_subject_declaration(b, :twin, state, path)
     state = context(a.context, b.context, state, path ++ [:context])
+    {changes, state} = context_changes(a, b, state, path)
     {fields, state} = subject_attributes(a, b, state, path)
     slots = Registry.hook_slots(state.row.type)
 
@@ -2160,12 +2161,22 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
     b = replace_hooks(b, slots, state.row)
 
     term(
-      Map.drop(Map.from_struct(a), [:context | fields]),
-      Map.drop(Map.from_struct(b), [:context | fields]),
+      Map.drop(Map.from_struct(a), [:context | changes ++ fields]),
+      Map.drop(Map.from_struct(b), [:context | changes ++ fields]),
       state,
       path
     )
   end
+
+  # Ash also records context set on a pending changeset in `context_changes`, which
+  # an atomic upgrade rebuilds the changeset from. The package's private keys there
+  # are the same declared slots as in the changeset's context.
+  defp context_changes(%Ash.Changeset{} = a, %Ash.Changeset{} = b, state, path) do
+    path = path ++ [:context_changes]
+    {[:context_changes], context(a.context_changes, b.context_changes, state, path)}
+  end
+
+  defp context_changes(_a, _b, state, _path), do: {[], state}
 
   defp subject_hook({list, _} = slot, state, a, b, path) do
     index = Registry.subject_hook_index(state.row, slot)
