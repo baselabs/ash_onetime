@@ -15,12 +15,12 @@ defmodule AshOnetime.MaintenanceTest do
 
     install do
       repo Repo
-      prefixes({Application, :fetch_env!, [:ash_onetime, :maintenance_test_prefixes]})
-      maintenance_role({:config, :ash_onetime, :maintenance_test_role})
+      prefixes {Application, :fetch_env!, [:ash_onetime, :maintenance_test_prefixes]}
+      maintenance_role {:config, :ash_onetime, :maintenance_test_role}
     end
 
     maintenance do
-      runner(:external)
+      runner :external
     end
   end
 
@@ -29,12 +29,12 @@ defmodule AshOnetime.MaintenanceTest do
 
     install do
       repo Repo
-      prefixes({Application, :fetch_env!, [:ash_onetime, :maintenance_test_prefixes]})
-      maintenance_role({:config, :ash_onetime, :maintenance_test_role})
+      prefixes {Application, :fetch_env!, [:ash_onetime, :maintenance_test_prefixes]}
+      maintenance_role {:config, :ash_onetime, :maintenance_test_role}
     end
 
     maintenance do
-      runner(:external)
+      runner :external
     end
   end
 
@@ -43,15 +43,15 @@ defmodule AshOnetime.MaintenanceTest do
 
     install do
       repo Repo
-      prefixes({Application, :fetch_env!, [:ash_onetime, :maintenance_test_prefixes]})
-      maintenance_role({:config, :ash_onetime, :maintenance_test_role})
+      prefixes {Application, :fetch_env!, [:ash_onetime, :maintenance_test_prefixes]}
+      maintenance_role {:config, :ash_onetime, :maintenance_test_role}
     end
 
     maintenance do
-      runner(:external)
-      every({1, :second})
-      overdue_after({4, :second})
-      refuse_after({12, :second})
+      runner :external
+      every {1, :second}
+      overdue_after {4, :second}
+      refuse_after {12, :second}
     end
   end
 
@@ -60,13 +60,13 @@ defmodule AshOnetime.MaintenanceTest do
 
     install do
       repo Repo
-      prefixes({Application, :fetch_env!, [:ash_onetime, :maintenance_test_prefixes]})
-      maintenance_role({:config, :ash_onetime, :maintenance_test_role})
+      prefixes {Application, :fetch_env!, [:ash_onetime, :maintenance_test_prefixes]}
+      maintenance_role {:config, :ash_onetime, :maintenance_test_role}
     end
 
     maintenance do
-      runner(:oban)
-      every({2, :hour})
+      runner :oban
+      every {2, :hour}
     end
   end
 
