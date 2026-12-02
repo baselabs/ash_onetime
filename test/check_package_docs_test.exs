@@ -68,9 +68,14 @@ defmodule AshOnetime.CheckPackageDocsTest do
       check(tmp_dir, ~s(<a href="missing.html#run">Missing file</a>))
     end
 
-    assert_raise RuntimeError, "missing docs link anchor in readme.html: idempotency.html#run", fn ->
-      check(tmp_dir, ~s(<a href="idempotency.html#run">Anchor on a different page</a>))
-    end
+    assert_raise RuntimeError,
+                 "missing docs link anchor in readme.html: idempotency.html#run",
+                 fn ->
+                   check(
+                     tmp_dir,
+                     ~s(<a href="idempotency.html#run">Anchor on a different page</a>)
+                   )
+                 end
 
     assert_raise RuntimeError, "missing docs link anchor in readme.html: #fake", fn ->
       check(tmp_dir, ~s(<h2 data-id="fake" title="id='fake'">Fake</h2><a href="#fake">Fake</a>))
