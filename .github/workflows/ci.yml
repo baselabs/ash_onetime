@@ -212,14 +212,13 @@ jobs:
     # The short gates release runner slots. Their individual results still gate the verdict.
     if: ${{ !cancelled() && needs.toolchain.result == 'success' }}
     runs-on: ubuntu-24.04
-    # Comparator batch 15 took 55 min 48 s warm on PostgreSQL 17 in run 46329253514.
-    # Repacked batches have no green run yet: 90 until their first green run, then
-    # about twice the measured time. Modeled at most 34 min 42 s from selector maxima
-    # in runs 46304482910, 46329253514, 46350018069 and 46403540442.
+    # About twice the slowest job of the first green repacked run, 46746430011:
+    # mutation shard 24/24 took 41 min 13 s; the slowest comparator batch, 38 on
+    # PostgreSQL 18, took 38 min 25 s.
     # Mutation shard 12/24 took 45 min 56 s warm in run 46403540442 and was split.
     # Shard 6/24 took 41 min 35 s warm in run 46350018069, within 25 s of the 45-minute
     # split with cold build, and was split before the recovery mutations join it.
-    timeout-minutes: 90
+    timeout-minutes: 85
     strategy:
       fail-fast: false
       max-parallel: 24
