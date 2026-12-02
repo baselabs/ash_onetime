@@ -33,6 +33,7 @@ for the remote-effect cases.
 ## Missing replay marker
 
 A `nil` result from `AshOnetime.replayed?/1` means the replay marker is absent.
+Tracked nonce actions that return a resource record report `false`.
 See [Replay results](../strategies/replay.md#results-without-a-marker) for the
 untracked, unprotected, and primitive-return cases.
 

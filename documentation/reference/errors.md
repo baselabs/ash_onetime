@@ -45,7 +45,7 @@ to look up the status for a code. The Ash class controls how the framework wraps
 error. It can cover several statuses. Base retry decisions on the specific code
 and the operation's contract.
 
-Error codes are stable API. [ADR 0017](https://github.com/baselabs/ash_onetime/blob/main/docs/adr/0017-error-catalog-and-categories.md)
+Error codes are stable API. [ADR 0017](https://github.com/baselabs/ash_onetime/blob/011e2a81f0572c881c1aef59cee5fa4b07a3cabb/docs/adr/0017-error-catalog-and-categories.md)
 records the catalog and its versioning rule.
 
 | Code | Category | HTTP | Ash class | Meaning |

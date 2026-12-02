@@ -146,8 +146,8 @@ The default is `commit :with_action`. The `commit` option applies only to nonces
 requires explicit same-service trust. Ed25519 uses private signing material and public
 verification material for separated trust. Verification requires the expected algorithm and
 namespace outside the token, rejects noncanonical bytes, and performs meaningful signature
-comparison. `Token.sign/3` and `Token.verify/3` take an `AshOnetime.KeyCustody` module;
-verification passes `custody_context:` to that module. See [Tokens and key custody](tokens.md)
+comparison. `Token.sign/3` and `Token.verify/3` take an `AshOnetime.KeyCustody` module
+and pass `custody_context:` to that module. See [Tokens and key custody](tokens.md)
 for Local material configuration and external holders. Provider-specific signature formats
 belong in a verifier callback.
 

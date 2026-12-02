@@ -70,7 +70,7 @@ Use matching `:name` options on `attach/1` and `detach/1` for a scoped handler.
 | `:conflict` with `:processing` | A key is already in use or an external claim lock timed out. |
 | `:store_uncertainty` | Dispatch or transaction outcome could not be confirmed. Investigate checkout, lock, worker, and connection failures. |
 | `:external_recovery` with `:outcome_unknown` or `:outcome_unrecorded` | Reconcile the existing peer operation. See [External effects and recovery](../admission/external-effects.md). |
-| `:untracked_execution` | An explicitly configured idempotent action ran after a proven never-dispatched checkout failure. |
+| `:untracked_execution` | A local idempotent action configured to execute untracked ran after `:checkout_unavailable` with `admission_dispatch: :not_started` and `transaction: :not_applicable`. |
 
 Use the application's own tracing boundary for start and stop correlation. Keep
 exception payloads, keys, tokens, and response values out of trace metadata.

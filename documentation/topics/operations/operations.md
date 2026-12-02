@@ -11,29 +11,32 @@ cleanup, partition health, and checkout capacity for concurrent protected action
 
 ## Install and schedule maintenance
 
-Set the role references to the OTP application and configuration keys used by your
-deployment. Both Igniter and the migration task accept `--role-config` and
-`--status-role-config`. Define the roles in PostgreSQL and supply their names in
-application configuration before running the migration.
+Provision the PostgreSQL roles before migrating. Have each deployment supply the
+role names to its migrator and runtime nodes. For example, render these environment
+settings per installation and load them in `config/runtime.exs`.
 
 ```elixir
-config :my_app, :maintenance_role, "store_maintenance"
-config :my_app, :status_roles, ["store_status"]
+import Config
+
+config :my_app, :maintenance_role, System.fetch_env!("MY_APP_DATABASE_MAINTENANCE_ROLE")
+config :my_app, :status_roles, [System.fetch_env!("MY_APP_DATABASE_RUNTIME_ROLE")]
 ```
 
-For manual generation, run the following commands. To opt into hash-partitioned claim
-tables, pass `--claims hash --claim-partitions COUNT`. Use `--fact-tables name1,name2`
-to generate [context boundary](../admission/context-boundary.md) fact tables.
-For existing stores, follow the [upgrade guide](upgrading.md).
+Both Igniter and the migration task accept `--role-config OTP_APP:KEY` and
+`--status-role-config OTP_APP:KEY`. The generated migration stores each reference as
+`{:config, otp_app, key}` and resolves it when it runs. The maintenance setting holds
+one role name. The optional status setting holds a list of names for roles that need
+to read status, such as application request logins.
 
 ```sh
 mix ash_onetime.gen.migrations --repo MyApp.Repo --role-config my_app:maintenance_role --status-role-config my_app:status_roles
 mix ecto.migrate
 ```
 
-You can also repeat `--status-role ROLE` when generating a migration or running the
-installer. Declare the same readers in `status_roles`. The migration grants those roles
-schema usage and execution of the status routine.
+To opt into hash-partitioned claims, pass `--claims hash --claim-partitions COUNT`.
+Use `--fact-tables name1,name2` to generate
+[context boundary](../admission/context-boundary.md) fact tables. For existing stores,
+follow the [upgrade guide](upgrading.md).
 
 Reference the same configuration keys in the install module.
 
@@ -62,7 +65,8 @@ schema. For multiple schemas, declare `prefixes {Module, :function, []}` in plac
 `prefix`, and call `AshOnetime.Install.refresh(MyApp.Onetime)` after adding a schema.
 
 Use one command from a job scheduler, or call `AshOnetime.Maintenance.run(MyApp.Onetime)`
-from your release.
+from your release. Connect the scheduled runner with the maintenance role or a login that
+inherits it. Request nodes that only read status can connect with a configured status role.
 
 ```sh
 mix ash_onetime.maintain --install MyApp.Onetime
@@ -96,6 +100,9 @@ of the statement cap and the remaining budget minus 5,000 ms.
 
 A pass rolls, cleans up, reaps, and prunes, in that order. Each step has its own
 transaction. The report lists counts, refusals, and duration per step and schema.
+Permanent prune refusals make the pass return `{:error, report}`. The direct
+`AshOnetime.Store.cleanup/3` call instead returns `:prune_blocked` in its Store result
+and withholds the combined counts and cleanup telemetry in that case.
 `:prefixes` and `:steps` select subsets for operator runs. Check readiness with
 `AshOnetime.Maintenance.status/1` or `AshOnetime.Maintenance.ready?/1`.
 
@@ -264,7 +271,7 @@ and other unknown dispatches have separate classes and also fail closed. Use the
 ## Operational guides
 
 - [Maintenance](maintenance.md) explains eligibility and the durable recovery boundary.
-- [ADR 0016](https://github.com/baselabs/ash_onetime/blob/main/docs/adr/0016-install-declaration-and-enforced-maintenance.md)
+- [ADR 0016](https://github.com/baselabs/ash_onetime/blob/2997bdff9076450be3b1732e6bed476cd8947c13/docs/adr/0016-install-declaration-and-enforced-maintenance.md)
   records the installation and admission decision.
 - [Row-level security](row-level-security.md) covers role setup, privileged routines, and pruning.
 - [Operational runbooks](../../how-to/operational-runbooks.md) cover backlog, discarded jobs,

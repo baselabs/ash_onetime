@@ -160,6 +160,11 @@ end
 
 ## Install the admission store
 
+For this disposable store, use the role on the connection configured by `DATABASE_URL`.
+The generated migration and the install resolve it through the same application
+configuration key. See [Operations](../topics/operations/operations.md#install-and-schedule-maintenance)
+for separate roles in a deployed application.
+
 ```elixir
 alias AshOnetimeDemo.Repo
 alias Ecto.Adapters.SQL
@@ -173,10 +178,13 @@ File.mkdir_p!(temp)
 ```
 
 ```elixir
+%{rows: [[database_role]]} = SQL.query!(Repo, "SELECT current_user", [])
+Application.put_env(:ash_onetime_demo, :maintenance_role, database_role)
 
 source =
   Mix.Tasks.AshOnetime.Gen.Migrations.render(Repo,
     hash_partitions: nil,
+    maintenance_role: {:config, :ash_onetime_demo, :maintenance_role},
     partition_start: Date.utc_today() |> Date.beginning_of_month()
   )
 
@@ -189,8 +197,6 @@ version = String.to_integer(timestamp)
 SQL.query!(Repo, ~s{CREATE SCHEMA "#{schema}"}, [])
 :ok = Ecto.Migrator.up(Repo, version, module, prefix: schema, log: false)
 
-%{rows: [[maintenance_role]]} = SQL.query!(Repo, "SELECT current_user", [])
-Application.put_env(:ash_onetime_demo, :maintenance_role, maintenance_role)
 Application.put_env(:ash_onetime_demo, :prefixes, [schema])
 {:ok, maintenance} = AshOnetime.Install.start_link(AshOnetimeDemo.Onetime)
 
@@ -323,7 +329,8 @@ AshOnetime.Error.code(error)
 ## Run maintenance
 
 The install supplies the batch limits and schemas. Run the pass outside the
-caller's transaction. Each step reports its counts and any refusals.
+caller's transaction. A permanent prune refusal returns `{:error, report}`.
+Inspect the prune entry's `refusals` and check status before retrying.
 
 ```elixir
 {:ok, report} = AshOnetime.Maintenance.run(AshOnetimeDemo.Onetime)
@@ -342,7 +349,7 @@ Enum.map(steps, &{&1.step, &1.outcome})
 All operations in this notebook are local or nonce admissions. Stop other callers before
 rolling back the installation. An installation serving external effects must first recover
 or account for every unresolved operation through its owning application; rollback refuses
-while any remain. See the [rollback guide](https://hexdocs.pm/ash_onetime/upgrading.html).
+while any remain. See the [rollback guide](../topics/operations/upgrading.md#rollback).
 
 ```elixir
 :ok = Ecto.Migrator.down(Repo, version, module, prefix: schema, log: false)
@@ -356,5 +363,5 @@ File.rm_rf!(temp)
 
 - [One-time nonces](nonces.livemd)
 - [External effects and recovery](external-recovery.livemd)
-- [Idempotency guide](https://hexdocs.pm/ash_onetime/idempotency.html).
+- [Idempotency guide](../topics/strategies/idempotency.md)
 - [Transaction-owned admission](../topics/admission/transaction-owned-admission.md)

@@ -349,6 +349,11 @@ end
 
 ## Create this run's store and ledger
 
+For this disposable store, use the role on the connection configured by `DATABASE_URL`.
+The generated migration and the install resolve it through the same application
+configuration key. See [Operations](../topics/operations/operations.md#install-and-schedule-maintenance)
+for separate roles in a deployed application.
+
 ```elixir
 alias AshOnetimeDemo.{Repo, PeerRepo}
 alias Ecto.Adapters.SQL
@@ -360,8 +365,12 @@ schema
 ```
 
 ```elixir
+%{rows: [[database_role]]} = SQL.query!(Repo, "SELECT current_user", [])
+Application.put_env(:ash_onetime_demo, :maintenance_role, database_role)
+
 source = Mix.Tasks.AshOnetime.Gen.Migrations.render(Repo,
   hash_partitions: nil,
+  maintenance_role: {:config, :ash_onetime_demo, :maintenance_role},
   partition_start: Date.utc_today() |> Date.beginning_of_month())
 timestamp = "20260101000000"
 path = Path.join(temp, "#{timestamp}_install_ash_onetime.exs")
@@ -371,8 +380,6 @@ version = String.to_integer(timestamp)
 SQL.query!(Repo, ~s{CREATE SCHEMA "#{schema}"}, [])
 :ok = Ecto.Migrator.up(Repo, version, module, prefix: schema, log: false)
 
-%{rows: [[maintenance_role]]} = SQL.query!(Repo, "SELECT current_user", [])
-Application.put_env(:ash_onetime_demo, :maintenance_role, maintenance_role)
 Application.put_env(:ash_onetime_demo, :prefixes, [schema])
 {:ok, maintenance} = AshOnetime.Install.start_link(AshOnetimeDemo.Onetime)
 SQL.query!(Repo, ~s{CREATE TABLE "#{schema}".demo_external_redeem (id uuid PRIMARY KEY)}, [])
@@ -559,7 +566,7 @@ end
 The concurrent retry never called the peer. Once the original completes, a later retry
 can replay its stored result. For an unreachable peer, `:unknown` means the library cannot
 authorize another execution. Adapters must bound calls and preserve that distinction.
-See [operations](https://hexdocs.pm/ash_onetime/operations.html) for abandoned-claim
+See [operations](../topics/operations/operations.md) for abandoned-claim
 reconciliation and the reaper's boundary.
 
 ## Observe a failed receipt write
@@ -601,7 +608,7 @@ Stop callers and account for every external operation before removing protection
 successful effects and the definitive rejection above all completed through the protected
 action. This check must be empty before rollback; a recovery or accounting failure means
 keeping the installation and peer records, not deleting the claim. See the
-[rollback guide](https://hexdocs.pm/ash_onetime/upgrading.html).
+[rollback guide](../topics/operations/upgrading.md#rollback).
 
 ```elixir
 [[0]] = SQL.query!(Repo, """

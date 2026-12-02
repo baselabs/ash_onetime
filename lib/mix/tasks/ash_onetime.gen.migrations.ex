@@ -9,7 +9,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
   See [Operations](../../../documentation/topics/operations/operations.md) and
   [Upgrades](../../../documentation/topics/operations/upgrading.md).
 
-      mix ash_onetime.gen.migrations --repo MyApp.Repo
+      mix ash_onetime.gen.migrations --repo MyApp.Repo --role-config my_app:maintenance_role --status-role-config my_app:status_roles
       mix ash_onetime.gen.migrations --repo MyApp.Repo --operation-hold
       mix ash_onetime.gen.migrations --repo MyApp.Repo --prefix store --maintenance --role-config my_app:maintenance_role
       mix ash_onetime.gen.migrations --repo MyApp.Repo --claims hash --claim-partitions 8
@@ -22,8 +22,8 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
   `--fact-tables` additionally generates the append-only fact tables backing
   `context_boundary` declarations (one migration creating every named table).
   Use `--tenants` to write to the repo tenant migration directory.
-  Repeat `--status-role ROLE` to name status readers, or use
-  `--status-role-config OTP_APP:KEY` to resolve their names at migration time.
+  Pass `--role-config OTP_APP:KEY` and `--status-role-config OTP_APP:KEY` to resolve
+  roles from application configuration supplied by the deployment at migration time.
   """
 
   use Mix.Task

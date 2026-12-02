@@ -15,7 +15,11 @@ for supported dependencies.
 
 - Supervise an `AshOnetime.Install` for each Repo and schema set. Declare it in the
   resource's `onetime` section and pass it as `install:` to Transaction admission.
-  Follow [Operations](documentation/topics/operations/operations.md#install-and-schedule-maintenance).
+- Pass `--role-config OTP_APP:KEY` and, for optional status readers,
+  `--status-role-config OTP_APP:KEY` to the migration generator. Use matching
+  `{:config, otp_app, key}` references in the install. Populate the referenced settings
+  from the deployment, for example from an application-prefixed `DATABASE_RUNTIME_ROLE`
+  setting. Follow [Operations](documentation/topics/operations/operations.md#install-and-schedule-maintenance).
 
 ## Strategy and scope
 

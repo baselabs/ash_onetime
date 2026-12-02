@@ -13,7 +13,10 @@ All notable changes to this project are documented in this file.
 - Maintenance status reports capped cleanup and DEFAULT counts, per-store backlog
   ages, and partition coverage on the UTC write calendar. Install refreshes emit
   retention gauges and report when the observation is unavailable.
-- Repeat `--status-role ROLE` to grant additional PostgreSQL roles access to status.
+- Use `--status-role-config OTP_APP:KEY` to grant status access from each installation's
+  deployed list of PostgreSQL roles.
+- Move guides into the Ash documentation layout and document the 1.x to 2.0.0 upgrade,
+  including deployment role configuration and maintenance scheduling.
 - Prune keeps occupied months without locking the payload parent. Before taking the parent
   lock, prune and roll detect persistent holders of the parent or DEFAULT and report
   `:lock_unavailable`.
@@ -91,7 +94,7 @@ All notable changes to this project are documented in this file.
   grants PUBLIC EXECUTE. The private routine schema remains owner/maintainer only. Claims,
   nonce and payload partitions refuse all non-owner table and column grants; outcome
   partitions retain their append-only worker privileges.
-- Existing installations require operation-hold and external-state upgrades before optional
+- Existing installations require operation-hold and external-state upgrades before
   maintenance. Generation orders the migrations and refuses missing prerequisites. Upgrades
   authenticate historical keys and constraints; ordered rollbacks lock before refusing
   unresolved external claims or incompatible expired responses. Missing state returns
@@ -268,11 +271,10 @@ All notable changes to this project are documented in this file.
 
 The following work was prepared as 1.10.0 and never published; it is part of 2.0.0.
 
-**Upgrade action required for existing installations.** Generate and apply the operation-hold
-migration (`mix ash_onetime.gen.migrations --repo MyApp.Repo --operation-hold`, then
-`mix ecto.migrate`) before deploying 2.0.0. Until it runs, admission refuses with
-`:store_invariant` rather than proceeding unprotected; `mix ash_onetime.doctor --live` reports
-the missing shape. See [Upgrading](documentation/topics/operations/upgrading.md).
+**Upgrade action required for existing installations.** Apply the operation-hold,
+external-state, and maintenance migrations before deploying 2.0.0. Verify readiness
+with `mix ash_onetime.doctor --live --install MyApp.Onetime`. See the
+[upgrade procedure](documentation/topics/operations/upgrading.md#database-migrations).
 
 - **Operation holds.** `Transaction.complete/3` accepts `hold: reference`; the
   `AshOnetime.Hold` callback and idempotency `hold` option place the same hold on Ash

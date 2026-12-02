@@ -25,11 +25,45 @@ mix igniter.install ash_onetime --repo MyApp.Repo --role-config my_app:maintenan
 ```
 
 The installer imports AshOnetime's formatter configuration and generates the admission
-migration. Follow [Install and schedule maintenance](../topics/operations/operations.md#install-and-schedule-maintenance)
-to configure the roles and supervise `MyApp.Onetime`. Apply the generated migration
-with `mix ecto.migrate` after setting the role configuration.
+migration. Populate `:my_app, :maintenance_role` in `config/runtime.exs` from your
+deployment's `MY_APP_DATABASE_MAINTENANCE_ROLE` setting. Apply the generated migration
+with `mix ecto.migrate` using the installation owner's connection.
 Pass `--resource MyApp.Order` to the installer to scaffold the declaration for an
 existing resource.
+
+## Declare and schedule maintenance
+
+Declare the installation for the Repo and schema. Add `MyApp.Onetime` to your
+application's supervision tree after `MyApp.Repo`. For this walkthrough, connect
+the running Repo as the configured maintenance role or a login that inherits it.
+
+```elixir
+defmodule MyApp.Onetime do
+  use AshOnetime.Install, otp_app: :my_app
+
+  install do
+    repo MyApp.Repo
+    prefix "public"
+    maintenance_role {:config, :my_app, :maintenance_role}
+  end
+
+  maintenance do
+    runner :external
+  end
+end
+```
+
+Run this command using the maintenance connection, then schedule it every hour.
+
+```sh
+mix ash_onetime.maintain --install MyApp.Onetime
+```
+
+With Oban, use `runner :oban` instead. Start Oban before the install and apply
+`AshOnetime.Oban.config([MyApp.Onetime], oban_config)` to schedule
+`AshOnetime.Oban.MaintenanceWorker`. If request nodes use a separate database login,
+configure it as a status reader in both the migration and the install. See
+[Install and schedule maintenance](../topics/operations/operations.md#install-and-schedule-maintenance).
 
 ## Order resource
 
@@ -147,4 +181,7 @@ See [Replay results](../topics/strategies/replay.md) for the meaning of each rep
   be consumed once.
 - Follow the [payment](../how-to/payment-idempotency.md) and
   [webhook](../how-to/webhook-deduplication.md) recipes for other key and scope designs.
-- Run the [idempotency Livebook](../livebooks/idempotency.livemd) against a local PostgreSQL instance.
+- Try the Livebooks on PostgreSQL: [idempotency](../livebooks/idempotency.livemd),
+  [one-time nonces](../livebooks/nonces.livemd),
+  [external recovery](../livebooks/external-recovery.livemd), and
+  [context boundaries](../livebooks/context-boundary.livemd).

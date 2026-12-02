@@ -6,6 +6,9 @@ SPDX-License-Identifier: MIT
 
 # ADR 0005: Oban worker backoff and discard alerts
 
+`AshOnetime.Oban.MaintenanceWorker` supersedes the three workers described here. See
+[ADR 0016](0016-install-declaration-and-enforced-maintenance.md) for the current scheduler.
+
 Maintenance workers use three attempts with linear jittered retry delay:
 `min(30 * attempt + :rand.uniform(30) - 1, 120)` seconds.
 The first two waits are 30–59 and 60–89 seconds, spacing contended DDL retries.

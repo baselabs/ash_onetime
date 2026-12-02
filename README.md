@@ -38,8 +38,10 @@ In an AshPostgres project with Igniter, install the package.
 mix igniter.install ash_onetime --repo MyApp.Repo --role-config my_app:maintenance_role
 ```
 
-Follow [Operations](documentation/topics/operations/operations.md#install-and-schedule-maintenance)
-to set the role configuration, run the migration, and supervise the install.
+Apply the migration and supervise an `AshOnetime.Install` that reads the same deployment
+role configuration. Schedule `mix ash_onetime.maintain` or use
+`AshOnetime.Oban.MaintenanceWorker` as described in
+[Operations](documentation/topics/operations/operations.md#install-and-schedule-maintenance).
 
 ## Idempotency example
 
@@ -99,10 +101,12 @@ end
   [Telemetry](documentation/topics/operations/telemetry.md), and
   [Upgrades](documentation/topics/operations/upgrading.md)
 - [Row-level security](documentation/topics/operations/row-level-security.md)
-- [Security model](documentation/topics/security/security-model.md)
+- [Security model](documentation/topics/security/security-model.md) and
+  [Security policy](SECURITY.md)
 
 ## How-to
 
+- [Integration recipes](documentation/how-to/integration-recipes.md)
 - [Payment idempotency](documentation/how-to/payment-idempotency.md) and
   [Webhook deduplication](documentation/how-to/webhook-deduplication.md)
 - [Single-use redemption links](documentation/how-to/single-use-redemption-links.md) and

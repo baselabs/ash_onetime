@@ -11,6 +11,8 @@ if Code.ensure_loaded?(Igniter) do
 
         mix igniter.install ash_onetime --repo MyApp.Repo --role-config my_app:maintenance_role
 
+    The generated migration resolves `--role-config OTP_APP:KEY` and optional
+    `--status-role-config OTP_APP:KEY` from the deployment's application configuration.
     Plug and Oban remain opt-in through `--with-plug` and `--with-oban`. Pass
     `--resource MyApp.MyResource` (repeatable) to wire `AshOnetime.Resource` into a resource
     and scaffold a starter `onetime` block there; per-resource opt-in stays the default.
