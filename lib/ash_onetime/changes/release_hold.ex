@@ -18,9 +18,10 @@ defmodule AshOnetime.Changes.ReleaseHold do
   context to resolve the target as the hold's protected action would. Set `:action` to name that
   action when the resource's hold protections resolve to more than one target.
 
-  The action must run in a READ COMMITTED transaction. Release runs as the caller's role,
-  obeys row security, and commits or rolls back with the settling action. References must
-  be unique within the installation's logical partition (a UUID meets this requirement).
+  The action must run in a READ COMMITTED transaction. Release uses the settling action's
+  timeout, obeys row security as the caller's role, and commits or rolls back with the action.
+  References must be unique within the installation's logical partition (a UUID meets this
+  requirement).
   Update actions using this change must set `require_atomic? false` so Ash runs their
   transactional action hooks.
   """
@@ -49,30 +50,28 @@ defmodule AshOnetime.Changes.ReleaseHold do
 
   @impl true
   def init(options) do
-    if Keyword.keyword?(options) and map_size(Map.new(options)) == length(options) do
-      case Opts.validate(options) do
-        {:ok, %Opts{reference: nil}} ->
-          {:error, "reference must be an attribute or function"}
-
-        {:ok, validated} ->
-          options = Opts.to_options(validated)
-
-          cond do
-            Keyword.fetch(options, :resource) == {:ok, nil} ->
-              {:error, "resource must be a module"}
-
-            Keyword.fetch(options, :action) == {:ok, nil} ->
-              {:error, "action must be an atom"}
-
-            true ->
-              {:ok, options}
-          end
-
-        {:error, error} ->
-          {:error, Exception.message(error)}
-      end
+    with true <- Keyword.keyword?(options) and map_size(Map.new(options)) == length(options),
+         {:ok, validated} <- Opts.validate(options) do
+      validate_names(Opts.to_options(validated))
     else
-      {:error, "ReleaseHold options must be a keyword list with unique keys"}
+      false -> {:error, "ReleaseHold options must be a keyword list with unique keys"}
+      {:error, error} -> {:error, Exception.message(error)}
+    end
+  end
+
+  defp validate_names(options) do
+    cond do
+      is_nil(options[:reference]) ->
+        {:error, "reference must be an attribute or function"}
+
+      Keyword.fetch(options, :resource) == {:ok, nil} ->
+        {:error, "resource must be a module"}
+
+      Keyword.fetch(options, :action) == {:ok, nil} ->
+        {:error, "action must be an atom naming a protected action"}
+
+      true ->
+        {:ok, options}
     end
   end
 

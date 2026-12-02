@@ -94,7 +94,7 @@ defmodule AshOnetime.Codec.ResourceTest do
       classify: AshOnetime.Test.StoreClassifier
     }
 
-    # The production shape: response keys + a protect-only key (as admission.ex:550 threads them).
+    # The production shape: response keys + a protect-only key (as admission.ex:712 threads them).
     trusted = %{limits: [max_response_bytes: 100, max_response_depth: 8, max_key_bytes: 4096]}
 
     assert {:ok, contract} = Response.contract(Account, :create_account, response, trusted)

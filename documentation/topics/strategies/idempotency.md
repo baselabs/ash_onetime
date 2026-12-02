@@ -197,10 +197,10 @@ from the protected resource (default: the settling resource), the settling chang
 and data-layer context, and the type of action that placed the hold. Set `action: :open` to
 identify the protected action when the resource's hold protections resolve to multiple
 installations. DSL protections use the installation's default logical partition.
-The settling action must run transactionally. Update actions using the change must set
-`require_atomic? false` to run Ash's transactional action hooks. Release always runs as the caller's role and
-only releases rows visible under its row security; it never uses SECURITY DEFINER or bypasses
-policies.
+
+The settling action must run in a READ COMMITTED transaction. Update actions using
+the change must set `require_atomic? false` to run Ash's transactional hooks. Release
+uses the settling changeset's timeout and obeys row security as the caller's role.
 
 A settling action on another connection cannot release an uncommitted hold. Coordinate the
 operation's lifecycle so settling happens after admission commits; a zero release count does

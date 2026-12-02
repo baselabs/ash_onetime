@@ -121,9 +121,8 @@ defmodule AshOnetime.Boundary do
   On success returns the appended facts with their assigned `seq` values.
 
   `:tenant` is required and lock keys include it. An Ash changeset supplies the
-  data-layer context and physical tenant for appends inside its action.
-  Optional `:timeout` is forwarded to each SQL statement. The Ash change uses
-  the changeset's timeout.
+  data-layer context and physical tenant for appends inside its action. The optional
+  `:timeout` applies to each SQL statement. The Ash change passes its changeset timeout.
   """
   @spec append_if(
           Ash.Resource.t() | Ash.Changeset.t(),
@@ -133,7 +132,7 @@ defmodule AshOnetime.Boundary do
           keyword()
         ) ::
           {:ok, [fact()]} | {:error, {:context_changed, pos_integer()}} | {:error, Error.t()}
-  def append_if(resource, query, cutoff, facts, options \\ [])
+  def append_if(subject, query, cutoff, facts, options \\ [])
 
   def append_if(subject, query, cutoff, facts, options)
       when (is_atom(subject) or is_struct(subject, Ash.Changeset)) and is_list(options) do
@@ -143,8 +142,9 @@ defmodule AshOnetime.Boundary do
          {:ok, cutoff} <- bounded_cutoff(cutoff),
          {:ok, normalized} <- normalize_facts(facts),
          :ok <- lock_ceiling(validated, normalized),
-         {:ok, target, table} <- resolve(subject, options),
-         target = %{target | query_timeout: options[:timeout]} do
+         {:ok, target, table} <- resolve(subject, options) do
+      target = %{target | query_timeout: options[:timeout]}
+
       Postgres.with_dynamic_repo(target, fn ->
         with :ok <- transaction_preconditions(target) do
           append_under_locks(target, table, tenant, validated, cutoff, normalized)

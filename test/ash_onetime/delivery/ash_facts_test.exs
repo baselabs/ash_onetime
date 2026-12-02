@@ -403,7 +403,7 @@ defmodule AshOnetime.Delivery.AshFactsTest do
         end)
 
       # The executed call returns the stored projection, as a replay would: the action's
-      # `fields` only, in the destroy's `:deleted` state (response.ex:269), so `retired`
+      # `fields` only, in the destroy's `:deleted` state (response.ex:273), so `retired`
       # is not in it. The row below shows the soft destroy kept it, retired.
       assert {:ok, %Resource{id: id, amount: 1} = record, %Delivery{outcome: :executed}} =
                result
