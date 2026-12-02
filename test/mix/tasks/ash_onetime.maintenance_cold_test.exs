@@ -6,11 +6,12 @@ defmodule AshOnetime.MaintenanceColdTest do
   use ExUnit.Case, async: false
 
   alias AshOnetime.Test.StoreCase
+  alias Ecto.Adapters.SQL
 
   test "maintain and live doctor start the install Repo in separate cold VMs" do
     %{schema: schema} = StoreCase.install_store!()
     repo = StoreCase.start_unboxed_repo!()
-    %{rows: [[role]]} = Ecto.Adapters.SQL.query!(repo, "SELECT current_user", [])
+    %{rows: [[role]]} = SQL.query!(repo, "SELECT current_user", [])
 
     for {task, extra, expected} <- [
           {"ash_onetime.maintain", [], "prune ok"},

@@ -66,7 +66,7 @@ defmodule AshOnetime.Resource.Info do
   end
 
   @doc "Returns the maintenance install declared by the resource."
-  def install(resource), do: Spark.Dsl.Extension.get_opt(resource, [:onetime], :install, nil)
+  def install(resource), do: Extension.get_opt(resource, [:onetime], :install, nil)
 
   defp index(resource) do
     Extension.get_persisted(
