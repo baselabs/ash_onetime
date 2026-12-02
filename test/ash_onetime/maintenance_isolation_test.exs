@@ -16,12 +16,12 @@ defmodule AshOnetime.MaintenanceIsolationTest do
 
     install do
       repo Repo
-      prefixes {Application, :fetch_env!, [:ash_onetime, :maintenance_isolation_prefixes]}
-      maintenance_role {:config, :ash_onetime, :maintenance_isolation_role}
+      prefixes({Application, :fetch_env!, [:ash_onetime, :maintenance_isolation_prefixes]})
+      maintenance_role({:config, :ash_onetime, :maintenance_isolation_role})
     end
 
     maintenance do
-      runner :external
+      runner(:external)
     end
   end
 

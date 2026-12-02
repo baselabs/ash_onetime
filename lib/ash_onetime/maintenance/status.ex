@@ -36,8 +36,14 @@ defmodule AshOnetime.Maintenance.Status do
           reason(refused?, :maintenance_overdue) ++
           reason(Date.compare(coverage, ready_floor) == :lt, :partition_coverage) ++
           reason(facts["default_has_rows"] == true, :default_has_rows) ++
-          reason(old?(facts["oldest_cleanup_age_seconds"], settings.overdue_after), :cleanup_backlog) ++
-          reason(old?(facts["oldest_reap_eligible_age_seconds"], settings.overdue_after), :reap_backlog)
+          reason(
+            old?(facts["oldest_cleanup_age_seconds"], settings.overdue_after),
+            :cleanup_backlog
+          ) ++
+          reason(
+            old?(facts["oldest_reap_eligible_age_seconds"], settings.overdue_after),
+            :reap_backlog
+          )
 
       deadlines =
         deadlines ++
@@ -54,7 +60,14 @@ defmodule AshOnetime.Maintenance.Status do
         expires_at: started + Enum.min(deadlines, fn -> refresh_interval(settings) end)
       }
     else
-      _ -> invalid_schema(prefix, if(is_map(checks), do: checks, else: %{}), facts, started, settings)
+      _ ->
+        invalid_schema(
+          prefix,
+          if(is_map(checks), do: checks, else: %{}),
+          facts,
+          started,
+          settings
+        )
     end
   end
 

@@ -298,8 +298,7 @@ defmodule AshOnetime.MutationCheck do
     },
     "recovery-foreign-repo" => %{
       path: "lib/ash_onetime/store/postgres.ex",
-      original:
-        "allowed_repo_name?(override, repo) and owner == {:ok, repo} -> {:ok, instance}",
+      original: "allowed_repo_name?(override, repo) and owner == {:ok, repo} -> {:ok, instance}",
       mutated:
         "(allowed_repo_name?(override, repo) and owner == {:ok, repo}; true) -> {:ok, instance}",
       test: "test/ash_onetime/external_state/claim_recovery_test.exs",
@@ -307,7 +306,8 @@ defmodule AshOnetime.MutationCheck do
       test_name: "foreign Repo module is refused before authorize or a claim read",
       assertion: "assert recovery_error",
       required_failures: [
-        {"foreign Repo module is refused before authorize or a claim read", "assert recovery_error"},
+        {"foreign Repo module is refused before authorize or a claim read",
+         "assert recovery_error"},
         {"foreign Repo instance is refused by PID, by name, and as the dynamic default",
          "assert {:error, %Ash.Error.Invalid{}}"}
       ]
@@ -3254,7 +3254,8 @@ defmodule AshOnetime.MutationCheck do
       mutated: "verdict.expires_at > System.monotonic_time(:millisecond) + 86_400_000",
       test: "test/ash_onetime/maintenance_test.exs",
       tag: "maintenance_verdict_expiry",
-      test_name: "refresh registers schema additions and refuses when its last verified verdict expires",
+      test_name:
+        "refresh registers schema additions and refuses when its last verified verdict expires",
       assertion: "assert %Result{reason: :maintenance_unverified} = Store.claim(target, request)"
     },
     "maintenance-status-role-only" => %{
@@ -3281,12 +3282,14 @@ defmodule AshOnetime.MutationCheck do
       mutated: "if not Install.enforced?() do",
       test: "test/ash_onetime/maintenance_test.exs",
       tag: "maintenance_registration",
-      test_name: "enforced admission binds the actual Repo instance and a live schema registration",
+      test_name:
+        "enforced admission binds the actual Repo instance and a live schema registration",
       assertion: "assert %Result{reason: :maintenance_undeclared} = Store.claim(target, request)"
     },
     "store-statement-timeout" => %{
       path: "lib/ash_onetime/store/postgres.ex",
-      original: "SQL.query(repo, @arm_statement_timeout, [bound], [timeout: remaining] ++ options)",
+      original:
+        "SQL.query(repo, @arm_statement_timeout, [bound], [timeout: remaining] ++ options)",
       mutated:
         ~S|SQL.query(repo, "SELECT 0::bigint, $1::bigint", [bound], [timeout: remaining] ++ options)|,
       test: "test/ash_onetime/store/statement_deadline_test.exs",
@@ -3802,7 +3805,8 @@ defmodule AshOnetime.MutationCheck do
     },
     "signature" => %{
       path: "lib/ash_onetime/token.ex",
-      original: "{:ok, signature} <- custody_sign(custody, token, body_bytes, options[:custody_context]),",
+      original:
+        "{:ok, signature} <- custody_sign(custody, token, body_bytes, options[:custody_context]),",
       mutated:
         "{:ok, signature} <- custody_sign(custody, token, (case body_bytes do <<first, rest::binary>> -> <<Bitwise.bxor(first, 1), rest::binary>> end), options[:custody_context]),",
       test: "test/ash_onetime/token_test.exs",

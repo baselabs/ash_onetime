@@ -43,7 +43,11 @@ for partitioning <- [nil, 2] do
         hold = Generator.render_operation_hold_upgrade(Repo, [])
         logical = Generator.render_logical_partition_upgrade(Repo, [])
         external = Generator.render_external_state_upgrade(Repo, [])
-        maintenance = Generator.render_maintenance_upgrade(Repo, maintenance_role: Migration.role_config(c.maintainer))
+
+        maintenance =
+          Generator.render_maintenance_upgrade(Repo,
+            maintenance_role: Migration.role_config(c.maintainer)
+          )
 
         action =
           if @rule == "operation-hold-rollback-unresolved" do

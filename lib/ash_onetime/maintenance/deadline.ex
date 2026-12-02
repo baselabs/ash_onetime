@@ -69,6 +69,7 @@ defmodule AshOnetime.Maintenance.Deadline do
   end
 
   defp invalid_budget do
-    {:error, Error.new(:invalid_request, "maintenance timeout must leave a positive server bound")}
+    {:error,
+     Error.new(:invalid_request, "maintenance timeout must leave a positive server bound")}
   end
 end

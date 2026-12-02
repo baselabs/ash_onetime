@@ -129,7 +129,8 @@ defmodule AshOnetime.Install do
       settings.runner == :oban and not Code.ensure_loaded?(Oban.Worker) ->
         {:error, "the Oban runner requires Oban"}
 
-      not (settings.every < settings.overdue_after and settings.overdue_after < settings.refuse_after) ->
+      not (settings.every < settings.overdue_after and
+               settings.overdue_after < settings.refuse_after) ->
         {:error, "maintenance requires every < overdue_after < refuse_after"}
 
       settings.runner == :oban and is_nil(AshOnetime.Oban.cron(settings.every)) ->
