@@ -793,6 +793,7 @@ defmodule AshOnetime.Store.RLSPruneTest do
 
     @tag @rls_prune_tier
     @tag rls_prune_gate_identity_mutation: true
+    @tag rls_prune_busy_probe_mutation: true
     test "distinct transactions on the same reader backend let an empty month drop" do
       substrate = rls_substrate!()
       %{prefix: prefix} = install_rls_store!(install_context(substrate))
@@ -1957,5 +1958,50 @@ defmodule AshOnetime.Store.RLSPruneTest do
 
                :checked
              end)
+  end
+
+  @tag @rls_prune_tier
+  test "prune refuses a child owned by another role before observing the parent holder" do
+    substrate = rls_substrate!()
+    %{prefix: prefix} = install_rls_store!(install_context(substrate))
+    child = payload_relation(prefix, partition_name(~D[2026-08-01]))
+    query!(Repo, "ALTER TABLE #{child} OWNER TO #{substrate.app_role}")
+
+    holder = hold_reader!(substrate.owner_repo, prefix)
+    schema = ~s("#{Postgres.routine_schema(prefix)}")
+
+    task =
+      start_maintenance!(substrate.owner_repo, fn ->
+        SQL.query(
+          substrate.owner_repo,
+          "SELECT #{schema}.ash_onetime_prune_payload_partitions(1,5000)",
+          []
+        )
+      end)
+
+    assert {:ok, {:ok, %{rows: [[report]]}}} = Task.yield(task, 1_500)
+    assert %{"dropped" => 0, "kept" => 1, "refusals" => %{"not_owner" => 1}, "blocked" => true} =
+             report
+
+    release_reader!(holder)
+  end
+
+  @tag @rls_prune_tier
+  @tag rls_prune_empty_probe_rollback_mutation: true
+  test "an empty probe releases its child lock before a persistent parent refusal" do
+    substrate = rls_substrate!()
+    %{prefix: prefix} = install_rls_store!(install_context(substrate))
+    holder = hold_reader!(substrate.owner_repo, prefix)
+    put_repo(substrate.owner_repo)
+
+    assert {:ok, :checked} =
+             Repo.transaction(fn ->
+               result = prune_counts!(Postgres.for_repo(Repo, prefix), 100, 1)
+               assert exclusive_child_locks(prefix) == 0
+               assert {:ok, %{payload_partitions_refused: %{lock_unavailable: 1}}} = result
+               :checked
+             end)
+
+    release_reader!(holder)
   end
 end
