@@ -7,6 +7,7 @@ defmodule AshOnetime.Resource.Transformer do
   use Spark.Dsl.Transformer
 
   alias Ash.Resource.Info, as: ResourceInfo
+  alias Ash.Type.NewType
   alias AshOnetime.Codec
   alias AshOnetime.KeySource
   alias AshOnetime.Resource.ContextBoundary
@@ -751,13 +752,32 @@ defmodule AshOnetime.Resource.Transformer do
 
   # V2 checks the declared resource even on the typed response path, where there is
   # no record field projection. Ash initializes `instance_of` without resolving the module.
-  defp returned_value_source(%{
+  defp returned_value_sources(%{
          action: %{type: :action, returns: type, constraints: constraints},
          dsl_state: dsl_state
-       }),
-       do: returned_value_type(type, constraints || [], dsl_state)
+       }) do
+    collect_return_sources([{type, constraints || []}], dsl_state, MapSet.new(), [])
+  end
 
-  defp returned_value_source(%{dsl_state: dsl_state}), do: {:ok, dsl_state}
+  defp returned_value_sources(%{dsl_state: dsl_state}), do: {:ok, [dsl_state]}
+
+  defp collect_return_sources([], _dsl_state, _seen, sources), do: {:ok, sources}
+
+  defp collect_return_sources([{type, constraints} = spec | rest], dsl_state, seen, sources) do
+    # Recursive unions can revisit the same lazy NewType with the same constraints.
+    if MapSet.member?(seen, spec) do
+      collect_return_sources(rest, dsl_state, seen, sources)
+    else
+      seen = MapSet.put(seen, spec)
+
+      case returned_value_type(Ash.Type.get_type(type), constraints, dsl_state) do
+        {:types, members} -> collect_return_sources(members ++ rest, dsl_state, seen, sources)
+        {:ok, source} -> collect_return_sources(rest, dsl_state, seen, [source | sources])
+        :error -> collect_return_sources(rest, dsl_state, seen, sources)
+        {:error, _reason} = error -> error
+      end
+    end
+  end
 
   # rule:executing-only-record-array-return
   defp returned_value_type({:array, type}, constraints, dsl_state),
@@ -768,8 +788,23 @@ defmodule AshOnetime.Resource.Transformer do
   defp returned_value_type(Ash.Type.Struct, constraints, dsl_state),
     do: returned_value_resource(Keyword.get(constraints, :instance_of), dsl_state)
 
-  defp returned_value_type(type, _constraints, dsl_state),
-    do: returned_value_resource(type, dsl_state)
+  defp returned_value_type(Ash.Type.Union, constraints, _dsl_state) do
+    members =
+      for {_name, config} <- Keyword.get(constraints, :types, []) do
+        {config[:type], config[:constraints] || []}
+      end
+
+    {:types, members}
+  end
+
+  defp returned_value_type(type, constraints, dsl_state) do
+    if NewType.new_type?(type) do
+      # Follow the callback one subtype at a time so intermediate types resolve lazy constraints.
+      {:types, [{type.subtype_of(), NewType.constraints(type, constraints)}]}
+    else
+      returned_value_resource(type, dsl_state)
+    end
+  end
 
   defp returned_value_resource(candidate, dsl_state)
        when is_atom(candidate) and not is_nil(candidate) do
@@ -900,9 +935,11 @@ defmodule AshOnetime.Resource.Transformer do
   defp response_fields(_protection), do: []
 
   defp executing_only_field_error(protection, context) do
-    with {:ok, source} <- returned_value_source(context),
+    with {:ok, sources} <- returned_value_sources(context),
          field when not is_nil(field) <-
-           Enum.find(protection.executing_only, &record_field?(&1, source)) do
+           Enum.find(protection.executing_only, fn name ->
+             Enum.any?(sources, &record_field?(name, &1))
+           end) do
       error(
         context.dsl_state,
         protection,

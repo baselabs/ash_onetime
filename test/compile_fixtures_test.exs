@@ -376,6 +376,21 @@ defmodule AshOnetime.CompileFixturesTest do
     executing_only_record_array_attribute:
       {:issue, :executing_only,
        "executing_only name :token names a field of the returned resource"},
+    executing_only_new_type_attribute:
+      {:issue, :executing_only,
+       "executing_only name :token names a field of the returned resource"},
+    executing_only_new_type_array_attribute:
+      {:issue, :executing_only,
+       "executing_only name :token names a field of the returned resource"},
+    executing_only_union_calculation:
+      {:issue, :executing_only,
+       "executing_only name :label names a field of the returned resource"},
+    executing_only_union_array_calculation:
+      {:issue, :executing_only,
+       "executing_only name :label names a field of the returned resource"},
+    executing_only_recursive_union_attribute:
+      {:issue, :executing_only,
+       "executing_only name :token names a field of the returned resource"},
     executing_only_uncompiled_return:
       {:issue, :executing_only,
        "executing_only cannot verify return fields because " <>
@@ -614,13 +629,17 @@ defmodule AshOnetime.CompileFixturesTest do
   end
 
   # The executing-only matrix rejects only what it names: a local producer, an external
-  # effect, and a generic action returning another resource or an embedded value whose
-  # fields the names avoid each compile.
+  # effect, and a generic action whose return fields avoid the names each compile.
   for case_name <- [
         :executing_only_local,
         :executing_only_external,
         :executing_only_returned_generic,
         :executing_only_embedded_generic,
+        :executing_only_new_type_generic,
+        :executing_only_new_type_array_generic,
+        :executing_only_union_generic,
+        :executing_only_union_array_generic,
+        :executing_only_recursive_union_generic,
         :returned_fields
       ] do
     if case_name |> Atom.to_string() |> String.contains?("returned") do

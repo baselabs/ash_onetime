@@ -10,6 +10,8 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased — 2.0.0
 
+- `executing_only` validates return fields through Ash NewTypes, every union member,
+  and arrays of those types.
 - A context-boundary change reads each reference from its declared Ash argument or attribute.
   Missing references refuse the action. Boundary appends, admission, completion and hold release
   forward the changeset timeout to caller-owned SQL. Direct boundary appends accept `:timeout`.
