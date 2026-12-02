@@ -65,21 +65,37 @@ defmodule Mix.Tasks.AshOnetime.Gen.MigrationsTest do
     end
   end
 
-  test "generation preserves every explicit status role", %{temporary: path} do
-    file =
-      GenerateMigrations.run([
-        "--repo",
-        inspect(Repo),
-        "--migrations-path",
-        path,
-        "--status-role",
-        "first_status",
-        "--status-role",
-        "second_status"
-      ])
+  test "explicit status roles are configured outside the generated migration", %{temporary: path} do
+    File.mkdir_p!(path)
 
-    assert File.read!(file) ==
-             GenerateMigrations.render(Repo, status_roles: ["first_status", "second_status"])
+    File.write!(Path.join(path, "mix.exs"), """
+    defmodule Example.MixProject do
+      use Mix.Project
+
+      def project, do: [app: :example, version: "0.1.0"]
+    end
+    """)
+
+    file =
+      File.cd!(path, fn ->
+        GenerateMigrations.run([
+          "--repo",
+          inspect(Repo),
+          "--migrations-path",
+          path,
+          "--status-role",
+          "first_status",
+          "--status-role",
+          "second_status"
+        ])
+      end)
+
+    source = File.read!(file)
+    refute source =~ "first_status"
+    refute source =~ "second_status"
+    assert source =~ "@status_roles_config {:config, :example, :status_roles}"
+    assert Config.Reader.read!(Path.join(path, "config/config.exs"))[:example][:status_roles] ==
+             ["first_status", "second_status"]
   end
 
   test "maintenance generation requires its predecessors and carries role references",
@@ -131,6 +147,10 @@ defmodule Mix.Tasks.AshOnetime.Gen.MigrationsTest do
 
     assert_raise ArgumentError, ~r/config reference/, fn ->
       GenerateMigrations.render(Repo, maintenance_role: "literal")
+    end
+
+    assert_raise ArgumentError, ~r/config reference/, fn ->
+      GenerateMigrations.render(Repo, status_roles: ["literal"])
     end
 
     assert_raise Mix.Error, ~r/already exists/, fn -> GenerateMigrations.run(arguments) end

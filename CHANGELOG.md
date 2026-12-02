@@ -13,7 +13,7 @@ All notable changes to this project are documented in this file.
 - Maintenance status reports capped cleanup and DEFAULT counts, per-store backlog
   ages, and partition coverage on the UTC write calendar. Install refreshes emit
   retention gauges and report when the observation is unavailable.
-- Repeat `--status-role ROLE` to grant additional PostgreSQL roles access to status.
+- Repeat `--status-role ROLE` to configure additional PostgreSQL status readers with Igniter.
 - Prune keeps occupied months without locking the payload parent. Before taking the parent
   lock, prune and roll detect persistent holders of the parent or DEFAULT and report
   `:lock_unavailable`.

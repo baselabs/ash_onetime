@@ -65,7 +65,7 @@ An invalid finite budget is refused before checkout. Regular Store queries also
 reserve that margin and preserve a tighter caller statement timeout. This updates
 the runtime statement bounds in [ADR 0014](0014-durable-external-claims.md).
 
-Generated migrations can resolve role names from `{:config, otp_app, key}` when they
+Generated migrations resolve role names from `{:config, otp_app, key}` when they
 run. The maintainer can execute the maintenance routines. Declared status roles can
 read status. Each schema's verification checks role existence, role membership,
 schema usage, and routine execution privileges against PostgreSQL.

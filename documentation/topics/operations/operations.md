@@ -31,9 +31,10 @@ mix ash_onetime.gen.migrations --repo MyApp.Repo --role-config my_app:maintenanc
 mix ecto.migrate
 ```
 
-You can also repeat `--status-role ROLE` when generating a migration or running the
-installer. Declare the same readers in `status_roles`. The migration grants those roles
-schema usage and execution of the status routine.
+With Igniter available, repeat `--status-role ROLE` to write the current application's
+`:status_roles` configuration during generation or installation. Reference that setting
+in the install declaration. The migration reads the setting when it runs and grants
+those roles schema usage and execution of the status routine.
 
 Reference the same configuration keys in the install module.
 
