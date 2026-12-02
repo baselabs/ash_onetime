@@ -3,11 +3,13 @@
 # SPDX-License-Identifier: MIT
 
 # The gate job (GATE_CLASS edit-computable) of ci.yml, the qualification workflow, with its
-# local composite actions expanded. Work's gate job runs the same steps after its ref refusal. `gate` lists, in order, the run steps a contributor runs before a push;
-# every other run step is CI-only below. This repository compiles and tests only on hosted
+# local composite actions expanded. Work's gate job runs the same steps after its ref refusal.
+# `gate` lists, in order, the run steps a contributor runs before a push; every other run step
+# is CI-only below. This repository compiles and tests only on hosted
 # runners, so any step that runs mix, elixir or erl, or reads runner state, is CI-only.
 
 gate = [
+  "python3 scripts/covering_parity.py check",
   "scripts/toolchain.sh --self-test",
   "pipx run --spec 'reuse[charset-normalizer]==6.3.0' reuse lint -q",
 ]
@@ -19,6 +21,11 @@ setup = [
   "actions/cache/save",
   "actions/upload-artifact",
 ]
+
+[[ci_only]]
+job = "gate"
+step = "Install the workflow parser on hosted runners when needed"
+reason = "Installs an Ubuntu system package on a hosted runner if its system Python lacks PyYAML."
 
 [[ci_only]]
 job = "gate"
