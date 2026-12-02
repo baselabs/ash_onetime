@@ -12,6 +12,8 @@ before starting request nodes on the new dependency.
 
 This guide targets v2.0.0.
 
+This development version is unpublished, and [HexDocs](https://hexdocs.pm/ash_onetime/) covers the published release.
+
 ## Dependencies
 
 Set the AshOnetime requirement and update any direct constraints below the
