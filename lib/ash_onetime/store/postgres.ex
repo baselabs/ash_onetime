@@ -1525,6 +1525,7 @@ defmodule AshOnetime.Store.Postgres do
   defp database_date(target, mode) do
     timestamp = if mode == :external, do: "statement_timestamp()", else: "transaction_timestamp()"
 
+    # rule:completion-partition-clock
     case dispatched_query(target, "SELECT (#{timestamp} AT TIME ZONE 'UTC')::date", []) do
       {:ok, %{rows: [[%Date{} = date]]}} -> {:ok, date}
       {:ok, _result} -> {:error, Result.failure(:store_invariant, :sent, :open)}

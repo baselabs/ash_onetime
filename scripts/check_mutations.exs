@@ -4801,15 +4801,14 @@ defmodule AshOnetime.MutationCheck do
       assertion: "assert {:error, %AshOnetime.Error{code: :store_invariant}} ="
     },
     "completion-partition-clock" => %{
-      path: "lib/ash_onetime/admission.ex",
-      original: ":ok <- validate_claim_state(claim, :complete),",
-      mutated:
-        ":ok <- validate_claim_state(claim, :complete),\n         true <- claim.response_partition == Date.utc_today(),",
+      path: "lib/ash_onetime/store/postgres.ex",
+      original: "\"SELECT (\#{timestamp} AT TIME ZONE 'UTC')::date\"",
+      mutated: "\"SELECT \#{timestamp}::date\"",
       test: "test/ash_onetime/action_transaction_test.exs",
       tag: "completion_partition_clock_mutation",
       test_name:
-        "completion trusts the PostgreSQL transaction date across an application date boundary",
-      assertion: "assert {:ok, :completed} ="
+        "completion dates the payload partition on the UTC calendar under any session TimeZone",
+      assertion: "assert %{rows: [[^utc_date]]} ="
     },
     "completion-state" => %{
       path: "lib/ash_onetime/admission.ex",
