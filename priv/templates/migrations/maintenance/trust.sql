@@ -92,7 +92,8 @@ BEGIN
   LOOP
     root_name := CASE WHEN relation_row.inhparent IS NULL THEN relation_row.relname ELSE relation_row.parent_name END;
     IF root_name NOT IN ('ash_onetime_idempotency_claims','ash_onetime_effect_outcomes','ash_onetime_nonce_claims',
-        'ash_onetime_response_payloads','ash_onetime_maintenance_runs','ash_onetime_external_state_restore') OR
+        'ash_onetime_response_payloads','ash_onetime_maintenance_runs','ash_onetime_external_state_restore',
+        'ash_onetime_nonce_cleanup_bound') OR
       (relation_row.inhparent IS NOT NULL AND (NOT relation_row.relispartition OR
         (SELECT count(*) FROM pg_inherits WHERE inhrelid=relation_row.oid)<>1)) THEN
       RAISE EXCEPTION 'untrusted_dependency: relation set';
@@ -267,7 +268,11 @@ BEGIN
     UNION SELECT m.member FROM scheduled s JOIN pg_auth_members m ON m.roleid=s.oid WHERE m.member<>@owner@
   ), relations AS MATERIALIZED (
     SELECT t::oid AS oid,
-      t NOT IN (@idempotency@::regclass,@nonce@::regclass,@payload@::regclass,@outcomes@::regclass) AND NOT EXISTS (SELECT 1 FROM pg_inherits WHERE inhrelid=t AND inhparent=@outcomes@::regclass) AS owner_only,
+      t NOT IN (@idempotency@::regclass,@nonce@::regclass,@payload@::regclass,@outcomes@::regclass) AND NOT EXISTS (SELECT 1 FROM pg_inherits WHERE inhrelid=t AND inhparent=@outcomes@::regclass)
+        -- Every role may read the nonce cleanup bound. The package ACL audit
+        -- refuses any other non-owner privilege on it.
+        -- rule:trust-nonce-bound-readable
+        AND t<>@bound@::regclass AS owner_only,
       -- rule:trust-outcome-holders
       (t = @outcomes@::regclass OR EXISTS (SELECT 1 FROM pg_inherits WHERE inhrelid=t AND inhparent=@outcomes@::regclass)) AS append_only
     FROM @routines@.ash_onetime_maintenance_relations() t

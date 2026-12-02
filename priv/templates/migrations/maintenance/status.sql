@@ -17,6 +17,7 @@ DECLARE
   external_backlog jsonb;
   held_count bigint;
   held_age bigint;
+  nonce_bound timestamptz;
   default_count bigint;
   default_rows jsonb;
   default_oid oid;
@@ -82,6 +83,7 @@ BEGIN
       ORDER BY retain_until LIMIT 10001
     ) eligible;
     cleanup_age := greatest(idempotency_age,nonce_age);
+    SELECT cutoff INTO nonce_bound FROM @schema@.ash_onetime_nonce_cleanup_bound;
     cleanup_backlog := jsonb_build_object(
       'idempotency',jsonb_build_object('count',least(idempotency_count,10000),
         'capped',idempotency_count>10000,'oldest_age_seconds',idempotency_age),
@@ -138,6 +140,6 @@ BEGIN
     'partition_horizon_days',greatest(coverage_until-database_date,0),
     'default_has_rows',default_count>0,'default_rows',default_rows,'cleanup_backlog',cleanup_backlog,
     'permanent_prune_refusals',coalesce(prune_refusals,'{}')-'lock_unavailable',
-    'external_backlog',external_backlog,
+    'external_backlog',external_backlog,'nonce_cleanup_bound',nonce_bound,
     'held_backlog',jsonb_build_object('held_count',held_count,'oldest_age_seconds',held_age));
 END

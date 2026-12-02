@@ -17,6 +17,9 @@ BEGIN
     WHERE c.oid IN (SELECT @routines@.ash_onetime_maintenance_relations()) AND a.grantee<>c.relowner
       AND (c.oid NOT IN (@idempotency@::regclass,@nonce@::regclass,@payload@::regclass,@outcomes@::regclass) AND NOT EXISTS (SELECT 1 FROM pg_inherits WHERE inhrelid=c.oid AND inhparent=@outcomes@::regclass)
            OR (c.oid<>@outcomes@::regclass AND NOT EXISTS (SELECT 1 FROM pg_inherits WHERE inhrelid=c.oid AND inhparent=@outcomes@::regclass) AND a.privilege_type IN ('TRIGGER','TRUNCATE','REFERENCES','MAINTAIN')))
+      -- Every role may read the nonce cleanup bound; any other grant on it is refused.
+      -- rule:acl-nonce-bound-readable
+      AND NOT (c.oid=@bound@::regclass AND a.privilege_type='SELECT' AND NOT a.is_grantable)
     UNION ALL
     SELECT 1 FROM pg_attribute t JOIN pg_class c ON c.oid=t.attrelid CROSS JOIN LATERAL aclexplode(t.attacl) a
     -- rule:acl-child-column-owner-only

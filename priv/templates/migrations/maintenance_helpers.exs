@@ -109,13 +109,16 @@ defp install_maintenance(mode) when mode in [:fresh, :upgrade] do
       AND p.proname IN ('ash_onetime_cleanup_idempotency','ash_onetime_cleanup_nonce','ash_onetime_reap_idempotency',
         'ash_onetime_cleanup_eligible','ash_onetime_guard_nonce_delete','ash_onetime_guard_idempotency_delete','ash_onetime_guard_idempotency_update','ash_onetime_guard_effect_outcome',
         'ash_onetime_bound_effect_outcome','ash_onetime_claim_visible','ash_onetime_expire_responses',
-        'ash_onetime_maintenance_active','ash_onetime_maintenance_reset_acl')
+        'ash_onetime_maintenance_active','ash_onetime_maintenance_reset_acl','ash_onetime_guard_nonce_bound',
+        'ash_onetime_raise_nonce_cleanup_bound')
       AND p.oid IN (SELECT to_regprocedure(format('%I.%I(%s)',install_schema,x->>'name',x->>'types')) FROM jsonb_array_elements(#{maintenance_literal(Jason.encode!(@maintenance_functions))}::jsonb) x);
     WITH RECURSIVE relations(oid) AS (
       SELECT unnest(ARRAY[format('%I.ash_onetime_idempotency_claims',install_schema)::regclass::oid,
         format('%I.ash_onetime_nonce_claims',install_schema)::regclass::oid,
         format('%I.ash_onetime_response_payloads',install_schema)::regclass::oid,
-        format('%I.ash_onetime_effect_outcomes',install_schema)::regclass::oid])
+        format('%I.ash_onetime_effect_outcomes',install_schema)::regclass::oid,
+        -- A fresh install creates the bound below; an upgrade restores its grants on rollback.
+        to_regclass(format('%I.ash_onetime_nonce_cleanup_bound',install_schema))::oid])
       UNION SELECT i.inhrelid FROM relations r JOIN pg_inherits i ON i.inhparent=r.oid
     ), objects AS (
       SELECT 'table' AS kind,c.oid,0 AS column_number,c.relowner AS owner,
@@ -128,7 +131,8 @@ defp install_maintenance(mode) when mode in [:fresh, :upgrade] do
           AND p.proname IN ('ash_onetime_cleanup_idempotency','ash_onetime_cleanup_nonce','ash_onetime_reap_idempotency',
             'ash_onetime_cleanup_eligible','ash_onetime_guard_nonce_delete','ash_onetime_guard_idempotency_delete','ash_onetime_guard_idempotency_update','ash_onetime_guard_effect_outcome',
         'ash_onetime_bound_effect_outcome','ash_onetime_claim_visible','ash_onetime_expire_responses',
-        'ash_onetime_maintenance_active','ash_onetime_maintenance_reset_acl')
+        'ash_onetime_maintenance_active','ash_onetime_maintenance_reset_acl','ash_onetime_guard_nonce_bound',
+        'ash_onetime_raise_nonce_cleanup_bound')
           AND p.oid IN (SELECT to_regprocedure(format('%I.%I(%s)',install_schema,x->>'name',x->>'types')) FROM jsonb_array_elements(#{maintenance_literal(Jason.encode!(@maintenance_functions))}::jsonb) x)
     ) SELECT coalesce(jsonb_agg(jsonb_build_object('kind',o.kind,'oid',o.oid,'column',o.column_number,'owner',o.owner,
       'grants',coalesce((SELECT jsonb_agg(jsonb_build_object('grantor',a.grantor,'grantee',a.grantee,'privilege',a.privilege_type,'grantable',a.is_grantable))
@@ -142,6 +146,7 @@ defp install_maintenance(mode) when mode in [:fresh, :upgrade] do
     PERFORM set_config('role',owner_name,true);
     IF #{mode == :fresh} THEN
       <%= EEx.eval_file(Path.join([__DIR__, "external_state", "restore.sql"]), fragment: :create) %>
+      <%= EEx.eval_file(Path.join([__DIR__, "maintenance", "nonce_bound.sql"]), fragment: :create) %>
     END IF;
     -- rule:private-routine-schema
     EXECUTE format('REVOKE ALL PRIVILEGES ON SCHEMA %I FROM PUBLIC',routine_schema);
@@ -238,6 +243,7 @@ defp install_maintenance(mode) when mode in [:fresh, :upgrade] do
         '@payload@',quote_literal(format('%I.ash_onetime_response_payloads',install_schema))),
         '@edges@',edge_query);
       routine_body := replace(routine_body,'@outcomes@',quote_literal(format('%I.ash_onetime_effect_outcomes',install_schema)));
+      routine_body := replace(routine_body,'@bound@',quote_literal(format('%I.ash_onetime_nonce_cleanup_bound',install_schema)));
       routine_body := replace(replace(replace(routine_body,'@routines@',format('%I',routine_schema)),
         '@routine_schema_name@',quote_literal(routine_schema)),'@maintenance@',maintenance_oid::text);
       -- rule:install-routine-security
@@ -304,6 +310,9 @@ defp install_maintenance(mode) when mode in [:fresh, :upgrade] do
         (target.oid NOT IN (format('%I.ash_onetime_idempotency_claims',install_schema)::regclass,
           format('%I.ash_onetime_nonce_claims',install_schema)::regclass,format('%I.ash_onetime_response_payloads',install_schema)::regclass,format('%I.ash_onetime_effect_outcomes',install_schema)::regclass) AND NOT EXISTS (SELECT 1 FROM pg_inherits WHERE inhrelid=target.oid AND inhparent=format('%I.ash_onetime_effect_outcomes',install_schema)::regclass))::boolean);
     END LOOP;
+    -- The ACL reset leaves the bound owner-only; every runtime role reads it during admission.
+    -- rule:install-nonce-bound-public-read
+    EXECUTE format('GRANT SELECT ON TABLE %I.ash_onetime_nonce_cleanup_bound TO PUBLIC',install_schema);
     IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=format('%I.ash_onetime_nonce_claims',install_schema)::regclass AND tgname='ash_onetime_nonce_delete_guard') THEN
       EXECUTE format('CREATE TRIGGER ash_onetime_nonce_delete_guard BEFORE DELETE ON %I.ash_onetime_nonce_claims FOR EACH ROW EXECUTE FUNCTION %I.ash_onetime_guard_nonce_delete()',install_schema,routine_schema);
       -- rule:M-firing-nonce
@@ -311,6 +320,9 @@ defp install_maintenance(mode) when mode in [:fresh, :upgrade] do
       EXECUTE format('CREATE TRIGGER ash_onetime_idempotency_delete_guard BEFORE DELETE ON %I.ash_onetime_idempotency_claims FOR EACH ROW EXECUTE FUNCTION %I.ash_onetime_guard_idempotency_delete()',install_schema,routine_schema);
       -- rule:M-firing-claims
       EXECUTE format('ALTER TABLE %I.ash_onetime_idempotency_claims ENABLE ALWAYS TRIGGER ash_onetime_idempotency_delete_guard',install_schema);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=format('%I.ash_onetime_nonce_cleanup_bound',install_schema)::regclass AND tgname='ash_onetime_nonce_bound_guard') THEN
+      <%= EEx.eval_file(Path.join([__DIR__, "maintenance", "nonce_bound.sql"]), fragment: :trigger) %>
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=format('%I.ash_onetime_effect_outcomes',install_schema)::regclass AND tgname='ash_onetime_effect_outcome_guard') THEN
       <%= EEx.eval_file(Path.join([__DIR__, "external_state", "outcomes.sql"]), fragment: :triggers) %>

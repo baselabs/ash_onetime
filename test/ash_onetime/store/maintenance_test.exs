@@ -2129,7 +2129,7 @@ defmodule AshOnetime.Store.MaintenanceTest do
   @tag routine_lock_catalog_mutation: true
   test "top-level routines pin lock_timeout and statement helpers inherit it", c do
     inside =
-      ~w(ash_onetime_cleanup_eligible ash_onetime_guard_idempotency_delete ash_onetime_guard_nonce_delete ash_onetime_guard_idempotency_update ash_onetime_bound_effect_outcome ash_onetime_claim_visible ash_onetime_maintenance_active ash_onetime_guard_effect_outcome)
+      ~w(ash_onetime_cleanup_eligible ash_onetime_guard_idempotency_delete ash_onetime_guard_nonce_delete ash_onetime_guard_nonce_bound ash_onetime_guard_idempotency_update ash_onetime_bound_effect_outcome ash_onetime_claim_visible ash_onetime_maintenance_active ash_onetime_guard_effect_outcome)
 
     rows =
       SQL.query!(
@@ -6076,6 +6076,7 @@ defmodule AshOnetime.Store.MaintenanceTest do
     do: [
       {"ash_onetime_cleanup_idempotency", "100"},
       {"ash_onetime_cleanup_nonce", "100"},
+      {"ash_onetime_raise_nonce_cleanup_bound", "'2000-01-01 00:00:00+00'::timestamptz"},
       {"ash_onetime_reap_idempotency", "100,86400"},
       {"ash_onetime_expire_responses", "100"},
       {"ash_onetime_prune_payload_partitions", "8,2000"},
@@ -6098,6 +6099,7 @@ defmodule AshOnetime.Store.MaintenanceTest do
         "ash_onetime_expire_",
         "ash_onetime_roll_",
         "ash_onetime_prune_",
+        "ash_onetime_raise_",
         "ash_onetime_guard_",
         "ash_onetime_maintenance_"
       ]) and name != "ash_onetime_maintenance_runs"

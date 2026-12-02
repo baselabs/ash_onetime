@@ -1,5 +1,5 @@
 <%
-runtime_names = ~w(ash_onetime_cleanup_eligible ash_onetime_guard_idempotency_delete ash_onetime_guard_nonce_delete ash_onetime_guard_idempotency_update ash_onetime_guard_effect_outcome ash_onetime_bound_effect_outcome ash_onetime_claim_visible ash_onetime_maintenance_active ash_onetime_maintenance_reset_acl ash_onetime_expire_responses ash_onetime_cleanup_idempotency ash_onetime_cleanup_nonce ash_onetime_reap_idempotency)
+runtime_names = ~w(ash_onetime_cleanup_eligible ash_onetime_guard_idempotency_delete ash_onetime_guard_nonce_delete ash_onetime_guard_nonce_bound ash_onetime_guard_idempotency_update ash_onetime_guard_effect_outcome ash_onetime_bound_effect_outcome ash_onetime_claim_visible ash_onetime_maintenance_active ash_onetime_maintenance_reset_acl ash_onetime_expire_responses ash_onetime_cleanup_idempotency ash_onetime_cleanup_nonce ash_onetime_raise_nonce_cleanup_bound ash_onetime_reap_idempotency)
 historical_names = ~w(ash_onetime_maintenance_normalize ash_onetime_maintenance_shape ash_onetime_maintenance_reference)
 previous_names = ~w(ash_onetime_cleanup_eligible ash_onetime_guard_idempotency_delete ash_onetime_guard_nonce_delete ash_onetime_cleanup_idempotency ash_onetime_cleanup_nonce ash_onetime_reap_idempotency)
 %>
@@ -129,6 +129,7 @@ defmodule <%= inspect(module) %> do
         EXECUTE format('DROP FUNCTION %I.%I(%s)',scratch_schema,routine->>'name',routine->>'types');
       END LOOP;
       <%= EEx.eval_file(Path.join([__DIR__, "external_state", "restore.sql"]), fragment: :create) %>
+      <%= EEx.eval_file(Path.join([__DIR__, "maintenance", "nonce_bound.sql"]), fragment: :create) %>
       -- rule:external-journal-capture
       INSERT INTO #{q("ash_onetime_external_state_restore")}
         (routine_identity,definition,owner_oid,configuration,security_definer,grants)
@@ -283,6 +284,8 @@ defmodule <%= inspect(module) %> do
       -- Maintenance rollback can leave a journal policy bound to maintenance_active.
       -- All snapshots have been replayed; drop the journal before that helper.
       DROP TABLE #{q("ash_onetime_external_state_restore")};
+      -- The 1.x routines restored above never read the nonce cleanup bound.
+      DROP TABLE #{q("ash_onetime_nonce_cleanup_bound")};
       FOR routine IN SELECT r FROM jsonb_array_elements(#{maintenance_literal(Jason.encode!(@external_functions))}::jsonb) r
         WHERE r->>'name' NOT IN (SELECT jsonb_array_elements_text(#{maintenance_literal(Jason.encode!(@previous_names))}::jsonb)) LOOP
         EXECUTE format('DROP FUNCTION %I.%I(%s)',install_schema,routine->>'name',routine->>'types');
@@ -319,6 +322,7 @@ defmodule <%= inspect(module) %> do
         routine_body := replace(replace(replace(routine_body,'@payload@',quote_literal(format('%I.ash_onetime_response_payloads',install_schema))),
           '@idempotency@',quote_literal(format('%I.ash_onetime_idempotency_claims',install_schema))),
           '@nonce@',quote_literal(format('%I.ash_onetime_nonce_claims',install_schema)));
+        routine_body := replace(routine_body,'@bound@',quote_literal(format('%I.ash_onetime_nonce_cleanup_bound',install_schema)));
         -- rule:external-routine-security
         EXECUTE format('CREATE OR REPLACE FUNCTION %I.%I(%s) RETURNS %s LANGUAGE %s %s SECURITY %s %s AS %L',
           routine_schema,routine->>'name',routine->>'args',routine->>'result',routine->>'language',
@@ -337,9 +341,11 @@ defmodule <%= inspect(module) %> do
       END LOOP;
       <%= EEx.eval_file(Path.join([__DIR__, "external_state", "claims.sql"]), fragment: :trigger_attachment) %>
       <%= EEx.eval_file(Path.join([__DIR__, "external_state", "outcomes.sql"]), fragment: :triggers) %>
+      <%= EEx.eval_file(Path.join([__DIR__, "maintenance", "nonce_bound.sql"]), fragment: :trigger) %>
       FOR target IN WITH RECURSIVE relations(oid) AS (
         SELECT c.oid FROM pg_class c WHERE c.relnamespace=(SELECT oid FROM pg_namespace WHERE nspname=install_schema)
-          AND c.relname IN ('ash_onetime_idempotency_claims','ash_onetime_nonce_claims','ash_onetime_response_payloads','ash_onetime_effect_outcomes','ash_onetime_external_state_restore')
+          AND c.relname IN ('ash_onetime_idempotency_claims','ash_onetime_nonce_claims','ash_onetime_response_payloads','ash_onetime_effect_outcomes','ash_onetime_external_state_restore',
+            'ash_onetime_nonce_cleanup_bound')
         UNION SELECT i.inhrelid FROM pg_inherits i JOIN relations r ON r.oid=i.inhparent
       ) SELECT oid FROM relations LOOP
         EXECUTE format('

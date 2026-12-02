@@ -314,7 +314,7 @@ defmodule AshOnetime.NonceRetentionTest do
                  |> Task.await(5_000)
                end)
     after
-      age_row(prefix, 1_000)
+      age_row(prefix, 100_000)
       SQL.query!(Repo, ~s(DELETE FROM "#{prefix}".ash_onetime_nonce_claims), [])
       Repo.put_dynamic_repo(previous)
     end

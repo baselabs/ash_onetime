@@ -11359,6 +11359,428 @@ defmodule AshOnetime.MutationCheck do
                      assertion_line: 23
                    }
                  ]
+               },
+               "nonce-admission-swept-bound" => %{
+                 path: "lib/ash_onetime/store/postgres.ex",
+                 original: "WHERE $9::timestamptz > bound.cutoff",
+                 mutated: "WHERE true",
+                 test: "test/ash_onetime/nonce_cleanup_bound_test.exs",
+                 tag: "nonce_admission_swept_mutation",
+                 test_name:
+                   "a proof whose claim cleanup removed early is refused, not admitted again",
+                 assertion:
+                   "assert {:ok, {:error, %Error{code: :invalid_nonce_window}}} = spend(options)"
+               },
+               "nonce-admission-swept-classification" => %{
+                 path: "lib/ash_onetime/store/postgres.ex",
+                 original: "$9::timestamptz > bound.cutoff,",
+                 mutated: "true,",
+                 test: "test/ash_onetime/nonce_cleanup_bound_test.exs",
+                 tag: "nonce_admission_swept_mutation",
+                 test_name:
+                   "a proof whose claim cleanup removed early is refused, not admitted again",
+                 assertion:
+                   "assert {:ok, {:error, %Error{code: :invalid_nonce_window}}} = spend(options)"
+               },
+               "nonce-swept-refusal" => %{
+                 path: "lib/ash_onetime/store/postgres.ex",
+                 original: "{:ok, swept_claim} -> collision_result(target, swept_claim)",
+                 mutated:
+                   "{:ok, _swept_claim} -> Result.failure(:invalid_nonce_window, :sent, :open)",
+                 test: "test/ash_onetime/nonce_cleanup_bound_test.exs",
+                 tag: "nonce_swept_collision_mutation",
+                 test_name: "a proof at or before the bound whose claim remains is a collision",
+                 assertion:
+                   "assert {:ok, {:error, %Error{code: :nonce_already_used}}} = spend(options)"
+               },
+               "nonce-admission-bound-lock" => %{
+                 path: "lib/ash_onetime/store/postgres.ex",
+                 original:
+                   "pg_catalog.pg_advisory_xact_lock_shared(\#{@nonce_bound_lock_class}, bound.tableoid::integer)",
+                 mutated:
+                   "pg_catalog.pg_advisory_xact_lock_shared(\#{@nonce_bound_lock_class}, 0)",
+                 test: "test/ash_onetime/nonce_cleanup_bound_test.exs",
+                 tag: "nonce_admission_bound_lock_mutation",
+                 test_name:
+                   "an admission racing cleanup waits for its commit and refuses the swept proof",
+                 assertion: "Task.await(replay"
+               },
+               "installed-nonce-cleanup-bound" => %{
+                 path: "lib/ash_onetime/store/postgres.ex",
+                 original: "AND to_regclass($3::text) IS NOT NULL",
+                 mutated: "AND (to_regclass($3::text) IS NOT NULL OR true)",
+                 test: "test/ash_onetime/nonce_cleanup_bound_test.exs",
+                 tag: "installed_nonce_cleanup_bound_mutation",
+                 test_name:
+                   "a store without the nonce cleanup bound refuses admission as an install mismatch",
+                 assertion: "reason: :install_mismatch"
+               },
+               "doctor-nonce-cleanup-bound" => %{
+                 path: "lib/mix/tasks/ash_onetime.doctor.ex",
+                 original:
+                   "AND to_regclass(format('%I.ash_onetime_nonce_cleanup_bound',$1::text)) IS NOT NULL",
+                 mutated: "AND true",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_test.exs",
+                 tag: "enforcement_doctor_nonce_cleanup_bound_mutation",
+                 test_name: "plain: doctor refuses a missing nonce cleanup bound",
+                 assertion: "assert_raise Mix.Error",
+                 required_failures: [
+                   %{
+                     test_name: "plain: doctor refuses a missing nonce cleanup bound",
+                     assertion: "assert_raise Mix.Error"
+                   },
+                   %{
+                     test_name: "2: doctor refuses a missing nonce cleanup bound",
+                     assertion: "assert_raise Mix.Error"
+                   }
+                 ]
+               },
+               "nonce-bound-singleton" => %{
+                 path: "priv/templates/migrations/maintenance/nonce_bound.sql",
+                 original: "    CHECK (singleton),",
+                 mutated: "    CHECK (true),",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_test.exs",
+                 tag: "enforcement_nonce_bound_shape_mutation",
+                 test_name: "plain: the nonce cleanup bound holds exactly one row",
+                 assertion: "insert_bound(c, false)",
+                 required_failures: [
+                   %{
+                     test_name: "plain: the nonce cleanup bound holds exactly one row",
+                     assertion: "insert_bound(c, false)"
+                   },
+                   %{
+                     test_name: "2: the nonce cleanup bound holds exactly one row",
+                     assertion: "insert_bound(c, false)"
+                   }
+                 ]
+               },
+               "nonce-bound-primary-key" => %{
+                 path: "priv/templates/migrations/maintenance/nonce_bound.sql",
+                 original: "  , PRIMARY KEY (singleton)",
+                 mutated: "  , UNIQUE (cutoff)",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_test.exs",
+                 tag: "enforcement_nonce_bound_shape_mutation",
+                 test_name: "plain: the nonce cleanup bound holds exactly one row",
+                 assertion: "insert_bound(c, true)",
+                 required_failures: [
+                   %{
+                     test_name: "plain: the nonce cleanup bound holds exactly one row",
+                     assertion: "insert_bound(c, true)"
+                   },
+                   %{
+                     test_name: "2: the nonce cleanup bound holds exactly one row",
+                     assertion: "insert_bound(c, true)"
+                   }
+                 ]
+               },
+               "nonce-bound-install-cutoff" => %{
+                 path: "priv/templates/migrations/maintenance/nonce_bound.sql",
+                 original: "VALUES (transaction_timestamp())',install_schema);",
+                 mutated:
+                   "VALUES (transaction_timestamp() - interval ''100 years'')',install_schema);",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_upgrade_test.exs",
+                 tag: "enforcement_nonce_bound_upgrade_mutation",
+                 test_name: "plain: the 1.x upgrade creates a readable nonce cleanup bound",
+                 assertion: "assert DateTime.compare(installed, before) != :lt",
+                 required_failures: [
+                   %{
+                     test_name: "plain: the 1.x upgrade creates a readable nonce cleanup bound",
+                     assertion: "assert DateTime.compare(installed, before) != :lt"
+                   },
+                   %{
+                     test_name: "2: the 1.x upgrade creates a readable nonce cleanup bound",
+                     assertion: "assert DateTime.compare(installed, before) != :lt"
+                   }
+                 ]
+               },
+               "nonce-bound-acl-revoke" => %{
+                 path: "priv/templates/migrations/maintenance/nonce_bound.sql",
+                 original:
+                   "EXECUTE format('REVOKE ALL PRIVILEGES ON TABLE %I.ash_onetime_nonce_cleanup_bound FROM %s CASCADE',install_schema,",
+                 mutated:
+                   "EXECUTE format('REVOKE TRIGGER ON TABLE %I.ash_onetime_nonce_cleanup_bound FROM %s CASCADE',install_schema,",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_upgrade_test.exs",
+                 tag: "enforcement_nonce_bound_upgrade_mutation",
+                 test_name: "plain: the 1.x upgrade creates a readable nonce cleanup bound",
+                 assertion: "[c.runtime, bound, \"INSERT,UPDATE,DELETE\"]",
+                 required_failures: [
+                   %{
+                     test_name: "plain: the 1.x upgrade creates a readable nonce cleanup bound",
+                     assertion: "[c.runtime, bound, \"INSERT,UPDATE,DELETE\"]"
+                   },
+                   %{
+                     test_name: "2: the 1.x upgrade creates a readable nonce cleanup bound",
+                     assertion: "[c.runtime, bound, \"INSERT,UPDATE,DELETE\"]"
+                   }
+                 ]
+               },
+               "nonce-bound-public-read" => %{
+                 path: "priv/templates/migrations/maintenance/nonce_bound.sql",
+                 original:
+                   "EXECUTE format('GRANT SELECT ON TABLE %I.ash_onetime_nonce_cleanup_bound TO PUBLIC',install_schema);",
+                 mutated:
+                   "EXECUTE format('SELECT 1 FROM %I.ash_onetime_nonce_cleanup_bound',install_schema);",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_upgrade_test.exs",
+                 tag: "enforcement_nonce_bound_upgrade_mutation",
+                 test_name: "plain: the 1.x upgrade creates a readable nonce cleanup bound",
+                 assertion: "[c.runtime, bound, \"SELECT\"]",
+                 required_failures: [
+                   %{
+                     test_name: "plain: the 1.x upgrade creates a readable nonce cleanup bound",
+                     assertion: "[c.runtime, bound, \"SELECT\"]"
+                   },
+                   %{
+                     test_name: "2: the 1.x upgrade creates a readable nonce cleanup bound",
+                     assertion: "[c.runtime, bound, \"SELECT\"]"
+                   }
+                 ]
+               },
+               "install-nonce-bound-public-read" => %{
+                 path: "priv/templates/migrations/maintenance_helpers.exs",
+                 original:
+                   "EXECUTE format('GRANT SELECT ON TABLE %I.ash_onetime_nonce_cleanup_bound TO PUBLIC',install_schema);",
+                 mutated:
+                   "EXECUTE format('SELECT 1 FROM %I.ash_onetime_nonce_cleanup_bound',install_schema);",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_test.exs",
+                 tag: "enforcement_install_nonce_bound_public_read_mutation",
+                 test_name:
+                   "plain: runtime roles read the nonce cleanup bound and cannot write it",
+                 assertion: "assert {:ok, %{rows: [[%DateTime{}]]}} =",
+                 required_failures: [
+                   %{
+                     test_name:
+                       "plain: runtime roles read the nonce cleanup bound and cannot write it",
+                     assertion: "assert {:ok, %{rows: [[%DateTime{}]]}} ="
+                   },
+                   %{
+                     test_name:
+                       "2: runtime roles read the nonce cleanup bound and cannot write it",
+                     assertion: "assert {:ok, %{rows: [[%DateTime{}]]}} ="
+                   }
+                 ]
+               },
+               "nonce-bound-always-guard" => %{
+                 path: "priv/templates/migrations/maintenance/nonce_bound.sql",
+                 original:
+                   "EXECUTE format('ALTER TABLE %I.ash_onetime_nonce_cleanup_bound ENABLE ALWAYS TRIGGER ash_onetime_nonce_bound_guard',install_schema);",
+                 mutated:
+                   "EXECUTE format('ALTER TABLE %I.ash_onetime_nonce_cleanup_bound ENABLE TRIGGER ash_onetime_nonce_bound_guard',install_schema);",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_test.exs",
+                 tag: "enforcement_nonce_bound_always_guard_mutation",
+                 test_name: "plain: replica mode cannot lower the nonce cleanup bound",
+                 assertion: "SET cutoff = cutoff - interval '1 second'",
+                 required_failures: [
+                   %{
+                     test_name: "plain: replica mode cannot lower the nonce cleanup bound",
+                     assertion: "SET cutoff = cutoff - interval '1 second'"
+                   },
+                   %{
+                     test_name: "2: replica mode cannot lower the nonce cleanup bound",
+                     assertion: "SET cutoff = cutoff - interval '1 second'"
+                   }
+                 ]
+               },
+               "nonce-bound-delete-refusal" => %{
+                 path: "priv/templates/migrations/maintenance/guard_nonce_bound.sql",
+                 original:
+                   "RAISE EXCEPTION 'nonce cleanup bound cannot be removed' USING ERRCODE = '23514';",
+                 mutated: "RETURN OLD;",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_test.exs",
+                 tag: "enforcement_nonce_bound_delete_refusal_mutation",
+                 test_name: "plain: the nonce cleanup bound cannot be deleted",
+                 assertion: "\"DELETE FROM \#{bound(c)}\"",
+                 required_failures: [
+                   %{
+                     test_name: "plain: the nonce cleanup bound cannot be deleted",
+                     assertion: "\"DELETE FROM \#{bound(c)}\""
+                   },
+                   %{
+                     test_name: "2: the nonce cleanup bound cannot be deleted",
+                     assertion: "\"DELETE FROM \#{bound(c)}\""
+                   }
+                 ]
+               },
+               "nonce-bound-update-lock" => %{
+                 path: "priv/templates/migrations/maintenance/guard_nonce_bound.sql",
+                 original:
+                   "PERFORM pg_catalog.pg_advisory_xact_lock(1095716418, TG_RELID::integer);",
+                 mutated: "PERFORM 1;",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_test.exs",
+                 tag: "enforcement_nonce_bound_update_lock_mutation",
+                 test_name: "plain: an admission holding the bound key delays a bound update",
+                 assertion: "pg_code: \"55P03\"",
+                 required_failures: [
+                   %{
+                     test_name: "plain: an admission holding the bound key delays a bound update",
+                     assertion: "pg_code: \"55P03\""
+                   },
+                   %{
+                     test_name: "2: an admission holding the bound key delays a bound update",
+                     assertion: "pg_code: \"55P03\""
+                   }
+                 ]
+               },
+               "nonce-bound-monotonic" => %{
+                 path: "priv/templates/migrations/maintenance/guard_nonce_bound.sql",
+                 original:
+                   "RAISE EXCEPTION 'nonce cleanup bound cannot move backwards' USING ERRCODE = '23514';",
+                 mutated: "NULL;",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_test.exs",
+                 tag: "enforcement_nonce_bound_monotonic_mutation",
+                 test_name: "plain: the nonce cleanup bound never moves backwards",
+                 assertion: "SET cutoff = cutoff - interval '1 second'",
+                 required_failures: [
+                   %{
+                     test_name: "plain: the nonce cleanup bound never moves backwards",
+                     assertion: "SET cutoff = cutoff - interval '1 second'"
+                   },
+                   %{
+                     test_name: "2: the nonce cleanup bound never moves backwards",
+                     assertion: "SET cutoff = cutoff - interval '1 second'"
+                   }
+                 ]
+               },
+               "nonce-bound-handover-arguments" => %{
+                 path: "priv/templates/migrations/maintenance/raise_nonce_bound.sql",
+                 original:
+                   "RAISE EXCEPTION 'invalid nonce cleanup bound' USING ERRCODE = '22023';",
+                 mutated: "NULL;",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_test.exs",
+                 tag: "enforcement_nonce_bound_handover_arguments_mutation",
+                 test_name: "plain: the bound handover refuses missing and infinite cutoffs",
+                 assertion: "pg_code: \"22023\"",
+                 required_failures: [
+                   %{
+                     test_name: "plain: the bound handover refuses missing and infinite cutoffs",
+                     assertion: "pg_code: \"22023\""
+                   },
+                   %{
+                     test_name: "2: the bound handover refuses missing and infinite cutoffs",
+                     assertion: "pg_code: \"22023\""
+                   }
+                 ]
+               },
+               "nonce-bound-handover-only" => %{
+                 path: "priv/templates/migrations/maintenance/raise_nonce_bound.sql",
+                 original: "SET cutoff = greatest(cutoff, handover)",
+                 mutated: "SET cutoff = handover",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_test.exs",
+                 tag: "enforcement_nonce_bound_handover_only_mutation",
+                 test_name: "plain: the bound handover never lowers the bound",
+                 assertion: "rows: [[^before]]",
+                 required_failures: [
+                   %{
+                     test_name: "plain: the bound handover never lowers the bound",
+                     assertion: "rows: [[^before]]"
+                   },
+                   %{
+                     test_name: "2: the bound handover never lowers the bound",
+                     assertion: "rows: [[^before]]"
+                   }
+                 ]
+               },
+               "nonce-cleanup-bound-advance" => %{
+                 path: "priv/templates/migrations/maintenance/cleanup_nonce.sql",
+                 original: "SET cutoff = greatest(cutoff, transaction_timestamp())",
+                 mutated: "SET cutoff = cutoff",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_test.exs",
+                 tag: "enforcement_nonce_cleanup_bound_advance_mutation",
+                 test_name: "plain: nonce cleanup moves the bound on an empty batch",
+                 assertion: "assert DateTime.compare(cutoff(c), before) == :gt",
+                 required_failures: [
+                   %{
+                     test_name: "plain: nonce cleanup moves the bound on an empty batch",
+                     assertion: "assert DateTime.compare(cutoff(c), before) == :gt"
+                   },
+                   %{
+                     test_name: "2: nonce cleanup moves the bound on an empty batch",
+                     assertion: "assert DateTime.compare(cutoff(c), before) == :gt"
+                   }
+                 ]
+               },
+               "nonce-guard-swept-bound" => %{
+                 path: "priv/templates/migrations/maintenance/guard_nonce.sql",
+                 original:
+                   "RAISE EXCEPTION 'nonce claim is above the nonce cleanup bound' USING ERRCODE = '23514';",
+                 mutated: "NULL;",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_test.exs",
+                 tag: "enforcement_nonce_guard_swept_bound_mutation",
+                 test_name: "plain: a nonce claim above the bound cannot be deleted directly",
+                 assertion: "message: \"nonce claim is above the nonce cleanup bound\"",
+                 required_failures: [
+                   %{
+                     test_name: "plain: a nonce claim above the bound cannot be deleted directly",
+                     assertion: "message: \"nonce claim is above the nonce cleanup bound\""
+                   },
+                   %{
+                     test_name: "2: a nonce claim above the bound cannot be deleted directly",
+                     assertion: "message: \"nonce claim is above the nonce cleanup bound\""
+                   }
+                 ]
+               },
+               "reference-always-nonce-bound" => %{
+                 path: "priv/templates/migrations/maintenance/reference.sql",
+                 original:
+                   "EXECUTE format('ALTER TABLE %s ENABLE ALWAYS TRIGGER ash_onetime_nonce_bound_guard',relation_oid::regclass);",
+                 mutated:
+                   "EXECUTE format('ALTER TABLE %s ENABLE TRIGGER ash_onetime_nonce_bound_guard',relation_oid::regclass);",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_test.exs",
+                 tag: "enforcement_reference_always_nonce_bound_mutation",
+                 test_name: "plain: the reference shape authenticates the nonce cleanup bound",
+                 assertion: "assert reference[\"ash_onetime_nonce_cleanup_bound\"] == actual",
+                 required_failures: [
+                   %{
+                     test_name:
+                       "plain: the reference shape authenticates the nonce cleanup bound",
+                     assertion: "assert reference[\"ash_onetime_nonce_cleanup_bound\"] == actual"
+                   },
+                   %{
+                     test_name: "2: the reference shape authenticates the nonce cleanup bound",
+                     assertion: "assert reference[\"ash_onetime_nonce_cleanup_bound\"] == actual"
+                   }
+                 ]
+               },
+               "trust-nonce-bound-readable" => %{
+                 path: "priv/templates/migrations/maintenance/trust.sql",
+                 original: "AND t<>@bound@::regclass AS owner_only,",
+                 mutated: "AS owner_only,",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_install_test.exs",
+                 tag: "enforcement_trust_nonce_bound_readable_mutation",
+                 test_name: "plain: install trusts a nonce cleanup bound every role can read",
+                 assertion: "assert result == :ok",
+                 required_failures: [
+                   %{
+                     test_name: "plain: install trusts a nonce cleanup bound every role can read",
+                     assertion: "assert result == :ok"
+                   },
+                   %{
+                     test_name: "2: install trusts a nonce cleanup bound every role can read",
+                     assertion: "assert result == :ok"
+                   }
+                 ]
+               },
+               "acl-nonce-bound-readable" => %{
+                 path: "priv/templates/migrations/maintenance/acl.sql",
+                 original:
+                   "AND NOT (c.oid=@bound@::regclass AND a.privilege_type='SELECT' AND NOT a.is_grantable)",
+                 mutated: "AND NOT (c.oid=@bound@::regclass AND NOT a.is_grantable)",
+                 test: "test/ash_onetime/external_state/nonce_cleanup_bound_install_test.exs",
+                 tag: "enforcement_acl_nonce_bound_readable_mutation",
+                 test_name:
+                   "plain: the package ACL refuses a write grant on the nonce cleanup bound",
+                 assertion: "\"acl\" => false",
+                 required_failures: [
+                   %{
+                     test_name:
+                       "plain: the package ACL refuses a write grant on the nonce cleanup bound",
+                     assertion: "\"acl\" => false"
+                   },
+                   %{
+                     test_name:
+                       "2: the package ACL refuses a write grant on the nonce cleanup bound",
+                     assertion: "\"acl\" => false"
+                   }
+                 ]
                }
              })
 

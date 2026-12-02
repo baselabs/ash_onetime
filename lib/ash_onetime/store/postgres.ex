@@ -48,6 +48,9 @@ defmodule AshOnetime.Store.Postgres do
   # rule:operation-hash-completion
   @completion_key_predicate "logical_partition = $4 AND operation_hash = $5 AND scope_hash = $6 AND key_hash = $7"
 
+  # Nonce cleanup takes this class with the bound relation's OID exclusively; admission shares it.
+  @nonce_bound_lock_class 0x414F4E42
+
   defmodule Target do
     @moduledoc false
 
@@ -1191,6 +1194,19 @@ defmodule AshOnetime.Store.Postgres do
 
   defp resolve_insert(_target, _request, {:error, %Result{} = result}, _attempt), do: result
 
+  defp resolve_insert(target, request, :swept, _attempt), do: swept_nonce_result(target, request)
+
+  # Cleanup may already have removed the claim of a proof whose cleanup deadline is at or before
+  # the bound. A claim that remains still classifies the replay as a collision.
+  # rule:nonce-swept-refusal
+  defp swept_nonce_result(target, request) do
+    case select_nonce_for_replay(target, request) do
+      {:ok, swept_claim} -> collision_result(target, swept_claim)
+      {:error, :missing} -> Result.failure(:invalid_nonce_window, :sent, :open)
+      {:error, %Result{} = result} -> result
+    end
+  end
+
   # rule:collision-nonce
   defp collision_result(_target, %Claim{strategy: :one_time_nonce} = claim),
     do: Result.success(:collision, claim: claim)
@@ -1282,39 +1298,82 @@ defmodule AshOnetime.Store.Postgres do
          %Request{strategy: :one_time_nonce} = request,
          aggregate
        ) do
+    # Compare the proof's own cleanup deadline, not the stored retention: the stored value is
+    # raised to the database clock and would admit a replay after a clock correction.
     sql = """
-    INSERT INTO #{relation(target, "ash_onetime_nonce_claims")}
-      (id, logical_partition, operation_hash, scope_hash, key_hash, issued_at, expires_at, verifier_id,
-       admitted_at, retain_until, inserted_at)
-    VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8,
-            transaction_timestamp(),
-            GREATEST(
-              $9::timestamptz,
-              transaction_timestamp() + (#{AshOnetime.Window.cleanup_skew_margin_seconds()} * interval '1 second')
-            ),
-            transaction_timestamp())
-    ON CONFLICT DO NOTHING
-    RETURNING id, logical_partition, operation_hash, scope_hash, key_hash, issued_at, expires_at, verifier_id,
-              admitted_at, retain_until, inserted_at
+    WITH bound AS (
+      SELECT cutoff FROM #{relation(target, "ash_onetime_nonce_cleanup_bound")}
+    ), inserted AS (
+      INSERT INTO #{relation(target, "ash_onetime_nonce_claims")}
+        (id, logical_partition, operation_hash, scope_hash, key_hash, issued_at, expires_at, verifier_id,
+         admitted_at, retain_until, inserted_at)
+      SELECT $1::uuid, $2::text, $3::bytea, $4::bytea, $5::bytea, $6::timestamptz, $7::timestamptz, $8::text,
+             transaction_timestamp(),
+             GREATEST(
+               $9::timestamptz,
+               transaction_timestamp() + (#{AshOnetime.Window.cleanup_skew_margin_seconds()} * interval '1 second')
+             ),
+             transaction_timestamp()
+      FROM bound
+      -- rule:nonce-admission-swept-bound
+      WHERE $9::timestamptz > bound.cutoff
+      ON CONFLICT DO NOTHING
+      RETURNING id, logical_partition, operation_hash, scope_hash, key_hash, issued_at, expires_at, verifier_id,
+                admitted_at, retain_until, inserted_at
+    )
+    SELECT
+      -- rule:nonce-admission-swept-classification
+      $9::timestamptz > bound.cutoff,
+      inserted.*
+    FROM bound LEFT JOIN inserted ON true
     """
 
-    query_claim(
-      target,
-      sql,
-      [
-        dump_uuid(request.id),
-        target.logical_partition,
-        request.operation_hash,
-        request.scope_hash,
-        request.key_hash,
-        aggregate.issued_at,
-        aggregate.expires_at,
-        aggregate.verifier_id,
-        aggregate.cleanup_after
-      ],
-      :one_time_nonce
-    )
+    parameters = [
+      dump_uuid(request.id),
+      target.logical_partition,
+      request.operation_hash,
+      request.scope_hash,
+      request.key_hash,
+      aggregate.issued_at,
+      aggregate.expires_at,
+      aggregate.verifier_id,
+      aggregate.cleanup_after
+    ]
+
+    with :ok <- share_cleanup_bound(target) do
+      nonce_insert_result(dispatched_query(target, sql, parameters))
+    end
   end
+
+  # Cleanup raises the bound under the same key, held exclusively until it commits its deletes.
+  # Holding the key shared before the insert statement starts means that statement's snapshot
+  # already sees every committed raise; a deletion still in flight cannot be waited out unseen.
+  defp share_cleanup_bound(target) do
+    sql = """
+    SELECT
+      -- rule:nonce-admission-bound-lock
+      pg_catalog.pg_advisory_xact_lock_shared(#{@nonce_bound_lock_class}, bound.tableoid::integer)
+    FROM #{relation(target, "ash_onetime_nonce_cleanup_bound")} AS bound
+    """
+
+    case dispatched_query(target, sql, []) do
+      {:ok, %{num_rows: 1}} -> :ok
+      {:ok, _result} -> {:error, Result.failure(:store_invariant, :sent, :open)}
+      {:error, %Result{} = result} -> {:error, result}
+    end
+  end
+
+  defp nonce_insert_result({:ok, %{num_rows: 1, rows: [[true, nil | _absent]]}}), do: :conflict
+
+  defp nonce_insert_result({:ok, %{num_rows: 1, rows: [[true | row]]}}),
+    do: {:ok, decode_claim(:one_time_nonce, row)}
+
+  defp nonce_insert_result({:ok, %{num_rows: 1, rows: [[false | _absent]]}}), do: :swept
+
+  defp nonce_insert_result({:ok, _result}),
+    do: {:error, Result.failure(:store_invariant, :sent, :open)}
+
+  defp nonce_insert_result({:error, %Result{} = result}), do: {:error, result}
 
   defp query_claim(target, sql, parameters, strategy) do
     case dispatched_query(target, sql, parameters) do
@@ -2199,6 +2258,8 @@ defmodule AshOnetime.Store.Postgres do
   defp installed_external_state(target) do
     sql = """
     SELECT count(*) = 10 AND to_regclass($2::text) IS NOT NULL
+      -- rule:installed-nonce-cleanup-bound
+      AND to_regclass($3::text) IS NOT NULL
     FROM pg_catalog.pg_attribute
     WHERE attrelid = to_regclass($1::text) AND NOT attisdropped
       AND attname IN ('hold_reference', 'effect_local', 'effect_attempt',
@@ -2209,7 +2270,8 @@ defmodule AshOnetime.Store.Postgres do
 
     case dispatched_query(target, sql, [
            relation(target, "ash_onetime_idempotency_claims"),
-           relation(target, "ash_onetime_effect_outcomes")
+           relation(target, "ash_onetime_effect_outcomes"),
+           relation(target, "ash_onetime_nonce_cleanup_bound")
          ]) do
       {:ok, %{rows: [[true]]}} -> :ok
       {:ok, _} -> {:error, Result.failure(:install_mismatch, :sent, :open)}

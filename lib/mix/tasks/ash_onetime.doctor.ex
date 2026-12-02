@@ -179,6 +179,8 @@ defmodule Mix.Tasks.AshOnetime.Doctor do
     AND to_regclass(format('%I.ash_onetime_effect_outcomes',$1::text)) IS NOT NULL
     -- rule:doctor-rollback-journal
     AND to_regclass(format('%I.ash_onetime_external_state_restore',$1::text)) IS NOT NULL
+    -- rule:doctor-nonce-cleanup-bound
+    AND to_regclass(format('%I.ash_onetime_nonce_cleanup_bound',$1::text)) IS NOT NULL
     AND (SELECT count(*)=4 FROM pg_constraint k
       WHERE k.conrelid=to_regclass(format('%I.ash_onetime_idempotency_claims',$1::text))
         AND k.convalidated AND k.conname IN ('ash_onetime_idempotency_claims_effect_check',
@@ -411,7 +413,8 @@ defmodule Mix.Tasks.AshOnetime.Doctor do
       {Map.get(facts, :operation_hold, false),
        "operation-hold column, validated check, indexes, and functions current"},
       {Map.get(facts, :external_state, false),
-       "external-state columns, checks, outcome relation and rollback journal current"},
+       "external-state columns, checks, outcome relation, rollback journal and nonce cleanup " <>
+         "bound current"},
       {facts.payload_table, "ash_onetime_response_payloads table present"},
       {facts.default_partition, "ash_onetime_response_payloads_default partition present"},
       {MapSet.new(facts.functions) == MapSet.new(@expected_functions),

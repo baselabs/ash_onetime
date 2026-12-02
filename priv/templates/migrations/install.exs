@@ -159,6 +159,7 @@ defmodule <%= inspect(module) %> do
     execute("DROP TABLE IF EXISTS #{q("ash_onetime_response_payloads")} CASCADE")
     execute("DROP TABLE IF EXISTS #{q("ash_onetime_maintenance_runs")} CASCADE")
     execute("DROP TABLE IF EXISTS #{q("ash_onetime_external_state_restore")} CASCADE")
+    execute("DROP TABLE IF EXISTS #{q("ash_onetime_nonce_cleanup_bound")} CASCADE")
     for routine <- @maintenance_functions do
       execute("DROP FUNCTION IF EXISTS #{rq(routine.name)}(#{routine.args})")
     end

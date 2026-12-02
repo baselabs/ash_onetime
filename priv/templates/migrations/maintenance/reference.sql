@@ -1,7 +1,8 @@
 DECLARE
   reference_prefix text := 'aor_' || pg_backend_pid() || '_';
   roots text[] := ARRAY['ash_onetime_idempotency_claims','ash_onetime_nonce_claims',
-    'ash_onetime_response_payloads','ash_onetime_maintenance_runs','ash_onetime_effect_outcomes','ash_onetime_external_state_restore'];
+    'ash_onetime_response_payloads','ash_onetime_maintenance_runs','ash_onetime_effect_outcomes','ash_onetime_external_state_restore',
+    'ash_onetime_nonce_cleanup_bound'];
   ddl text;
   statement text;
   root text;
@@ -59,6 +60,10 @@ BEGIN
       EXECUTE format('CREATE TRIGGER ash_onetime_idempotency_update_guard BEFORE INSERT OR UPDATE ON %s FOR EACH ROW EXECUTE FUNCTION %I.ash_onetime_guard_idempotency_update()',relation_oid::regclass,@routine_schema_name@);
       -- rule:reference-always-claim-update
       EXECUTE format('ALTER TABLE %s ENABLE ALWAYS TRIGGER ash_onetime_idempotency_update_guard',relation_oid::regclass);
+    ELSIF root='ash_onetime_nonce_cleanup_bound' THEN
+      EXECUTE format('CREATE TRIGGER ash_onetime_nonce_bound_guard BEFORE UPDATE OR DELETE ON %s FOR EACH ROW EXECUTE FUNCTION %I.ash_onetime_guard_nonce_bound()',relation_oid::regclass,@routine_schema_name@);
+      -- rule:reference-always-nonce-bound
+      EXECUTE format('ALTER TABLE %s ENABLE ALWAYS TRIGGER ash_onetime_nonce_bound_guard',relation_oid::regclass);
     ELSIF root='ash_onetime_effect_outcomes' THEN
       EXECUTE format('CREATE TRIGGER ash_onetime_effect_outcome_guard BEFORE UPDATE OR DELETE ON %s FOR EACH ROW EXECUTE FUNCTION %I.ash_onetime_guard_effect_outcome()',relation_oid::regclass,@routine_schema_name@);
       -- rule:reference-always-outcome-guard

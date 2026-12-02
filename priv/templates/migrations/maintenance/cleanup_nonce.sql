@@ -1,5 +1,6 @@
 DECLARE
   deleted_count bigint;
+  swept_through timestamptz;
   previous_setting text := current_setting('ash_onetime.maintenance', true);
 BEGIN
   IF batch_size IS NULL OR batch_size < 1 OR batch_size > 10000 THEN
@@ -12,6 +13,14 @@ BEGIN
   PERFORM @routines@.ash_onetime_maintenance_trust();
 <% end %>
   PERFORM set_config('ash_onetime.maintenance', 'on', true);
+  -- Move the bound up to this batch's eligibility cutoff before deleting,
+  -- even when nothing is eligible. Admission refuses proofs at or before it.
+  -- The bound key comes before the bound row and the claim rows.
+  PERFORM pg_catalog.pg_advisory_xact_lock(1095716418, @bound@::regclass::oid::integer);
+  UPDATE @schema@.ash_onetime_nonce_cleanup_bound
+  -- rule:nonce-cleanup-bound-advance
+  SET cutoff = greatest(cutoff, transaction_timestamp())
+  RETURNING cutoff INTO STRICT swept_through;
   WITH candidates AS (
     SELECT logical_partition, operation_hash, id FROM @schema@.ash_onetime_nonce_claims
     WHERE @routines@.ash_onetime_cleanup_eligible(retain_until::timestamptz)
