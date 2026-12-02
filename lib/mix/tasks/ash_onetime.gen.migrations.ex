@@ -368,13 +368,16 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
 
   defp parse_role_ref!(nil), do: nil
 
+  # The deployment supplies this setting when the migration runs, so the key need not exist yet.
+  # Two bounded identifiers from the developer's own command line create at most two atoms.
+  # sobelow_skip ["DOS.StringToAtom"]
   defp parse_role_ref!(value) do
-    case String.split(value, ":", parts: 2) do
-      [app, key] when byte_size(app) in 1..128 and byte_size(key) in 1..128 ->
-        {:config, String.to_atom(app), String.to_atom(key)}
-
-      _ ->
-        Mix.raise("role config must be an OTP_APP:KEY reference")
+    with [app, key] <- String.split(value, ":", parts: 2),
+         true <- byte_size(app) in 1..128 and byte_size(key) in 1..128,
+         true <- app =~ ~r/\A[a-z][a-z0-9_]*\z/ and key =~ ~r/\A[a-z_][a-zA-Z0-9_]*\z/ do
+      {:config, String.to_atom(app), String.to_atom(key)}
+    else
+      _ -> Mix.raise("role config must be an OTP_APP:KEY reference")
     end
   end
 
