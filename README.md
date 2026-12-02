@@ -115,8 +115,7 @@ end
 
 ## Compatibility
 
-Elixir `~> 1.20`, Erlang/OTP 28 and 29, Ash 3.38.1 to below 4.0.0, and PostgreSQL 17 and 18.
-See [Compatibility and security floors](documentation/topics/security/compatibility-and-security-floors.md).
+See [Compatibility and security floors](documentation/topics/security/compatibility-and-security-floors.md) for supported runtimes and dependencies.
 
 ## License
 

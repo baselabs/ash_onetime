@@ -247,17 +247,17 @@ A value is delivered only after its effect has committed. `deliver/2` refuses to
 an open transaction (`:executing_only_in_transaction`), because a transaction it does not own
 can roll back after the value was returned, and a retry under the same key would then
 deliver a second one. After Ash returns success, `deliver/2` reads the store's committed
-completion for its own claim and granted attempt, outside any transaction, and opens the
-value only when that completion exists. A later attempt's completion cannot authorize a
-rolled-back attempt's envelope. When it does not (for example, an `after_transaction` hook turned a
-rolled-back action into success), the call returns `:executing_only_lost` with no value.
+completion for its own claim and attempt outside any transaction. It opens the value only
+when that completion exists. An `after_transaction` hook can report success after a rollback.
+With no confirmed completion, the call returns `:executing_only_lost` with no value.
+
 For a local transactional effect, rollback also undoes the effect and its claim; a retry
 under the same key can execute and deliver a fresh value. An external peer may already
 have committed its effect before the local rollback. The committed processing claim then
 remains: a retry recovers the peer's existing effect with no value. An unavailable or
 uncertain completion read proves neither rollback nor absence of an external effect.
 Reconcile through the external-effect recovery protocol; a committed effect's lost value
-cannot be re-derived. Revoke what it granted and reissue under a new key.
+cannot be re-derived. Revoke the associated credential and reissue under a new key.
 
 The proven limit: code in your own action pipeline that is handed the built changeset or
 input before the package's entry and outside the action's transaction (a
@@ -278,7 +278,5 @@ Outside the guarantees: the producer that creates the value, the caller after th
 code with access to the running node. Live introspection of the VM (`Process.info/2` with
 `:backtrace`, a crash dump, a debugger, a heap read before the garbage collector reclaims
 it) can read any term of any process, the value included; this is the
-trusted-runtime boundary, and it stays open. A value lost after its transaction committed is lost
-for good: no path re-derives it, so the remedy is to revoke what it granted and reissue under
-a new key. Any other way to observe the value, or to receive it twice, is a defect: report it
-as a security issue.
+trusted-runtime boundary, and it stays open. Report any other way to observe the value or
+receive it twice as a security issue.

@@ -77,6 +77,7 @@ end)
 
 `append_if/5` runs in the caller's open PostgreSQL `READ COMMITTED` transaction.
 It locks the query and fact tags in sorted order, checks the cutoff, and appends.
+Pass `timeout: milliseconds` to set the timeout for each SQL statement.
 On `{:error, {:context_changed, max_seq}}`, read the facts again and make a fresh decision.
 
 ## Create actions
@@ -84,7 +85,7 @@ On `{:error, {:context_changed, max_seq}}`, read the facts again and make a fres
 `AshOnetime.Boundary.Change` places the same append on a create action. Query leaves
 and tenant can be literals or `{:argument, name}` and `{:attribute, name}` references.
 Cutoff and facts use references. Each reference reads its declared source. A missing
-value refuses the action. Supply an authorized `:account_id` in this example. The change
+reference returns `:invalid_request`. Supply an authorized `:account_id` here. The change
 uses the changeset's AshPostgres target and forwards its timeout to the SQL statements.
 
 ```elixir

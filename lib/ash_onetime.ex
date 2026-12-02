@@ -70,8 +70,8 @@ defmodule AshOnetime do
   transactional rollback undoes the local effect and claim, so a retry can execute and
   deliver a fresh value. An external peer can commit before the local rollback; retry
   then recovers the existing peer effect with no value. An unavailable completion read
-  proves no absence; reconcile through external recovery. A committed effect's lost
-  value cannot be re-derived: revoke what it granted and reissue under a new key.
+  leaves the outcome uncertain. Reconcile through external recovery. If the committed
+  effect's value is lost, revoke the associated credential and reissue under a new key.
   """
   @spec deliver(Ash.Changeset.t() | Ash.ActionInput.t(), keyword()) ::
           {:ok, term(), AshOnetime.Delivery.t()}

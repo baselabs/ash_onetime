@@ -16,10 +16,12 @@ terminal and never executes again.
 
 For local effects, PostgreSQL claims admission inside the Ash action's existing transaction.
 The unique constraint decides concurrent races; there is no admission pre-read. The effect,
-claim, encoded response, and response digest commit or roll back together. A completed retry
-loads authoritative claim metadata and bytes, validates codec, digest, fingerprint, and
-locator identity, then reconstructs the declared Ash return type without running the action,
-notifications, or unsafe lifecycle hooks again.
+claim, encoded response, and response digest commit or roll back together. Caller-owned SQL
+for admission and completion uses the changeset timeout.
+
+A completed retry loads authoritative claim metadata and bytes, validates codec, digest,
+fingerprint, and locator identity, then reconstructs the declared Ash return type without
+running the action, notifications, or unsafe lifecycle hooks again.
 
 Actions with the same key remain independent when their resource/action identity differs.
 Actions with the same operation and key remain independent when their explicit scope differs.
@@ -114,15 +116,15 @@ end
 - Call `deliver/2` outside any transaction. Inside one it is refused with
   `:executing_only_in_transaction` before anything runs, because a transaction it does not
   own could roll back after the value was returned.
-- A value opens only after the store holds the committed completion of this call's claim
-  and granted attempt. A later recovery attempt cannot authorize an earlier envelope.
+- A value opens only when the store confirms committed completion for this call's claim
+  and attempt.
   A missing or uncertain completion returns `:executing_only_lost` with no value, even
   if a hook reported success. Local transactional rollback undoes the local effect and
   claim, so a retry can execute and deliver a fresh value. An external peer can commit
   before the local rollback; retry then recovers the existing effect with no value.
   An unavailable completion read proves no absence: reconcile through external recovery.
-- A value lost after its transaction committed is lost for good. No path re-derives it:
-  revoke what it granted and reissue under a new key.
+- If a value is lost after its transaction commits, revoke the associated credential and
+  reissue under a new key.
 
 See [Security](../security/security-model.md#executing-only-values) for the guarantees and their limit, and
 [Errors](../../reference/errors.md) for the codes.
@@ -194,9 +196,10 @@ change {AshOnetime.Changes.ReleaseHold,
 
 The reference comes from the action's result record. The change resolves the installation
 from the protected resource (default: the settling resource), the settling changeset's tenant
-and data-layer context, and the type of action that placed the hold. Set `action: :open` to
-identify the protected action when the resource's hold protections resolve to multiple
-installations. DSL protections use the installation's default logical partition.
+and data-layer context, and the type of action that placed the hold. This includes a trusted
+data-layer schema override on a protected create. Set `action: :open` when the protected
+resource's hold declarations resolve to multiple targets. DSL protections use the
+installation's default logical partition.
 
 The settling action must run in a READ COMMITTED transaction. Update actions using
 the change must set `require_atomic? false` to run Ash's transactional hooks. Release

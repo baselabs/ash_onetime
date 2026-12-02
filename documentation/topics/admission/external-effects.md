@@ -80,7 +80,8 @@ outcome record, the processing claim still needs reconciliation.
 
 Size the action transaction and the repository pool for the commit worker's separate
 checkout, claim-lock wait, peer deadlines, and finalization. An ambiguous execute
-can consume two peer deadlines. The committed-claim worker has a 30-second deadline.
+can consume two peer deadlines. Caller-owned changeset SQL uses the changeset timeout.
+The committed-claim worker has its own 30-second deadline.
 
 ## Values for the executing caller
 
@@ -91,20 +92,24 @@ Recovery returns the peer result without those values. See
 
 ## Recovery by claim ID
 
-Declare a transactional generic Ash action using `AshOnetime.Recovery.Run`, with a
-`:uuid` argument named `claim_id` and `allow_nil?: false`. Return an
-`AshOnetime.Recovery.Result`. Bind the action and your
-`AshOnetime.RecoveryContext` module inside the protection's `recovery` block. A separate
-optional `pending` action uses `AshOnetime.Recovery.Pending` and returns a
-`AshOnetime.Recovery.Page`. Declare a non-null `:integer` argument named `limit`
-with `min: 1` and `max: 100` constraints, and a `:string` argument named `after`.
+Declare a generic Ash action using `AshOnetime.Recovery.Run`, with a `:uuid` argument
+named `claim_id` and `allow_nil?: false`. Return an `AshOnetime.Recovery.Result`. Bind
+the action and your `AshOnetime.RecoveryContext` module in the protection's `recovery` block.
+
+An optional `pending` action uses `AshOnetime.Recovery.Pending` and returns an
+`AshOnetime.Recovery.Page`. It takes a non-null `:integer` argument named `limit` with
+`min: 1` and `max: 100` constraints, and a `:string` argument named `after`. Set
+`transaction? true` on both actions and pass `protection: :capture` to their runners
+when `:capture` is the protected action.
 
 `AshOnetime.recover_claim/4` runs the declared action with Ash authorization. The
 library checks the stored ownership and trusted tenant before admitting an attempt.
-`AshOnetime.Recovery.state/4` reads the ledger without granting an attempt. Use
-`AshOnetime.Recovery.pending/3` with its opaque cursor to page the authorized work.
-A cursor is scoped to the operation and tenant. It can expire after retention removes
-its anchor.
+
+`AshOnetime.Recovery.state/4` reads the ledger without contacting the peer or admitting
+another attempt. Use `AshOnetime.Recovery.pending/3` to scan a bounded window of up to
+`limit` claims (default 25). Pass the page's opaque `next` cursor as `after`, even when
+`ids` is empty. The cursor is scoped to the operation and tenant. Its anchor can age out
+of retention.
 
 ```elixir
 opts = [actor: actor, tenant: tenant]
@@ -113,9 +118,11 @@ opts = [actor: actor, tenant: tenant]
 {:ok, recovered} = AshOnetime.recover_claim(MyApp.Charge, :capture, claim_id, opts)
 ```
 
-Implement `AshOnetime.RecoveryContext.capture/2` with the minimum ownership and effect
-facts needed for recovery. Keep secrets out of the binding. Use `authorize/2` to
-check its ownership and `finalize/3` to finish the local effect after recovery.
+Use `AshOnetime.RecoveryContext.capture/2` to record the minimum ownership and context
+facts needed for recovery, including the actor's stable owner identifier. The binding
+digest covers those captured facts, the tenant, and the admitted response contract.
+Keep secrets out of the binding. Use `authorize/2` to verify ownership against the
+current actor and `finalize/3` to finish the local effect.
 
 For an actor allowed to run recovery, an undeclared recovery protection and an
 absent or invisible claim all return `:claim_not_found`. Ash can refuse access to
@@ -134,11 +141,15 @@ The caller, grant, and outcome connections all use the selected instance.
 
 The adapter's `recover/3` receives `AshOnetime.RecoveryInput` with the admitted binding
 and current attempt. A proven result can complete through the application action that
-finalizes the effect. An absent peer result records `:absent_proven`. An unknown result
-or a failed finalization leaves the claim open. Only an original-key retry can proceed
-from proven absence to execution.
+finalizes the effect. An absent peer result records `:absent_proven` for this attempt.
+An unknown result or a failed finalization leaves the claim open. Only an original-key
+retry can proceed from proven absence to execution.
 
-[Run the reconciliation example](../../livebooks/external-recovery.livemd).
+The ledger reports `:unresolved`, `:held`, `:absent_proven`, or `:finalized`. A completed
+claim takes precedence over attempt outcomes. A successful recovery of a finalized claim
+returns its stored response projection while a state read omits it. See the
+[reconciliation example](../../livebooks/external-recovery.livemd) and
+[ADR 0015](https://github.com/baselabs/ash_onetime/blob/main/docs/adr/0015-claim-recovery-and-delivery.md).
 
 ## Response retention and holds
 

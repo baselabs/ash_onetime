@@ -92,7 +92,11 @@ without changing `max_age` acceptance; it defaults to `max_age` and cannot be sm
 transaction with `AshOnetime.Changes.ReleaseHold`; see [Idempotency](../topics/strategies/idempotency.md#keep-an-open-operations-record).
 `external_effect` is idempotency-only and requires a recoverable
 adapter; its pre-peer claim lock serializes concurrent same-key retries
-(`external_lock_timeout_ms` defaults to 2,000 ms).
+(`external_lock_timeout_ms` defaults to 2,000 ms). The optional `recovery` block
+declares the Ash actions for [recovery by claim ID](../topics/admission/external-effects.md#recovery-by-claim-id).
+
+Protected generic Reactor actions use Ash's native runner and input verification. The
+verification runs after resource compilation so a Reactor step can reference that resource.
 
 Compile-time validation rejects read or nontransactional actions, duplicate protections,
 empty scope, missing references, reserved verification inputs, unsafe replay callbacks,
