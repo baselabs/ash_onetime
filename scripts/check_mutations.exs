@@ -2293,7 +2293,7 @@ defmodule AshOnetime.MutationCheck do
       assertion: "assert doctor_refusal(c)",
       mutated:
         "    WHERE n.nspname=$1 AND (c.relname=ANY($2) OR EXISTS (\n      SELECT 1 FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_proc p ON p.oid=t.tgfoid\n      WHERE t.tgrelid=c.oid AND p.proname='ash_onetime_fact_append_only' AND p.pronamespace=n.oid))",
-      assertion_line: 1323
+      assertion_line: 1324
     },
     "M-complete-restore" => %{
       path: "lib/ash_onetime/store/postgres.ex",
@@ -2391,7 +2391,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "external completion restarts exact elapsed retention across the next backward DST change",
       assertion: "assert SQL.query!",
-      assertion_line: 727,
+      assertion_line: 728,
       required_failures:
         for direction <- ["forward", "backward"] do
           %{
@@ -2399,7 +2399,7 @@ defmodule AshOnetime.MutationCheck do
               "external completion restarts exact elapsed retention across the next #{direction} DST change",
             assertion:
               if(direction == "forward", do: "assert {:ok, result}", else: "assert SQL.query!"),
-            assertion_line: if(direction == "forward", do: 686, else: 722)
+            assertion_line: if(direction == "forward", do: 692, else: 728)
           }
         end
     },
@@ -2705,7 +2705,7 @@ defmodule AshOnetime.MutationCheck do
       original: "unless is_binary(expected) and String.trim(hostname) == expected do",
       mutated: "unless true do",
       test: "test/ash_onetime/store/maintenance_test.exs",
-      assertion_line: 1617,
+      assertion_line: 1618,
       tag: "effective_cluster_isolation_mutation",
       test_name: "cluster grant isolation refuses an unproven server",
       assertion: "Expected exception RuntimeError"
@@ -2718,7 +2718,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "effective_cluster_isolation_mutation",
       test_name: "cluster grant isolation refuses an unproven server",
       assertion: "assert_raise RuntimeError",
-      assertion_line: 1632
+      assertion_line: 1633
     },
     "claim-load-payload-timeout-restore" => %{
       path: "lib/ash_onetime/store/postgres.ex",
@@ -2741,7 +2741,7 @@ defmodule AshOnetime.MutationCheck do
         "SELECT stays refused because existing children do not share root RLS and policies",
       assertion: "refute scalar(",
       mutated: "OR false AND has_any_column_privilege(holder.oid,t.oid,",
-      assertion_line: 1996
+      assertion_line: 1997
     },
     "maintenance-effective-relation-authority" => %{
       tag: "enforcement_table_authority_predicate_mutation",
@@ -2953,7 +2953,7 @@ defmodule AshOnetime.MutationCheck do
       assertion: "assert_raise Postgrex.Error",
       mutated:
         "-- rule:maintenance-upgrade-reference\n    IF jsonb_array_length(old_functions)=0 THEN",
-      assertion_line: 2093
+      assertion_line: 2094
     },
     "maintenance-shape-type" => %{
       path: "priv/templates/migrations/maintenance/shape.sql",
@@ -3274,7 +3274,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "retention_caps",
       test_name: "status distinguishes exactly ten thousand from a capped backlog",
       assertion: ~S|assert facts["default_rows"] == %{"count" => 10_000, "capped" => false}|,
-      assertion_line: 2892
+      assertion_line: 2908
     },
     "status-idempotency-cap" => %{
       path: "priv/templates/migrations/maintenance/status.sql",
@@ -3285,7 +3285,7 @@ defmodule AshOnetime.MutationCheck do
       test_name: "status distinguishes exactly ten thousand from a capped backlog",
       assertion:
         ~S|assert %{"count" => 10_000, "capped" => false} = facts["cleanup_backlog"][store]|,
-      assertion_line: 2895
+      assertion_line: 2911
     },
     "status-nonce-cap" => %{
       path: "priv/templates/migrations/maintenance/status.sql",
@@ -3296,7 +3296,7 @@ defmodule AshOnetime.MutationCheck do
       test_name: "status distinguishes exactly ten thousand from a capped backlog",
       assertion:
         ~S|assert %{"count" => 10_000, "capped" => false} = facts["cleanup_backlog"][store]|,
-      assertion_line: 2895
+      assertion_line: 2911
     },
     "status-retention-cutoff" => %{
       path: "priv/templates/migrations/maintenance/status.sql",
@@ -3309,7 +3309,7 @@ defmodule AshOnetime.MutationCheck do
       test_name: "status matches cleanup eligibility and excludes the exact retention boundary",
       assertion:
         ~S|assert facts["cleanup_backlog"]["idempotency"] == retention_count(1, false, 172_800)|,
-      assertion_line: 2868
+      assertion_line: 2882
     },
     "status-nonce-retention-cutoff" => %{
       path: "priv/templates/migrations/maintenance/status.sql",
@@ -3322,7 +3322,7 @@ defmodule AshOnetime.MutationCheck do
       test_name: "status matches cleanup eligibility and excludes the exact retention boundary",
       assertion:
         ~S|assert facts["cleanup_backlog"]["nonce"] == retention_count(2, false, 172_801)|,
-      assertion_line: 2869
+      assertion_line: 2885
     },
     "status-contiguous-coverage" => %{
       path: "priv/templates/migrations/maintenance/status.sql",
@@ -3332,7 +3332,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "retention_calendar",
       test_name: "status stops at partition gaps and shares the write calendar across TimeZones",
       assertion: ~S|assert facts["coverage_until"] == Date.to_iso8601(coverage)|,
-      assertion_line: 2954
+      assertion_line: 2970
     },
     "maintenance-budget-floor" => %{
       path: "lib/ash_onetime/maintenance/deadline.ex",
