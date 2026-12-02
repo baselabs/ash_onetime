@@ -4085,12 +4085,22 @@ defmodule AshOnetime.MutationCheck do
     },
     "maintenance-step-lock-waits" => %{
       path: "lib/ash_onetime/store/postgres.ex",
-      original: "pg_catalog.pg_try_advisory_xact_lock($1::integer, parent.oid::integer)",
-      mutated: "pg_catalog.pg_advisory_xact_lock($1::integer, parent.oid::integer) IS NOT NULL",
+      original: ~S|pg_try_advisory_xact_lock($1::integer, #{maintenance_parent_oid_cast()})|,
+      mutated:
+        ~S|pg_advisory_xact_lock($1::integer, #{maintenance_parent_oid_cast()}) IS NOT NULL|,
       test: "test/ash_onetime/maintenance_test.exs",
       tag: "maintenance_step_lock_mutation",
       test_name: "each maintenance lock skips only its step and schema while held",
       assertion: "assert {:ok, {:ok, %Report{schemas: [held, free]}}} = reply"
+    },
+    "maintenance-parent-oid-cast" => %{
+      path: "lib/ash_onetime/store/postgres.ex",
+      original: ~S|def maintenance_parent_oid_cast, do: "parent.oid::integer"|,
+      mutated: ~S|def maintenance_parent_oid_cast, do: "parent.oid::bigint::integer"|,
+      test: "test/ash_onetime/maintenance_test.exs",
+      tag: "maintenance_parent_oid_cast_mutation",
+      test_name: "the maintenance lock cast preserves high unsigned parent OIDs",
+      assertion: "assert {:ok, %{rows: [[-1], [-2_147_483_648]]}}"
     },
     "cleanup-boundary" => %{
       path: "priv/templates/migrations/maintenance/eligible.sql",

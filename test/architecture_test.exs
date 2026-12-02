@@ -452,6 +452,7 @@ defmodule AshOnetime.ArchitectureTest do
       load: 3,
       lock_for_effect: 3,
       nonce_retention_deadline: 4,
+      maintenance_parent_oid_cast: 0,
       maintenance_read: 3,
       maintenance_status: 4,
       maintenance_step: 4,
