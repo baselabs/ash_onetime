@@ -4005,6 +4005,104 @@ defmodule AshOnetime.MutationCheck do
       assertion_line: 96,
       assertion: "assert cutoff == first_seq"
     },
+    "prune-probe-isolation" => %{
+      path: "priv/templates/migrations/maintenance/prune.sql",
+      original: "IF current_setting('transaction_isolation') <> 'read committed' THEN",
+      mutated: "IF false THEN",
+      test: "test/ash_onetime/store/maintenance_test.exs",
+      tag: "maintenance_isolation_mutation",
+      test_name: "SQL rejects NULL and out of range bounds and repeatable read",
+      assertion: "pg_code: \"25001\"",
+      assertion_line: 5585
+    },
+    "roll-plan-isolation" => %{
+      path: "priv/templates/migrations/maintenance/roll.sql",
+      original: "IF current_setting('transaction_isolation') <> 'read committed' THEN",
+      mutated: "IF false THEN",
+      test: "test/ash_onetime/store/maintenance_test.exs",
+      tag: "maintenance_isolation_mutation",
+      test_name: "SQL rejects NULL and out of range bounds and repeatable read",
+      assertion: "pg_code: \"25001\"",
+      assertion_line: 5585
+    },
+    "prune-child-probe" => %{
+      path: "priv/templates/migrations/maintenance/prune.sql",
+      original: "probe_only := phase=1;",
+      mutated: "probe_only := false;",
+      test: "test/ash_onetime/store/rls_prune_test.exs",
+      tag: "rls_prune_preprobe_mutation",
+      test_name:
+        "owner-driven prune an occupied month keeps no payload lock while a parent reader runs",
+      assertion: "payload_partitions_refused: %{}",
+      assertion_line: 688
+    },
+    "prune-long-holder" => %{
+      path: "priv/templates/migrations/maintenance/prune.sql",
+      original:
+        "IF @routines@.ash_onetime_maintenance_long_holder(parent_oid,observe_ms,deadline) THEN",
+      mutated: "IF false THEN",
+      test: "test/ash_onetime/store/rls_prune_test.exs",
+      tag: "rls_prune_gate_mutation",
+      test_name:
+        "owner-driven prune a persistent parent holder halts prune without queuing a parent lock",
+      assertion: "assert observe_phase(prefix, task, \"prune\") == :sleeping",
+      assertion_line: 732
+    },
+    "roll-default-probe-rollback" => %{
+      path: "priv/templates/migrations/maintenance/roll.sql",
+      original: "RAISE EXCEPTION 'rollback DEFAULT probe' USING ERRCODE='AOP02';",
+      mutated: "NULL;",
+      test: "test/ash_onetime/store/rls_prune_test.exs",
+      tag: "rls_roll_probe_rollback_mutation",
+      test_name:
+        "owner-driven prune a fully covered roll keeps no DEFAULT lock while a parent reader runs",
+      assertion: "assert {:ok, 0} = Task.await(task, 1_500)",
+      assertion_line: 931
+    },
+    "roll-long-holder" => %{
+      path: "priv/templates/migrations/maintenance/roll.sql",
+      original:
+        "IF @routines@.ash_onetime_maintenance_long_holder(parent_oid,2500::numeric,deadline)\n      OR clock_timestamp()>=deadline THEN",
+      mutated: "IF clock_timestamp()>=deadline THEN",
+      test: "test/ash_onetime/store/rls_prune_test.exs",
+      tag: "rls_roll_gate_mutation",
+      test_name:
+        "owner-driven prune roll refuses a persistent DEFAULT holder without queuing the parent and then resumes",
+      assertion: "assert observe_phase(prefix, task, \"roll\") == :sleeping",
+      assertion_line: 947
+    },
+    "long-holder-transaction" => %{
+      path: "priv/templates/migrations/maintenance/long_holder.sql",
+      original: "array_agg(DISTINCT l.virtualtransaction)",
+      mutated: "array_agg(DISTINCT l.pid::text)",
+      test: "test/ash_onetime/store/rls_prune_test.exs",
+      tag: "rls_prune_gate_identity_mutation",
+      test_name:
+        "owner-driven prune distinct transactions on the same reader backend let an empty month drop",
+      assertion: "assert observe_phase(prefix, task, \"prune\", :parent_wait) == :queued",
+      assertion_line: 810
+    },
+    "long-holder-intersection" => %{
+      path: "priv/templates/migrations/maintenance/long_holder.sql",
+      original: "RETURN coalesce(first_sample && sample,false);",
+      mutated: "RETURN false;",
+      test: "test/ash_onetime/store/rls_prune_test.exs",
+      tag: "rls_prune_gate_mutation",
+      test_name:
+        "owner-driven prune a persistent parent holder halts prune without queuing a parent lock",
+      assertion: "assert {result, false} = watch_waiter(task, payload_relation(prefix))",
+      assertion_line: 733
+    },
+    "long-holder-cancel" => %{
+      path: "priv/templates/migrations/maintenance/long_holder.sql",
+      original: "EXCEPTION WHEN query_canceled OR OTHERS THEN",
+      mutated: "EXCEPTION WHEN OTHERS THEN",
+      test: "test/ash_onetime/store/rls_prune_test.exs",
+      tag: "rls_prune_gate_cancel_mutation",
+      test_name: "owner-driven prune an interrupted sample is a transient prune refusal",
+      assertion: "assert {:ok, {:ok, %{rows:",
+      assertion_line: 791
+    },
     "rls-prune-unforce" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
       original: "EXECUTE format('ALTER TABLE %s NO FORCE ROW LEVEL SECURITY',child_name);",
@@ -4026,8 +4124,8 @@ defmodule AshOnetime.MutationCheck do
     },
     "rls-partition-kept" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
-      original: "IF occupied THEN RAISE EXCEPTION 'occupied' USING ERRCODE='AOP01'; END IF;",
-      mutated: "IF occupied THEN kept := kept+1; CONTINUE; END IF;",
+      original: "IF reason IS NOT NULL THEN RAISE EXCEPTION '%',reason USING ERRCODE='AOP01'; END IF;",
+      mutated: "IF reason='occupied' THEN kept := kept+1; reason := NULL; EXIT; ELSIF reason IS NOT NULL THEN RAISE EXCEPTION '%',reason USING ERRCODE='AOP01'; END IF;",
       test: "test/ash_onetime/store/rls_prune_test.exs",
       tag: "rls_partition_kept_mutation",
       test_name:
@@ -4135,11 +4233,10 @@ defmodule AshOnetime.MutationCheck do
       path: "priv/templates/migrations/maintenance/prune.sql",
       original: "transaction_timestamp()::date <= bounds[2]::date",
       mutated: "transaction_timestamp()::date < bounds[2]::date",
-      test: "test/mix/tasks/ash_onetime.prune_test.exs",
+      test: "test/ash_onetime/store/rls_prune_test.exs",
       tag: "payload_partition_mutation",
-      test_name:
-        "manual cleanup retains the exact database-date boundary and drops only older empty partitions",
-      assertion: "payload_partitions: 1"
+      test_name: "owner-driven prune prune keeps a partition at the exact database date boundary",
+      assertion: "assert {:ok, %{payload_partitions: 2, payload_partitions_kept: 0}} ="
     },
     "partitions-created-telemetry" => %{
       path: "lib/ash_onetime/telemetry.ex",
@@ -4163,11 +4260,11 @@ defmodule AshOnetime.MutationCheck do
         "owner-driven prune an event trigger blocking ALTER TABLE keeps partitions and fails nothing",
       assertion: "(raise_exception) DDL blocked",
       mutated: "WHEN OTHERS THEN RAISE;",
-      assertion_line: 1148
+      assertion_line: 1263
     },
     "payload-partition-count" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
-      original: "EXECUTE format('SELECT EXISTS(SELECT 1 FROM %s)',child_name) INTO occupied;",
+      original: "EXECUTE format('SELECT EXISTS(SELECT 1 FROM ONLY %s)',child_name) INTO occupied;",
       mutated: "occupied := false;",
       test: "test/ash_onetime/store/rls_prune_test.exs",
       tag: "rls_prune_count_mutation",
@@ -4205,10 +4302,9 @@ defmodule AshOnetime.MutationCheck do
         "LOCK TABLE ONLY @schema@.ash_onetime_response_payloads IN SHARE UPDATE EXCLUSIVE MODE;",
       test: "test/ash_onetime/store/rls_prune_test.exs",
       tag: "rls_prune_lock_mutation",
-      test_name:
-        "owner-driven prune a parent reader bounds prune and insert waits without a child lock deadlock",
-      assertion: "assert child_locks == 0",
-      assertion_line: 749
+      test_name: "owner-driven prune a late parent holder gets only the remaining half budget",
+      assertion: "assert exclusive_child_locks(prefix) == 0",
+      assertion_line: 863
     },
     "rls-prune-lock-timeout" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
@@ -4216,10 +4312,9 @@ defmodule AshOnetime.MutationCheck do
       mutated: "PERFORM 1;",
       test: "test/ash_onetime/store/rls_prune_test.exs",
       tag: "rls_prune_lock_mutation",
-      test_name:
-        "owner-driven prune a parent reader bounds prune and insert waits without a child lock deadlock",
-      assertion: "Task.await(prune_task, 4_000)",
-      assertion_line: 768
+      test_name: "owner-driven prune a late parent holder gets only the remaining half budget",
+      assertion: "assert {:ok, {:ok, counts}} = Task.yield(task, remaining)",
+      assertion_line: 866
     },
     "rls-prune-pass-budget" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
@@ -4228,10 +4323,9 @@ defmodule AshOnetime.MutationCheck do
       mutated: "remaining := lock_budget_ms;",
       test: "test/ash_onetime/store/rls_prune_test.exs",
       tag: "rls_prune_budget_mutation",
-      test_name:
-        "owner-driven prune the budget spans acquisitions: a second holder gets only what remains",
-      assertion: "assert finished_at - waiting_started < 3700",
-      assertion_line: 868
+      test_name: "owner-driven prune a late parent holder gets only the remaining half budget",
+      assertion: "assert {:ok, {:ok, counts}} = Task.yield(task, remaining)",
+      assertion_line: 866
     },
     "rls-prune-single-pruner" => %{
       tag: "rls_prune_single_pruner_mutation",
@@ -4240,19 +4334,18 @@ defmodule AshOnetime.MutationCheck do
       test: "test/ash_onetime/store/rls_prune_test.exs",
       test_name:
         "owner-driven prune overlapping cleanups on one payload parent neither deadlock nor double-prune",
-      assertion: "assert Enum.all?(results",
+      assertion: "assert {a.payload_partitions_refused, b.payload_partitions_refused} == {%{}, %{}}",
       mutated: "IF false THEN",
-      assertion_line: 916
+      assertion_line: 1033
     },
     "prune-child-nowait" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
       original: "LOCK TABLE ONLY %s IN ACCESS EXCLUSIVE MODE NOWAIT',child_name",
       mutated: "LOCK TABLE ONLY %s IN ACCESS EXCLUSIVE MODE',child_name",
-      test: "test/mix/tasks/ash_onetime.prune_test.exs",
+      test: "test/ash_onetime/store/rls_prune_test.exs",
       tag: "payload_partition_lock_mutation",
-      test_name:
-        "a child held by a direct reader is skipped without waiting and its sibling still drops",
-      assertion: "payload_partitions: 1"
+      test_name: "owner-driven prune a busy child is refused promptly and an empty sibling still drops",
+      assertion: "assert {:ok, %{payload_partitions: 1, payload_partitions_refused: %{lock_unavailable: 1}}} ="
     },
     "prune-default-nowait" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
@@ -4261,9 +4354,9 @@ defmodule AshOnetime.MutationCheck do
       test: "test/ash_onetime/store/rls_prune_test.exs",
       tag: "rls_prune_default_mutation",
       test_name:
-        "owner-driven prune a DEFAULT-only holder is refused without waiting while the parent is held",
-      assertion: "payload_partitions_refused: %{lock_unavailable: 2}",
-      assertion_line: 826
+        "owner-driven prune a DEFAULT holder arriving during the observation window never queues the drop",
+      assertion: "assert {result, false} = watch_waiter(task, payload_relation(prefix, :default))",
+      assertion_line: 834
     },
     "rls-prune-catalog-count" => %{
       path: "priv/templates/migrations/maintenance/settings.sql",
@@ -4302,7 +4395,7 @@ defmodule AshOnetime.MutationCheck do
         "owner-driven prune occupied partitions emit no refusal event and a non-owner reports refusals",
       assertion: "refute_receive {:cleanup_event, _, %{result_class: :partitions_kept}}",
       mutated: "if counts.payload_partitions_kept > 0 do",
-      assertion_line: 996
+      assertion_line: 1111
     },
     "rls-prune-foreign-child" => %{
       path: "priv/templates/migrations/maintenance/trust.sql",
@@ -6768,9 +6861,9 @@ defmodule AshOnetime.MutationCheck do
                "roll-default-force-1" => %{
                  path: "priv/templates/migrations/maintenance/roll.sql",
                  original:
-                   "    IF (SELECT relforcerowsecurity FROM pg_class WHERE oid=default_oid) THEN\n      RAISE EXCEPTION 'prune_blocked: FORCE reapplied to DEFAULT';\n    END IF;",
+                   "      IF (SELECT relforcerowsecurity FROM pg_class WHERE oid=default_oid) THEN\n        RAISE EXCEPTION 'prune_blocked: FORCE reapplied to DEFAULT';\n      END IF;",
                  mutated:
-                   "    IF (SELECT relforcerowsecurity FROM pg_class WHERE oid=default_oid) THEN\n      NULL;\n    END IF;",
+                   "      IF (SELECT relforcerowsecurity FROM pg_class WHERE oid=default_oid) THEN\n        NULL;\n      END IF;",
                  test: "test/ash_onetime/external_state/roll_refusal_test.exs",
                  tag: "enforcement_roll_default_force_1_mutation",
                  test_name: "plain: rolling refuses DEFAULT FORCE reapplied at phase 1",
@@ -6792,9 +6885,9 @@ defmodule AshOnetime.MutationCheck do
                "roll-default-force-2" => %{
                  path: "priv/templates/migrations/maintenance/roll.sql",
                  original:
-                   "        IF (SELECT relforcerowsecurity FROM pg_class WHERE oid=default_oid) THEN\n          RAISE EXCEPTION 'prune_blocked: FORCE reapplied to DEFAULT';\n        END IF;",
+                   "          IF (SELECT relforcerowsecurity FROM pg_class WHERE oid=default_oid) THEN\n            RAISE EXCEPTION 'prune_blocked: FORCE reapplied to DEFAULT';\n          END IF;",
                  mutated:
-                   "        IF (SELECT relforcerowsecurity FROM pg_class WHERE oid=default_oid) THEN\n          NULL;\n        END IF;",
+                   "          IF (SELECT relforcerowsecurity FROM pg_class WHERE oid=default_oid) THEN\n            NULL;\n          END IF;",
                  test: "test/ash_onetime/external_state/roll_refusal_test.exs",
                  tag: "enforcement_roll_default_force_2_mutation",
                  test_name: "plain: rolling refuses DEFAULT FORCE reapplied at phase 2",
@@ -11247,6 +11340,17 @@ defmodule AshOnetime.MutationCheck do
       "operation-hash-select",
       "operation-hash-completion",
       "operation-hash-cleanup"
+    ],
+    "long-holder-gate" => [
+      "prune-probe-isolation",
+      "roll-plan-isolation",
+      "prune-child-probe",
+      "prune-long-holder",
+      "roll-default-probe-rollback",
+      "roll-long-holder",
+      "long-holder-transaction",
+      "long-holder-intersection",
+      "long-holder-cancel"
     ],
     "reap" => [
       "reap-removes-abandoned",

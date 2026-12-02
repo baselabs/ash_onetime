@@ -120,56 +120,30 @@ claim is old enough; the reap returns zero rather than raising a timestamp under
 
 ## Pruning with a busy parent
 
-- **One lock budget per prune run.** `config :ash_onetime, :partition_prune_lock_timeout_ms, 2_000`
-  (1 to 5,000 ms; invalid values return `:invalid_request`) bounds the whole call, including lock and trust preflight, not
-  each lock: a pending parent `ACCESS EXCLUSIVE` queues every tenant's payload reads and writes,
-  so one run can stall that traffic for at most the budget plus the candidate in flight. Each
-  parent lock waits only for what remains of the budget; a timeout keeps that candidate with
-  reason `:lock_unavailable`, and candidates left when the budget is spent are not examined
-  (not counted) until the next run. The child lock is requested while the parent is held, so it
-  never waits (`NOWAIT`): a child held by a direct reader or vacuum is kept as
-  `:lock_unavailable` and the pass moves on. Taking the parent lock first prevents the late DROP
-  upgrade cycle. The caller's `lock_timeout` and `row_security` settings are restored on every
-  successful drop or savepoint rollback.
-  Dropping a partition also locks the `_default` partition; that lock is taken without waiting
-  too, so a `_default`-only holder keeps the candidate as `:lock_unavailable` instead of making
-  the drop wait while the parent is held.
-- **Running the prune around long transactions.** While something holds the payload table for
-  longer than the budget (a backup, a long report, a session idle in a transaction), each cleanup
-  run can stall payload traffic once, for up to the budget, and reclaims nothing. Retention is
-  unaffected. To avoid the stall: schedule the owner-run prune outside backup and reporting
-  windows; or run cleanup with `partition_limit: 0` during them (claim cleanup still runs); or
-  lower `:partition_prune_lock_timeout_ms` (a few hundred milliseconds still clears ordinary
-  short transactions). Pruning catches up on the first run after the holder ends.
-- **One pruner per payload table.** The prune tries the two-integer transaction key
-  `(1095716946, parent_oid::integer)` before taking relation locks. Competing pruners
-  skip instead of queuing to upgrade the parent lock. An orchestrated pass reports
-  `:skipped` for prune and keeps the earlier cleanup's commit. The owner-owned routine
-  uses the same key for direct callers. See [Advisory lock keys](operations.md#advisory-lock-keys).
-- **Successful drops hold their locks until the transaction ends**, and the advisory key with
-  them. Each maintenance step owns and commits its transaction after the pass, and refuses nested
-  calls. Direct routine callers must commit promptly.
-- **Why empty months stay attached.** Ordinary short transactions never starve the prune: once
-  its lock request is queued, new work queues behind it. Only a lock holder that outlasts the
-  budget does, such as a session idle in a transaction, a long report, or a backup. Under
-  generic prepared plans, any open transaction that read the payload table holds every
-  partition. Find holders with:
+Prune first tries a child-only lock without waiting. It verifies the child's identity,
+owner, partition bounds, and security state, then checks for rows. The savepoint rolls back,
+restoring FORCE and releasing the lock. Occupied months are kept. A busy child or an empty
+month proceeds to the parent path. Prune repeats the row check under the parent lock before
+dropping, so it sees an insert committed while it waited.
 
-  ```sql
-  SELECT l.pid, l.mode, a.state, now() - a.xact_start AS xact_age
-  FROM pg_locks l LEFT JOIN pg_stat_activity a USING (pid)
-  WHERE l.relation = 'your_schema.ash_onetime_response_payloads'::regclass AND l.granted
-  ORDER BY xact_age DESC NULLS LAST;
-  ```
+Before the first parent lock request, prune samples granted relation locks on the parent and
+its DEFAULT partition. If the first sample has holders, PostgreSQL sleeps for half the prune
+lock budget and samples again. The same virtual transaction in both samples, or an error
+during sampling, keeps the candidate as `:lock_unavailable` and ends the pass. The gate runs
+once per pass after the [pruner advisory key](operations.md#advisory-lock-keys) is acquired.
 
-  Bound them with `idle_in_transaction_session_timeout` and statement timeouts for reporting
-  roles, and schedule the prune clear of backups. Retention does not depend on the drop (claim
-  cleanup deletes expired payload rows); an unpruned month costs an empty table and its index.
-  After lowering retention, months written under the old horizon stay occupied at the front of
-  the oldest-first window; raise `partition_limit` (up to 128) to reach newer empty months.
-- **Cleanup requires READ COMMITTED.** Under REPEATABLE READ the prune's snapshot predates
-  its lock, so a row committed while the lock waits would be invisible to the count;
-  cleanup refuses with `:unsupported_isolation` like every claim path.
+Configure `:partition_prune_lock_timeout_ms` from 1 to 5,000 ms. The default is 2,000 ms.
+A clear gate leaves at most half that budget for the drop path. An arriving holder can
+delay the parent lock within that remainder. Under the parent lock, the child and DEFAULT
+locks use `NOWAIT`. A busy child or DEFAULT keeps that candidate as `:lock_unavailable`
+and the pass can continue with the remaining budget. Prune counts only candidates assessed.
+
+Successful drops hold their locks, including the advisory key, through commit. Direct
+routine callers must commit promptly. Prune requires READ COMMITTED so that the post-lock
+check sees rows committed during the wait. See the
+[lock contention runbook](../../how-to/operational-runbooks.md#partition-maintenance-lock-contention)
+to find persistent holders.
+
 - **`roll_partitions` copies the parent's ENABLE/FORCE row-security settings and full
   policy set onto every partition it creates.** The maintenance upgrade also makes child
   ACLs owner-only and audits effective table and column privileges. Runtime DML uses

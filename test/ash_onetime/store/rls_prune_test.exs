@@ -671,201 +671,316 @@ defmodule AshOnetime.Store.RLSPruneTest do
     end
 
     @tag @rls_prune_tier
-    @tag rls_prune_lock_mutation: true
-    @tag rls_review: true
-    test "a parent reader bounds prune and insert waits without a child lock deadlock" do
+    @tag rls_prune_preprobe_mutation: true
+    test "an occupied month keeps no payload lock while a parent reader runs" do
       substrate = rls_substrate!()
       %{prefix: prefix} = install_rls_store!(install_context(substrate))
-      parent = self()
-      reader = start_tenant_repo(owner_url(), "tenant-a")
-      writer = start_tenant_repo(app_url(), "tenant-b")
+      occupied = partition_name(~D[2026-08-01])
+      insert_payload!(prefix, occupied, "tenant-b", ~D[2026-08-15])
+      holder = hold_reader!(substrate.owner_repo, prefix)
+      put_repo(substrate.owner_repo)
 
-      reader_task =
-        Task.async(fn ->
-          Repo.put_dynamic_repo(reader)
+      assert {:ok, :checked} =
+               Repo.transaction(fn ->
+                 query!(Repo, "SET LOCAL row_security = on")
+                 query!(Repo, "SET LOCAL lock_timeout = '7s'")
 
-          Repo.transaction(fn ->
-            query!(
-              reader,
-              "SELECT 1 FROM ONLY #{prefix}.ash_onetime_response_payloads"
-            )
+                 assert {:ok,
+                         %{
+                           payload_partitions: 0,
+                           payload_partitions_kept: 1,
+                           payload_partitions_refused: %{}
+                         }} = prune_counts!(Postgres.for_repo(Repo, prefix), 100, 1)
 
-            send(parent, :reader_locked)
+                 assert scalar!(Repo, "SELECT current_setting('row_security')", []) == "on"
+                 assert scalar!(Repo, "SELECT current_setting('lock_timeout')", []) == "7s"
+                 assert force_flagged?(prefix, occupied)
 
-            receive do
-              :read_child -> :ok
-            end
+                 assert scalar!(
+                          Repo,
+                          """
+                          SELECT count(*) FROM pg_locks
+                          WHERE pid = pg_backend_pid() AND granted AND locktype = 'relation'
+                            AND relation IN ($1::text::regclass, $2::text::regclass)
+                          """,
+                          [payload_relation(prefix), ~s("#{prefix}".#{occupied})]
+                        ) == 0
 
-            query!(reader, "SELECT 1 FROM #{prefix}.#{partition_name(~D[2026-08-01])}")
-            send(parent, :child_read)
+                 :checked
+               end)
 
-            receive do
-              :release_reader -> :ok
-            end
-          end)
-        end)
-
-      assert_receive :reader_locked, 2_000
-      on_exit(fn -> send(reader_task.pid, :release_reader) end)
-      previous_timeout = Application.get_env(:ash_onetime, :partition_prune_lock_timeout_ms)
-      # Catalog trust is part of this deadline. Leave room for that preflight
-      # before observing the bounded parent-lock wait.
-      Application.put_env(:ash_onetime, :partition_prune_lock_timeout_ms, 3_000)
-
-      on_exit(fn ->
-        if previous_timeout,
-          do:
-            Application.put_env(:ash_onetime, :partition_prune_lock_timeout_ms, previous_timeout),
-          else: Application.delete_env(:ash_onetime, :partition_prune_lock_timeout_ms)
-      end)
-
-      prune_task =
-        Task.async(fn ->
-          Repo.put_dynamic_repo(substrate.owner_repo)
-
-          Repo.transaction(fn ->
-            query!(Repo, "SET LOCAL lock_timeout = '7s'")
-            started = System.monotonic_time(:millisecond)
-            result = prune_counts!(Postgres.for_repo(Repo, prefix), 100, 1)
-            elapsed = System.monotonic_time(:millisecond) - started
-            restored = scalar!(Repo, "SELECT pg_catalog.current_setting('lock_timeout')", [])
-            {result, elapsed, restored}
-          end)
-        end)
-
-      waiting_pid = wait_for_parent_waiter!(prefix, prune_task)
-
-      child_locks =
-        scalar!(
-          Repo,
-          """
-          SELECT pg_catalog.count(*) FROM pg_catalog.pg_locks
-          WHERE pid = $1 AND relation = $2::text::regclass
-            AND mode = 'AccessExclusiveLock' AND granted
-          """,
-          [waiting_pid, "#{prefix}.#{partition_name(~D[2026-08-01])}"]
-        )
-
-      assert child_locks == 0
-      # A child-first/late-upgrade prune would hold the child here and cycle
-      # with this reader. The parent-first prune has not touched any child.
-      send(reader_task.pid, :read_child)
-      assert_receive :child_read, 1_000
-
-      writer_task =
-        Task.async(fn ->
-          started = System.monotonic_time(:millisecond)
-
-          query!(
-            writer,
-            "INSERT INTO #{prefix}.ash_onetime_response_payloads VALUES ($1, CURRENT_DATE, $2::uuid, $3)",
-            ["tenant-b", Ecto.UUID.dump!(Ecto.UUID.generate()), <<1>>]
-          )
-
-          System.monotonic_time(:millisecond) - started
-        end)
-
-      assert {:ok, {result, elapsed, restored}} = Task.await(prune_task, 4_000)
-
-      assert {:ok, %{payload_partitions: 0, payload_partitions_refused: %{lock_unavailable: 1}}} =
-               result
-
-      assert elapsed < 4_000
-      assert restored == "7s"
-      assert Task.await(writer_task, 4_000) < 4_000
-      send(reader_task.pid, :release_reader)
-      assert {:ok, _} = Task.await(reader_task, 2_000)
+      release_reader!(holder)
     end
 
     @tag @rls_prune_tier
+    @tag rls_prune_gate_mutation: true
     @tag rls_review: true
-    test "one parent holder costs one budget per pass, not one wait per candidate" do
+    test "a persistent parent holder halts prune without queuing a parent lock" do
       substrate = rls_substrate!()
       %{prefix: prefix} = install_rls_store!(install_context(substrate))
       put_prune_budget(3_000)
-      holder = hold_parent!(start_tenant_repo(owner_url(), "tenant-a"), prefix)
+      holder = hold_reader!(substrate.owner_repo, prefix)
 
-      # One deadline includes both catalog and lock preflight.
+      task =
+        start_maintenance!(substrate.owner_repo, fn ->
+          Repo.transaction(fn ->
+            query!(Repo, "SET LOCAL idle_in_transaction_session_timeout = '200ms'")
+            prune_counts!(Postgres.for_repo(Repo, prefix), 100, 4)
+          end)
+        end)
 
-      started = System.monotonic_time(:millisecond)
+      assert observe_phase(prefix, task, "prune") == :sleeping
+      assert {result, false} = watch_waiter(task, payload_relation(prefix))
+      release_reader!(holder)
+
+      assert {:ok,
+              {:ok,
+               %{
+                 payload_partitions: 0,
+                 payload_partitions_kept: 1,
+                 payload_partitions_refused: %{lock_unavailable: 1}
+               }}} = result
+
       put_repo(substrate.owner_repo)
-      result = prune_counts!(Postgres.for_repo(Repo, prefix), 100, 4)
-      elapsed = System.monotonic_time(:millisecond) - started
-      release_holder!(holder)
-
-      # Both past months are empty candidates; 1.9.0 waited the full timeout on each.
-      assert {:ok, %{payload_partitions: 0, payload_partitions_refused: %{lock_unavailable: 1}}} =
-               result
-
-      assert elapsed < 4_000
-      Repo.put_dynamic_repo(Repo)
-      assert partition_exists?(prefix, partition_name(~D[2026-08-01]))
-      assert partition_exists?(prefix, partition_name(~D[2026-09-01]))
+      assert {:ok, %{payload_partitions: 2}} = prune_counts!(Postgres.for_repo(Repo, prefix), 100, 4)
     end
 
     @tag @rls_prune_tier
-    @tag rls_review: true
-    @tag rls_prune_default_mutation: true
-    test "a DEFAULT-only holder is refused without waiting while the parent is held" do
+    test "a caller without routine access refuses before waiting on a holder" do
       substrate = rls_substrate!()
       %{prefix: prefix} = install_rls_store!(install_context(substrate))
+      holder = hold_reader!(substrate.owner_repo, prefix)
 
-      holder =
-        hold_parent!(
-          start_tenant_repo(owner_url(), "tenant-a"),
-          prefix,
-          "ash_onetime_response_payloads_default"
-        )
+      task =
+        start_maintenance!(Repo, fn ->
+          routine = ~s("#{Postgres.routine_schema(prefix)}".ash_onetime_prune_payload_partitions)
 
-      put_repo(substrate.owner_repo)
-      result = prune_counts!(Postgres.for_repo(Repo, prefix), 100, 4)
-      release_holder!(holder)
+          Repo.transaction(fn ->
+            query!(Repo, "SET LOCAL ROLE pg_read_all_data")
+            SQL.query(Repo, "SELECT #{routine}(4,5000)", [], mode: :savepoint)
+          end)
+        end)
 
-      # DROP also locks DEFAULT. Waiting there would hold the parent for the
-      # rest of the budget and refuse one candidate; NOWAIT refuses both at once.
+      assert {:ok, {:error, %Postgrex.Error{postgres: %{pg_code: "42501"}}}} =
+               Task.await(task, 1_500)
+      release_reader!(holder)
+    end
+
+    @tag @rls_prune_tier
+    @tag rls_prune_gate_cancel_mutation: true
+    test "an interrupted sample is a transient prune refusal" do
+      substrate = rls_substrate!()
+      %{prefix: prefix} = install_rls_store!(install_context(substrate))
+      holder = hold_reader!(substrate.owner_repo, prefix)
+
+      task =
+        start_maintenance!(substrate.owner_repo, fn ->
+          routine = ~s("#{Postgres.routine_schema(prefix)}".ash_onetime_prune_payload_partitions)
+
+          Repo.transaction(fn ->
+            query!(Repo, "SET LOCAL statement_timeout = '1500ms'")
+
+            SQL.query(Repo.get_dynamic_repo(), "SELECT #{routine}(4,5000)", [], mode: :savepoint)
+          end)
+        end)
+
+      assert observe_phase(prefix, task, "prune") == :sleeping
+      assert {result, false} = watch_waiter(task, payload_relation(prefix))
+      release_reader!(holder)
+
+      assert {:ok, {:ok, %{rows: [[%{"refusals" => %{"lock_unavailable" => 1}}]]}}} = result
+    end
+
+    @tag @rls_prune_tier
+    @tag rls_prune_gate_identity_mutation: true
+    test "distinct transactions on the same reader backend let an empty month drop" do
+      substrate = rls_substrate!()
+      %{prefix: prefix} = install_rls_store!(install_context(substrate))
+      repo = start_tenant_repo(owner_url(), "tenant-a")
+      reader = hold_reader!(repo, prefix, :whole_tree, transactions: 2)
+
+      task =
+        start_maintenance!(substrate.owner_repo, fn ->
+          prune_counts!(Postgres.for_repo(Repo, prefix), 100, 1)
+        end)
+
+      assert observe_phase(prefix, task, "prune") == :sleeping
+      advance_reader!(reader, repo, prefix)
+
+      assert observe_phase(prefix, task, "prune", :parent_wait) == :queued
+      release_reader!(reader)
+
+      assert {:ok, %{payload_partitions: 1, payload_partitions_refused: %{}}} =
+               Task.await(task, 5_000)
+    end
+
+    @tag @rls_prune_tier
+    @tag rls_prune_default_mutation: true
+    @tag rls_review: true
+    test "a DEFAULT holder arriving during the observation window never queues the drop" do
+      substrate = rls_substrate!()
+      %{prefix: prefix} = install_rls_store!(install_context(substrate))
+      reader = hold_reader!(substrate.owner_repo, prefix)
+
+      task =
+        start_maintenance!(substrate.owner_repo, fn ->
+          prune_counts!(Postgres.for_repo(Repo, prefix), 100, 4)
+        end)
+
+      assert observe_phase(prefix, task, "prune") == :sleeping
+      default = hold_reader!(start_tenant_repo(owner_url(), "tenant-b"), prefix, :default)
+      release_reader!(reader)
+
+      assert {result, false} = watch_waiter(task, payload_relation(prefix, :default))
+      release_reader!(default)
+
       assert {:ok, %{payload_partitions: 0, payload_partitions_refused: %{lock_unavailable: 2}}} =
                result
-
-      Repo.put_dynamic_repo(Repo)
-      assert partition_exists?(prefix, partition_name(~D[2026-08-01]))
     end
 
     @tag @rls_prune_tier
-    @tag rls_review: true
+    @tag rls_prune_lock_mutation: true
     @tag rls_prune_budget_mutation: true
-    test "the budget spans acquisitions: a second holder gets only what remains" do
+    @tag rls_review: true
+    test "a late parent holder gets only the remaining half budget" do
       substrate = rls_substrate!()
       %{prefix: prefix} = install_rls_store!(install_context(substrate))
-      insert_payload!(prefix, partition_name(~D[2026-08-01]), "tenant-b", ~D[2026-08-15])
       put_prune_budget(3_000)
-      first = hold_parent!(start_tenant_repo(owner_url(), "tenant-a"), prefix)
-      second_repo = start_tenant_repo(owner_url(), "tenant-c")
+      repo = start_tenant_repo(owner_url(), "tenant-a")
+      first = hold_reader!(repo, prefix)
 
-      prune_task =
-        Task.async(fn ->
-          Repo.put_dynamic_repo(substrate.owner_repo)
-          result = prune_counts!(Postgres.for_repo(Repo, prefix), 100, 4)
-          {result, System.monotonic_time(:millisecond)}
+      task =
+        start_maintenance!(substrate.owner_repo, fn ->
+          prune_counts!(Postgres.for_repo(Repo, prefix), 100, 4)
         end)
 
-      _waiting = wait_for_parent_waiter!(prefix)
-      waiting_started = System.monotonic_time(:millisecond)
-      # Queued behind the prune's pending lock: granted when the prune rolls back
-      # its occupied August candidate, so September's lock must wait on it.
-      second = hold_parent_async!(second_repo, prefix)
-      wait_for_parent_waiters!(prefix, 2)
-      # Spend part of the budget on the first wait, then let August through.
-      Process.sleep(1_000)
-      release_holder!(first)
+      assert observe_phase(prefix, task, "prune") == :sleeping
+      observed_at = System.monotonic_time(:millisecond)
+      second = hold_reader!(repo, prefix)
+      release_reader!(first)
 
-      assert {{:ok, counts}, finished_at} = Task.await(prune_task, 10_000)
-      release_holder!(second)
+      assert observe_phase(prefix, task, "prune", :parent_wait) == :queued
+      assert exclusive_child_locks(prefix) == 0
 
-      assert %{payload_partitions: 0, payload_partitions_kept: 2} = counts
-      assert counts.payload_partitions_refused == %{lock_unavailable: 1}
-      # The pass ends near the 3,000 ms budget; a fresh per-candidate wait would
-      # end past 4,000 ms (1,000 spent on August plus a full 3,000 on September).
-      assert finished_at - waiting_started < 3700
+      remaining = max(0, observed_at + 3_750 - System.monotonic_time(:millisecond))
+      assert {:ok, {:ok, counts}} = Task.yield(task, remaining)
+      assert %{payload_partitions: 0, payload_partitions_refused: %{lock_unavailable: 1}} = counts
+      release_reader!(second)
+    end
+
+    @tag @rls_prune_tier
+    @tag payload_partition_lock_mutation: true
+    test "a busy child is refused promptly and an empty sibling still drops" do
+      substrate = rls_substrate!()
+      %{prefix: prefix} = install_rls_store!(install_context(substrate))
+      child = partition_name(~D[2026-08-01])
+      holder = hold_reader!(substrate.owner_repo, prefix, child)
+      put_repo(substrate.owner_repo)
+
+      assert {:ok, %{payload_partitions: 1, payload_partitions_refused: %{lock_unavailable: 1}}} =
+               prune_counts!(Postgres.for_repo(Repo, prefix), 100, 4)
+
+      release_reader!(holder)
+    end
+
+    @tag @rls_prune_tier
+    @tag payload_partition_mutation: true
+    test "prune keeps a partition at the exact database date boundary" do
+      substrate = rls_substrate!()
+      %{prefix: prefix} = install_rls_store!(install_context(substrate))
+      put_repo(substrate.owner_repo)
+      today = scalar!(Repo, "SELECT current_date", [])
+      yesterday = Date.add(today, -1)
+
+      if Date.beginning_of_month(yesterday) == Date.beginning_of_month(today) do
+        query!(Repo, "DROP TABLE #{payload_relation(prefix, partition_name(today))}")
+      end
+
+      boundary = create_partition!(substrate.owner_repo, prefix, yesterday, today)
+
+      assert {:ok, %{payload_partitions: 2, payload_partitions_kept: 0}} =
+               prune_counts!(Postgres.for_repo(Repo, prefix), 100, 4)
+
+      assert partition_exists?(prefix, boundary)
+    end
+
+    @tag @rls_prune_tier
+    @tag rls_roll_probe_rollback_mutation: true
+    test "a fully covered roll keeps no DEFAULT lock while a parent reader runs" do
+      substrate = rls_substrate!()
+      %{prefix: prefix} = install_rls_store!(install_context(substrate))
+      reader = hold_reader!(substrate.owner_repo, prefix)
+
+      task =
+        start_maintenance!(substrate.owner_repo, fn ->
+          Repo.transaction(fn ->
+            routine = ~s("#{Postgres.routine_schema(prefix)}".ash_onetime_roll_payload_partitions)
+            assert scalar!(Repo, "SELECT #{routine}(1)", []) == 0
+
+            scalar!(
+              Repo,
+              """
+              SELECT count(*) FROM pg_locks WHERE pid=pg_backend_pid()
+              AND relation=$1::text::regclass AND granted
+              """,
+              [payload_relation(prefix, :default)]
+            )
+          end)
+        end)
+
+      assert {:ok, 0} = Task.await(task, 1_500)
+      release_reader!(reader)
+    end
+
+    @tag @rls_prune_tier
+    @tag rls_roll_gate_mutation: true
+    test "roll refuses a persistent DEFAULT holder without queuing the parent and then resumes" do
+      substrate = rls_substrate!()
+      %{prefix: prefix} = install_rls_store!(install_context(substrate))
+      holder = hold_reader!(substrate.owner_repo, prefix, :default)
+
+      task =
+        start_maintenance!(substrate.owner_repo, fn ->
+          Postgres.roll_partitions(Postgres.for_repo(Repo, prefix), 24)
+        end)
+
+      assert observe_phase(prefix, task, "roll") == :sleeping
+      assert {result, false} = watch_waiter(task, payload_relation(prefix))
+      release_reader!(holder)
+
+      assert %Result{
+               reason: :lock_unavailable,
+               admission_dispatch: :sent,
+               transaction: :rolled_back
+             } = result
+
+      put_repo(substrate.owner_repo)
+      assert {:ok, %{partitions_created: count}} =
+               Postgres.roll_partitions(Postgres.for_repo(Repo, prefix), 24)
+
+      assert count > 0
+    end
+
+    @tag @rls_prune_tier
+    test "roll creates forward coverage after a reader transaction changes" do
+      substrate = rls_substrate!()
+      %{prefix: prefix} = install_rls_store!(install_context(substrate))
+      repo = start_tenant_repo(owner_url(), "tenant-a")
+      reader = hold_reader!(repo, prefix, :whole_tree, transactions: 2)
+
+      task =
+        start_maintenance!(substrate.owner_repo, fn ->
+          Postgres.roll_partitions(Postgres.for_repo(Repo, prefix), 24)
+        end)
+
+      assert observe_phase(prefix, task, "roll") == :sleeping
+      advance_reader!(reader, repo, prefix)
+
+      assert observe_phase(prefix, task, "roll", :parent_wait) == :queued
+      release_reader!(reader)
+
+      assert {:ok, %{partitions_created: count}} = Task.await(task, 5_000)
+      assert count > 0
     end
 
     @tag @rls_prune_tier
@@ -1198,82 +1313,132 @@ defmodule AshOnetime.Store.RLSPruneTest do
     end)
   end
 
-  # An open transaction holding AccessShare on the payload parent until released.
-  defp hold_parent!(repo, prefix, relation \\ "ONLY ash_onetime_response_payloads") do
-    holder = hold_parent_async!(repo, prefix, relation)
-    assert_receive {:parent_held, ^holder}, 2_000
-    holder
-  end
+  defp payload_relation(prefix, relation \\ :parent)
+  defp payload_relation(prefix, :parent), do: ~s("#{prefix}".ash_onetime_response_payloads)
 
-  defp hold_parent_async!(repo, prefix, relation \\ "ONLY ash_onetime_response_payloads") do
-    parent = self()
+  defp payload_relation(prefix, :default),
+    do: ~s("#{prefix}".ash_onetime_response_payloads_default)
+
+  defp payload_relation(prefix, child), do: ~s("#{prefix}"."#{child}")
+
+  defp hold_reader!(repo, prefix, relation \\ :parent, options \\ []) do
+    test = self()
+
+    table =
+      case relation do
+        :whole_tree -> payload_relation(prefix)
+        relation -> "ONLY " <> payload_relation(prefix, relation)
+      end
 
     task =
-      Task.async(fn ->
-        Repo.put_dynamic_repo(repo)
+      start_maintenance!(repo, fn ->
+        Repo.checkout(fn ->
+          for _ <- 1..Keyword.get(options, :transactions, 1) do
+            {:ok, :ok} =
+              Repo.transaction(fn ->
+                query!(repo, "LOCK TABLE #{table} IN ACCESS SHARE MODE")
+                send(test, {:reader_held, self()})
 
-        Repo.transaction(fn ->
-          query!(repo, "SELECT 1 FROM " <> String.replace(relation, "ash_", "#{prefix}.ash_"))
-          send(parent, {:parent_held, self()})
-
-          receive do
-            :release -> :ok
+                receive do
+                  :release -> :ok
+                end
+              end)
           end
         end)
       end)
 
     on_exit(fn -> send(task.pid, :release) end)
-    task.pid
+
+    pid = task.pid
+    assert_receive {:reader_held, ^pid}, 2_000
+    task
   end
 
-  defp release_holder!(pid) do
-    send(pid, :release)
-    :ok
+  defp advance_reader!(reader, repo, prefix) do
+    bridge = hold_reader!(repo, prefix, :whole_tree)
+    send(reader.pid, :release)
+    pid = reader.pid
+    assert_receive {:reader_held, ^pid}, 1_000
+    release_reader!(bridge)
   end
 
-  defp wait_for_parent_waiters!(prefix, count, attempts \\ 200)
+  defp release_reader!(task) do
+    send(task.pid, :release)
+    Task.await(task, 2_000)
+  end
 
-  defp wait_for_parent_waiters!(_prefix, count, 0),
-    do: flunk("expected #{count} waiters on the payload parent")
+  defp start_maintenance!(repo, callback) do
+    Task.async(fn ->
+      Repo.put_dynamic_repo(repo)
+      callback.()
+    end)
+  end
 
-  defp wait_for_parent_waiters!(prefix, count, attempts) do
-    waiting =
-      scalar!(
+  defp observe_phase(prefix, task, step, phase \\ :gate, attempts \\ 800)
+  defp observe_phase(_prefix, _task, _step, _phase, 0), do: :unobserved
+
+  defp observe_phase(prefix, task, step, phase, attempts) do
+    [[sleeping?, queued?]] =
+      query!(
         Repo,
-        "SELECT pg_catalog.count(*) FROM pg_catalog.pg_locks WHERE relation = $1::text::regclass AND NOT granted",
-        ["#{prefix}.ash_onetime_response_payloads"]
-      )
+        """
+        SELECT EXISTS (
+          SELECT 1 FROM pg_stat_activity
+          WHERE strpos(replace(query, '"', ''), $1) > 0
+            AND wait_event = 'PgSleep' AND state = 'active'
+        ), EXISTS (
+          SELECT 1 FROM pg_locks WHERE relation = $2::text::regclass
+          AND mode = 'AccessExclusiveLock' AND NOT granted
+        )
+        """,
+        [
+          "#{Postgres.routine_schema(prefix)}.ash_onetime_#{step}_payload_partitions",
+          payload_relation(prefix)
+        ]
+      ).rows
 
-    if waiting >= count do
-      :ok
-    else
-      Process.sleep(10)
-      wait_for_parent_waiters!(prefix, count, attempts - 1)
+    cond do
+      queued? -> :queued
+      phase == :gate and sleeping? -> :sleeping
+      not Process.alive?(task.pid) -> :finished
+      true ->
+        Process.sleep(5)
+        observe_phase(prefix, task, step, phase, attempts - 1)
     end
   end
 
-  defp wait_for_parent_waiter!(prefix, task \\ nil, attempts \\ 500)
+  defp watch_waiter(task, relation, waited? \\ false, attempts \\ 600)
 
-  defp wait_for_parent_waiter!(_prefix, task, 0) do
-    result = if task, do: Task.yield(task, 0)
+  defp watch_waiter(_task, _relation, _waited?, 0), do: flunk("maintenance did not finish")
 
-    flunk("prune did not wait for parent lock; completed result: #{Diagnostics.render(result)}")
-  end
-
-  defp wait_for_parent_waiter!(prefix, task, attempts) do
-    waiting =
+  defp watch_waiter(task, relation, waited?, attempts) do
+    waiting? =
       scalar!(
         Repo,
-        "SELECT pg_catalog.min(pid) FROM pg_catalog.pg_locks WHERE relation = $1::text::regclass AND NOT granted",
-        ["#{prefix}.ash_onetime_response_payloads"]
+        """
+        SELECT EXISTS (
+          SELECT 1 FROM pg_locks
+          WHERE relation = $1::text::regclass AND mode = 'AccessExclusiveLock' AND NOT granted
+        )
+        """,
+        [relation]
       )
 
-    if is_integer(waiting) do
-      waiting
-    else
-      Process.sleep(10)
-      wait_for_parent_waiter!(prefix, task, attempts - 1)
+    case Task.yield(task, 10) do
+      {:ok, result} -> {result, waiting? or waited?}
+      nil -> watch_waiter(task, relation, waiting? or waited?, attempts - 1)
     end
+  end
+
+  defp exclusive_child_locks(prefix) do
+    scalar!(
+      Repo,
+      """
+      SELECT count(*) FROM pg_locks l JOIN pg_inherits i ON i.inhrelid = l.relation
+      WHERE i.inhparent = $1::text::regclass AND l.granted AND l.mode = 'AccessExclusiveLock'
+      """,
+      [payload_relation(prefix)]
+    )
   end
 
   # ------------------------------------------------------------------

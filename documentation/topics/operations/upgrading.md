@@ -91,6 +91,12 @@ Use `run_timeout_ms` and `status_timeout_ms` in the install declaration to set t
 per-schema budgets. The minimum finite Repo and Store query timeout is 5,001 ms.
 See [Row-level security](row-level-security.md) for the deadline contract.
 
+After applying the maintenance migration, check the maintenance report for
+`:lock_unavailable`. Roll uses that reason for a persistent payload lock holder,
+and prune records it as a transient refusal. Use the
+[lock contention runbook](../../how-to/operational-runbooks.md#partition-maintenance-lock-contention)
+when coverage or reclamation falls behind.
+
 The maintenance conversion can take exclusive locks while validating constraints and
 rebuilding historical primary keys. Size the migration window for the claim and payload
 tables. See [Operational runbooks](../../how-to/operational-runbooks.md#trigger-modes-during-restore)

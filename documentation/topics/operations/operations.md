@@ -191,6 +191,13 @@ recovers rows from `_default`, up to 24 months per call. It preserves claim loca
 copies parent policies and flags, and restores the FORCE flag on `_default`. New
 children carry only owner privileges, including their column ACLs.
 
+A roll that needs a new partition, including a month found in DEFAULT, samples parent and
+DEFAULT locks over 2,500 ms when holders are present. It returns `:lock_unavailable` if
+a transaction persists across both samples. A fully covered roll with an empty DEFAULT
+does not need the parent's exclusive lock. See [Pruning with a busy parent](row-level-security.md#pruning-with-a-busy-parent)
+for the prune budget and [Partition maintenance lock contention](../../how-to/operational-runbooks.md#partition-maintenance-lock-contention)
+for troubleshooting.
+
 Inspect coverage and the `_default` backlog with the live doctor. For scheduling and
 pool failures, use the [operational runbooks](../../how-to/operational-runbooks.md).
 

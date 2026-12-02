@@ -10,6 +10,9 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased — 2.0.0
 
+- Prune keeps occupied months without locking the payload parent. Before taking the parent
+  lock, prune and roll detect persistent holders of the parent or DEFAULT and report
+  `:lock_unavailable`.
 - Maintenance skips a step when another transaction holds its per-schema key and
   continues with the remaining work. Context-boundary appends use bigint advisory
   keys. Drain legacy boundary writers before resuming appends on the new code.

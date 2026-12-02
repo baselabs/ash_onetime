@@ -70,6 +70,37 @@ Verify the schedule with `AshOnetime.Test.assert_maintenance_configured/2` and r
 coverage and the default partition count. Use [Pool saturation](#pool-saturation)
 if lock waits or checkout failures recur.
 
+## Partition maintenance lock contention
+
+**Symptom.** Prune reports a `:lock_unavailable` refusal or roll fails with
+`:lock_unavailable`. Empty months remain attached or forward monthly coverage stops
+advancing. Claim cleanup still enforces retention.
+
+**Diagnose.** Replace `your_schema` and run this query during the maintenance window.
+
+```sql
+SELECT l.pid, l.virtualtransaction, l.mode, a.state,
+       clock_timestamp() - a.xact_start AS transaction_age
+FROM pg_catalog.pg_locks l
+JOIN pg_catalog.pg_partitioned_table p ON l.relation IN (p.partrelid, p.partdefid)
+LEFT JOIN pg_catalog.pg_stat_activity a ON a.pid = l.pid
+WHERE p.partrelid = 'your_schema.ash_onetime_response_payloads'::regclass
+  AND l.database = (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())
+  AND l.locktype = 'relation' AND l.granted
+ORDER BY transaction_age DESC NULLS LAST;
+```
+
+An idle transaction, a report, or a backup can hold these locks. A prepared transaction
+can hold them with no backend PID. If the holders change between runs, check direct
+child readers and the maintenance role's statement timeout. A timeout during sampling
+also produces a transient refusal.
+
+**Remediate.** Let the holder finish or schedule maintenance outside the reporting or
+backup window. Set reporting-role statement and idle-in-transaction timeouts to suit
+that work. If normal transactions persist past the prune observation window, review
+the [prune lock budget](../topics/operations/row-level-security.md#pruning-with-a-busy-parent).
+Run the install pass again and use live status to confirm coverage and DEFAULT backlog.
+
 ## Pool saturation
 
 **Symptom.** `[:ash_onetime, :store_uncertainty]` with `result_class: :worker_timeout`

@@ -43,3 +43,8 @@ DEFAULT payloads. Roll serializes with the two-integer transaction advisory key
 `(1095717452, payload_parent_oid::integer)`, distinct from prune's key class.
 Replay reads bind both claim ID and response partition. Write completion rejects duplicate
 payloads across partitions; cleanup checks the claim's authoritative partition.
+
+Prune and roll gate parent lock requests on two samples of the granted holders on the
+parent and DEFAULT. A virtual transaction present in both samples defers the request.
+Prune keeps occupied months under a rollback-only child lock and scopes each pass to one
+physical parent and `:partition_prune_lock_timeout_ms`.

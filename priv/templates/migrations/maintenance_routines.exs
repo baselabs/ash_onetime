@@ -47,6 +47,7 @@ functions = [
   {"ash_onetime_maintenance_reset_acl", "relation_oid oid, owner_only boolean", "void", "reset_acl", false},
   {"ash_onetime_maintenance_copy_policy", "child_oid oid", "void", "copy_policy", false},
   {"ash_onetime_maintenance_lock", "exclusive_parent boolean, budget_ms integer", "void", "lock", false},
+  {"ash_onetime_maintenance_long_holder", "parent_oid oid, observe_ms numeric, deadline timestamptz", "boolean", "long_holder", false},
   {"ash_onetime_maintenance_edges", "class_oid oid, object_oid oid", "TABLE(classid oid, objectid oid, kind text)", "edges", false},
   {"ash_onetime_maintenance_normalize", "tree text, relation_oid oid", "text", "normalize", false},
   {"ash_onetime_maintenance_shape", "relation_oid oid", "jsonb", "shape", false},

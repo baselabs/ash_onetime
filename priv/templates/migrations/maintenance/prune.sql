@@ -7,6 +7,11 @@ DECLARE
   bounds text[];
   occupied boolean;
   remaining integer;
+  observe_ms numeric := lock_budget_ms / 2.0;
+  gate_clear boolean := false;
+  guarded boolean := false;
+  halt boolean := false;
+  probe_only boolean;
   dropped integer := 0;
   kept integer := 0;
   refusals jsonb := '{}';
@@ -20,68 +25,134 @@ BEGIN
     -- rule:prune-arguments
     RAISE EXCEPTION 'invalid prune bounds' USING ERRCODE='22023';
   END IF;
-  -- Take the nonblocking pruner key before relation locks. A direct caller
-  -- may already hold a DML lock; letting two such callers wait for SUE and
-  -- then upgrade the parent would form a lock cycle.
+  -- Take the nonblocking pruner key before relation locks or observation.
   -- rule:rls-prune-single-pruner
   IF NOT pg_try_advisory_xact_lock(1095716946,parent_oid::integer) THEN
     RETURN jsonb_build_object('dropped',0,'kept',0,'refusals','{}'::jsonb,'blocked',false);
   END IF;
+  -- rule:prune-probe-isolation
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'unsupported_isolation: maintenance requires READ COMMITTED' USING ERRCODE='25001';
+  END IF;
   deadline := deadline + lock_budget_ms * interval '1 millisecond';
-  remaining := greatest(1,floor(extract(epoch FROM (deadline-clock_timestamp()))*1000)::integer);
-  PERFORM @routines@.ash_onetime_maintenance_lock(false::boolean,remaining::integer);
   PERFORM @routines@.ash_onetime_maintenance_trust();
-
   PERFORM set_config('ash_onetime.maintenance','on',true);
-  SELECT partdefid INTO default_oid FROM pg_partitioned_table WHERE partrelid=parent_oid;
 
   FOR candidate IN
     SELECT c.oid,c.relname,n.nspname,pg_get_expr(c.relpartbound,c.oid) AS boundary
     FROM pg_inherits i JOIN pg_class c ON c.oid=i.inhrelid JOIN pg_namespace n ON n.oid=c.relnamespace
-    WHERE i.inhparent=parent_oid AND c.oid<>coalesce(default_oid,0)
-      AND pg_get_expr(c.relpartbound,c.oid)<>'DEFAULT'
+    WHERE i.inhparent=parent_oid AND pg_get_expr(c.relpartbound,c.oid)<>'DEFAULT'
     ORDER BY pg_get_expr(c.relpartbound,c.oid),c.oid
   LOOP
     bounds := regexp_match(candidate.boundary, '^FOR VALUES FROM [(]''([0-9]{4}-[0-9]{2}-[0-9]{2})''[)] TO [(]''([0-9]{4}-[0-9]{2}-[0-9]{2})''[)]$');
     -- rule:payload-partition
     CONTINUE WHEN transaction_timestamp()::date <= bounds[2]::date;
-    EXIT WHEN dropped+kept >= partition_limit;
-    -- rule:rls-prune-pass-budget
-    remaining := floor(extract(epoch FROM (deadline-clock_timestamp()))*1000)::integer;
-    EXIT WHEN remaining<=0;
+    EXIT WHEN dropped+kept >= partition_limit OR clock_timestamp() >= deadline;
     child_name := format('%I.%I',candidate.nspname,candidate.relname);
-    reason := NULL;
-    BEGIN
-      -- rule:rls-prune-lock-timeout
-      PERFORM set_config('lock_timeout',remaining::text,true);
-      -- rule:rls-prune-row-security
-      PERFORM set_config('row_security','off',true);
-      -- rule:rls-prune-parent-lock
-      LOCK TABLE ONLY @schema@.ash_onetime_response_payloads IN ACCESS EXCLUSIVE MODE;
-      -- rule:prune-child-nowait
-      EXECUTE format('LOCK TABLE ONLY %s IN ACCESS EXCLUSIVE MODE NOWAIT',child_name);
-      IF default_oid<>0 THEN
-        -- rule:prune-default-nowait
-        EXECUTE format('LOCK TABLE ONLY %s IN ACCESS EXCLUSIVE MODE NOWAIT',default_oid::regclass);
+
+    FOR phase IN 1..2 LOOP
+      -- rule:prune-child-probe
+      probe_only := phase=1;
+      IF NOT probe_only THEN
+        IF NOT gate_clear THEN
+          -- rule:prune-long-holder
+          IF @routines@.ash_onetime_maintenance_long_holder(parent_oid,observe_ms,deadline) THEN
+            reason := 'lock_unavailable';
+            halt := true;
+            EXIT;
+          END IF;
+          gate_clear := true;
+          deadline := least(deadline,clock_timestamp() + (lock_budget_ms-observe_ms) * interval '1 millisecond');
+        END IF;
+        remaining := ceil(extract(epoch FROM (deadline-clock_timestamp()))*1000)::integer;
+        IF remaining<=0 THEN
+          reason := 'lock_unavailable';
+          halt := true;
+          EXIT;
+        END IF;
       END IF;
-      -- rule:rls-prune-unforce
-      EXECUTE format('ALTER TABLE %s NO FORCE ROW LEVEL SECURITY',child_name);
-      -- rule:rls-prune-force-gate
-      IF (SELECT relforcerowsecurity FROM pg_class WHERE oid=candidate.oid) THEN
-        RAISE EXCEPTION 'force_reapplied' USING ERRCODE='AOP01';
-      END IF;
-      -- rule:payload-partition-count
-      EXECUTE format('SELECT EXISTS(SELECT 1 FROM %s)',child_name) INTO occupied;
-      -- rule:rls-partition-kept
-      IF occupied THEN RAISE EXCEPTION 'occupied' USING ERRCODE='AOP01'; END IF;
-      EXECUTE format('DROP TABLE %s',child_name);
-      dropped := dropped+1;
-    EXCEPTION
-      WHEN SQLSTATE 'AOP01' THEN GET STACKED DIAGNOSTICS reason=MESSAGE_TEXT;
-      WHEN lock_not_available THEN reason := 'lock_unavailable';
-      -- rule:rls-error-to-kept
-      WHEN OTHERS THEN reason := 'ddl_blocked';
-    END;
+
+      reason := NULL;
+      BEGIN
+        IF NOT probe_only THEN
+          IF NOT guarded THEN
+            PERFORM @routines@.ash_onetime_maintenance_lock(false::boolean,remaining);
+          END IF;
+          -- rule:rls-prune-pass-budget
+          remaining := floor(extract(epoch FROM (deadline-clock_timestamp()))*1000)::integer;
+          IF remaining>0 THEN
+            -- rule:rls-prune-lock-timeout
+            PERFORM set_config('lock_timeout',remaining::text,true);
+            -- rule:rls-prune-parent-lock
+            LOCK TABLE ONLY @schema@.ash_onetime_response_payloads IN ACCESS EXCLUSIVE MODE;
+          ELSE
+            reason := 'lock_unavailable';
+          END IF;
+        END IF;
+
+        -- Check the same physical heap, bounds and owner before and after
+        -- locking its name. The probe can keep a child on its own authority.
+        FOR check_number IN 1..2 LOOP
+          EXIT WHEN reason IS NOT NULL;
+          SELECT CASE
+            WHEN c.relowner<>@owner@ THEN 'not_owner'
+            WHEN c.relkind<>'r' OR NOT c.relispartition OR
+                 NOT EXISTS (SELECT 1 FROM pg_inherits i WHERE i.inhrelid=c.oid AND i.inhparent=parent_oid) OR
+                 pg_get_expr(c.relpartbound,c.oid) IS DISTINCT FROM candidate.boundary THEN 'not_plain_child'
+          END INTO reason
+          FROM pg_class c WHERE c.oid=candidate.oid AND c.oid=to_regclass(child_name);
+          IF NOT FOUND THEN reason := 'missing'; END IF;
+
+          IF check_number=1 AND reason IS NULL THEN
+            -- rule:rls-prune-row-security
+            PERFORM set_config('row_security','off',true);
+            -- rule:prune-child-nowait
+            EXECUTE format('LOCK TABLE ONLY %s IN ACCESS EXCLUSIVE MODE NOWAIT',child_name);
+          END IF;
+        END LOOP;
+
+        IF reason IS NULL THEN
+          IF NOT probe_only THEN
+            SELECT partdefid INTO default_oid FROM pg_partitioned_table WHERE partrelid=parent_oid;
+            IF default_oid<>0 THEN
+              -- rule:prune-default-nowait
+              EXECUTE format('LOCK TABLE ONLY %s IN ACCESS EXCLUSIVE MODE NOWAIT',default_oid::regclass);
+            END IF;
+          END IF;
+          IF NOT guarded THEN
+            PERFORM @routines@.ash_onetime_maintenance_trust();
+          END IF;
+          -- rule:rls-prune-unforce
+          EXECUTE format('ALTER TABLE %s NO FORCE ROW LEVEL SECURITY',child_name);
+          -- rule:rls-prune-force-gate
+          IF (SELECT relforcerowsecurity FROM pg_class WHERE oid=candidate.oid) THEN
+            reason := 'force_reapplied';
+          ELSE
+            -- rule:payload-partition-count
+            EXECUTE format('SELECT EXISTS(SELECT 1 FROM ONLY %s)',child_name) INTO occupied;
+            IF occupied THEN
+              reason := 'occupied';
+            ELSIF probe_only THEN
+              reason := 'probe_empty';
+            END IF;
+          END IF;
+        END IF;
+        -- rule:rls-partition-kept
+        IF reason IS NOT NULL THEN RAISE EXCEPTION '%',reason USING ERRCODE='AOP01'; END IF;
+        EXECUTE format('DROP TABLE %s',child_name);
+        guarded := true;
+        dropped := dropped+1;
+      EXCEPTION
+        WHEN SQLSTATE 'AOP01' THEN GET STACKED DIAGNOSTICS reason=MESSAGE_TEXT;
+        WHEN lock_not_available THEN
+          IF probe_only THEN reason := 'probe_busy'; ELSE reason := 'lock_unavailable'; END IF;
+        WHEN undefined_table THEN reason := 'missing';
+        -- rule:rls-error-to-kept
+        WHEN OTHERS THEN reason := 'ddl_blocked';
+      END;
+      EXIT WHEN reason NOT IN ('probe_empty','probe_busy') OR reason IS NULL;
+    END LOOP;
+
     IF reason IS NOT NULL THEN
       kept := kept+1;
       IF reason<>'occupied' THEN
@@ -89,7 +160,12 @@ BEGIN
       END IF;
     END IF;
     PERFORM set_config('row_security',previous_rls,true);
+    EXIT WHEN halt;
   END LOOP;
+  IF NOT guarded THEN
+    LOCK TABLE ONLY @schema@.ash_onetime_maintenance_runs IN SHARE UPDATE EXCLUSIVE MODE NOWAIT;
+    PERFORM @routines@.ash_onetime_maintenance_trust();
+  END IF;
   report := jsonb_build_object('dropped',dropped,'kept',kept,'refusals',refusals,
     'blocked', EXISTS(SELECT 1 FROM jsonb_object_keys(refusals) k WHERE k<>'lock_unavailable'));
   INSERT INTO @schema@.ash_onetime_maintenance_runs(step,last_success_at,last_counts,last_refusals,updated_at)
