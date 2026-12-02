@@ -351,40 +351,40 @@ defmodule AshOnetime.Store.Postgres do
   @impl AshOnetime.Store
   def lock_for_effect(%Target{} = target, %Claim{strategy: :idempotency} = claim, options)
       when is_list(options) do
-    callback = fn ->
-      with :ok <- transaction_preconditions(target),
-           {:ok, locked} <-
-             select_claim_under_timeout(
-               target,
-               claim,
-               claim.id,
-               Keyword.get(options, :lock_timeout_ms)
-             ) do
-        if Keyword.get(options, :recovery?, false) do
-          resolve_recovery_lock(target, locked, claim)
-        else
-          resolve_locked_claim(target, locked, claim)
-        end
-      else
-        {:error, %Result{} = result} ->
-          result
-
-        {:error, :missing} ->
-          reason =
-            if Keyword.get(options, :recovery?), do: :claim_not_found, else: :store_invariant
-
-          Result.failure(reason, :sent, :open)
-      end
-    end
-
     case validate_claim_lock_timeout(Keyword.get(options, :lock_timeout_ms)) do
-      :ok -> with_checkout(target, callback)
+      :ok -> with_checkout(target, fn -> lock_claim_for_effect(target, claim, options) end)
       {:error, %Result{} = result} -> result
     end
   end
 
   def lock_for_effect(_target, _claim, _options),
     do: Result.failure(:invalid_request, :not_started, :not_applicable)
+
+  defp lock_claim_for_effect(target, claim, options) do
+    with :ok <- transaction_preconditions(target),
+         {:ok, locked} <-
+           select_claim_under_timeout(
+             target,
+             claim,
+             claim.id,
+             Keyword.get(options, :lock_timeout_ms)
+           ) do
+      if Keyword.get(options, :recovery?, false) do
+        resolve_recovery_lock(target, locked, claim)
+      else
+        resolve_locked_claim(target, locked, claim)
+      end
+    else
+      {:error, %Result{} = result} ->
+        result
+
+      {:error, :missing} ->
+        reason =
+          if Keyword.get(options, :recovery?), do: :claim_not_found, else: :store_invariant
+
+        Result.failure(reason, :sent, :open)
+    end
+  end
 
   # Bound only the claim-lock wait, not callbacks or the action body.
   # Capture lock_timeout, arm it, acquire the lock, then restore the prior value.
@@ -687,29 +687,32 @@ defmodule AshOnetime.Store.Postgres do
     with_checkout(target, fn ->
       with :ok <- transaction_preconditions(target),
            {:ok, after_key} <- recovery_cursor(target, operation, tenant, cursor) do
-        {after_clause, after_parameters} = pending_after(after_key)
-
-        sql = """
-        SELECT #{recovery_projection("NULL::text")}
-        FROM #{relation(target, "ash_onetime_idempotency_claims")} claims
-        WHERE claims.logical_partition=$1 AND claims.operation_hash=$2
-          -- rule:recovery-pending-tenant
-          AND claims.recovery_tenant=$3
-          AND pg_catalog.sha256(claims.recovery_tenant)=pg_catalog.sha256($3)
-          AND NOT claims.effect_local
-          AND claims.state='processing' AND #{@owned_recovery_context}#{after_clause}
-        ORDER BY claims.admitted_at, claims.id
-        LIMIT $4
-        """
-
-        parameters =
-          [target.logical_partition, operation, tenant, limit] ++ after_parameters
-
-        with {:ok, %{rows: rows}} <- dispatched_query(target, sql, parameters) do
-          {:ok, Enum.map(rows, &decode_selected_claim(:idempotency, &1))}
-        end
+        select_pending_recovery(target, operation, tenant, after_key, limit)
       end
     end)
+  end
+
+  defp select_pending_recovery(target, operation, tenant, after_key, limit) do
+    {after_clause, after_parameters} = pending_after(after_key)
+
+    sql = """
+    SELECT #{recovery_projection("NULL::text")}
+    FROM #{relation(target, "ash_onetime_idempotency_claims")} claims
+    WHERE claims.logical_partition=$1 AND claims.operation_hash=$2
+      -- rule:recovery-pending-tenant
+      AND claims.recovery_tenant=$3
+      AND pg_catalog.sha256(claims.recovery_tenant)=pg_catalog.sha256($3)
+      AND NOT claims.effect_local
+      AND claims.state='processing' AND #{@owned_recovery_context}#{after_clause}
+    ORDER BY claims.admitted_at, claims.id
+    LIMIT $4
+    """
+
+    parameters = [target.logical_partition, operation, tenant, limit] ++ after_parameters
+
+    with {:ok, %{rows: rows}} <- dispatched_query(target, sql, parameters) do
+      {:ok, Enum.map(rows, &decode_selected_claim(:idempotency, &1))}
+    end
   end
 
   defp pending_after(nil), do: {"", []}
