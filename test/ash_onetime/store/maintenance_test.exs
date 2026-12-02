@@ -2198,7 +2198,10 @@ defmodule AshOnetime.Store.MaintenanceTest do
       )
 
     source =
-      Generator.render_maintenance_upgrade(Repo, prefix: c.schema, maintenance_role: Migration.role_config(c.maintainer))
+      Generator.render_maintenance_upgrade(Repo,
+        prefix: c.schema,
+        maintenance_role: Migration.role_config(c.maintainer)
+      )
 
     [{module, _}] = Code.compile_string(source)
     previous = Repo.put_dynamic_repo(c.owner_repo)
@@ -2265,7 +2268,10 @@ defmodule AshOnetime.Store.MaintenanceTest do
     end
 
     source =
-      Generator.render_maintenance_upgrade(Repo, prefix: c.schema, maintenance_role: Migration.role_config(c.maintainer))
+      Generator.render_maintenance_upgrade(Repo,
+        prefix: c.schema,
+        maintenance_role: Migration.role_config(c.maintainer)
+      )
 
     [{module, _}] = Code.compile_string(source)
     previous = Repo.put_dynamic_repo(c.owner_repo)
@@ -2301,7 +2307,10 @@ defmodule AshOnetime.Store.MaintenanceTest do
     {:ok, migrator_repo} = subject(c.migrator, 2)
 
     source =
-      Generator.render_maintenance_upgrade(Repo, prefix: c.schema, maintenance_role: Migration.role_config(c.maintainer))
+      Generator.render_maintenance_upgrade(Repo,
+        prefix: c.schema,
+        maintenance_role: Migration.role_config(c.maintainer)
+      )
 
     [{module, _}] = Code.compile_string(source)
     previous = Repo.put_dynamic_repo(migrator_repo)
@@ -2738,7 +2747,10 @@ defmodule AshOnetime.Store.MaintenanceTest do
     sql!(Repo, "GRANT USAGE ON SCHEMA #{q(second)} TO #{q(c.maintainer)}")
 
     source =
-      Generator.render(Repo, maintenance_role: Migration.role_config(c.maintainer), prefix: second)
+      Generator.render(Repo,
+        maintenance_role: Migration.role_config(c.maintainer),
+        prefix: second
+      )
       |> String.replace(
         "AshOnetime.Test.Repo.Migrations.InstallAshOnetime",
         "AshOnetime.Test.SecondInstall#{suffix}"

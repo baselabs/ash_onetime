@@ -54,7 +54,9 @@ for partitioning <- [nil, 2] do
         assert_raise Postgrex.Error, fn ->
           SchemaFixture.migrate!(
             c,
-            Generator.render_maintenance_upgrade(Repo, maintenance_role: Migration.role_config(c.maintainer)),
+            Generator.render_maintenance_upgrade(Repo,
+              maintenance_role: Migration.role_config(c.maintainer)
+            ),
             20_261_116_000_002
           )
         end

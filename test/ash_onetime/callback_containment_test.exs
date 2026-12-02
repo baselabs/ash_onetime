@@ -264,7 +264,8 @@ defmodule AshOnetime.CallbackContainmentTest do
   defp kill_worker(:kill, worker), do: Process.exit(worker, :kill)
   defp kill_worker(_, _), do: :ok
 
-  defp invoke(:custody_sign, token, _, context), do: Token.sign(token, Callback, custody_context: context)
+  defp invoke(:custody_sign, token, _, context),
+    do: Token.sign(token, Callback, custody_context: context)
 
   defp invoke(:custody_verify, token, wire, context),
     do:

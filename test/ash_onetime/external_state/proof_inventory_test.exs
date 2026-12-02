@@ -31,7 +31,9 @@ defmodule AshOnetime.ExternalState.ProofInventorySourcesTest do
               ),
             external_state: Generator.render_external_state_upgrade(Repo, []),
             maintenance:
-              Generator.render_maintenance_upgrade(Repo, maintenance_role: Migration.role_config("inventory_maintainer")),
+              Generator.render_maintenance_upgrade(Repo,
+                maintenance_role: Migration.role_config("inventory_maintainer")
+              ),
             fact_tables: Generator.render_fact_tables(Repo, fact_tables: ["inventory_facts"])
           ],
           do: {"#{kind}/#{hash || "plain"}", source}
@@ -101,7 +103,8 @@ defmodule AshOnetime.ExternalState.ProofInventorySourcesTest do
 
   @tag :external_state_inventory_unmarked_enforcer
   test "the inventory refuses an unmarked refusal inside the rendered claim trigger", c do
-    source = Generator.render(Repo, maintenance_role: Migration.role_config("inventory_maintainer"))
+    source =
+      Generator.render(Repo, maintenance_role: Migration.role_config("inventory_maintainer"))
 
     body =
       source

@@ -290,6 +290,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
 
   defp role_ref!(nil), do: nil
   defp role_ref!({:config, app, key} = ref) when is_atom(app) and is_atom(key), do: ref
+
   defp role_ref!(_ref),
     do: raise(ArgumentError, "roles require a {:config, otp_app, key} config reference")
 

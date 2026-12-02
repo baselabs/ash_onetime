@@ -742,7 +742,9 @@ defmodule AshOnetime.Store.RLSPruneTest do
                }}} = result
 
       put_repo(substrate.owner_repo)
-      assert {:ok, %{payload_partitions: 2}} = prune_counts!(Postgres.for_repo(Repo, prefix), 100, 4)
+
+      assert {:ok, %{payload_partitions: 2}} =
+               prune_counts!(Postgres.for_repo(Repo, prefix), 100, 4)
     end
 
     @tag @rls_prune_tier
@@ -763,6 +765,7 @@ defmodule AshOnetime.Store.RLSPruneTest do
 
       assert {:ok, {:error, %Postgrex.Error{postgres: %{pg_code: "42501"}}}} =
                Task.await(task, 1_500)
+
       release_reader!(holder)
     end
 
@@ -961,6 +964,7 @@ defmodule AshOnetime.Store.RLSPruneTest do
              } = result
 
       put_repo(substrate.owner_repo)
+
       assert {:ok, %{partitions_created: count}} =
                Postgres.roll_partitions(Postgres.for_repo(Repo, prefix), 24)
 
@@ -1426,9 +1430,15 @@ defmodule AshOnetime.Store.RLSPruneTest do
       ).rows
 
     cond do
-      queued? -> :queued
-      phase == :gate and sleeping? -> :sleeping
-      not Process.alive?(task.pid) -> :finished
+      queued? ->
+        :queued
+
+      phase == :gate and sleeping? ->
+        :sleeping
+
+      not Process.alive?(task.pid) ->
+        :finished
+
       true ->
         Process.sleep(5)
         observe_phase(prefix, task, step, phase, attempts - 1)
@@ -1871,7 +1881,10 @@ defmodule AshOnetime.Store.RLSPruneTest do
 
     # Keep the overlap on the runs ledger by leaving only the installed forward months.
     for month <- [~D[2026-08-01], ~D[2026-09-01]] do
-      query!(substrate.owner_repo, "DROP TABLE #{payload_relation(prefix, partition_name(month))}")
+      query!(
+        substrate.owner_repo,
+        "DROP TABLE #{payload_relation(prefix, partition_name(month))}"
+      )
     end
 
     test = self()
@@ -2015,6 +2028,7 @@ defmodule AshOnetime.Store.RLSPruneTest do
       end)
 
     assert {:ok, {:ok, %{rows: [[report]]}}} = Task.yield(task, 1_500)
+
     assert %{"dropped" => 0, "kept" => 1, "refusals" => %{"not_owner" => 1}, "blocked" => true} =
              report
 

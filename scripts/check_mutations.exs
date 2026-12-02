@@ -298,8 +298,7 @@ defmodule AshOnetime.MutationCheck do
     },
     "recovery-foreign-repo" => %{
       path: "lib/ash_onetime/store/postgres.ex",
-      original:
-        "allowed_repo_name?(override, repo) and owner == {:ok, repo} -> {:ok, instance}",
+      original: "allowed_repo_name?(override, repo) and owner == {:ok, repo} -> {:ok, instance}",
       mutated:
         "(allowed_repo_name?(override, repo) and owner == {:ok, repo}; true) -> {:ok, instance}",
       test: "test/ash_onetime/external_state/claim_recovery_test.exs",
@@ -307,7 +306,8 @@ defmodule AshOnetime.MutationCheck do
       test_name: "foreign Repo module is refused before authorize or a claim read",
       assertion: "assert recovery_error",
       required_failures: [
-        {"foreign Repo module is refused before authorize or a claim read", "assert recovery_error"},
+        {"foreign Repo module is refused before authorize or a claim read",
+         "assert recovery_error"},
         {"foreign Repo instance is refused by PID, by name, and as the dynamic default",
          "assert {:error, %Ash.Error.Invalid{}}"}
       ]
@@ -3254,7 +3254,8 @@ defmodule AshOnetime.MutationCheck do
       mutated: "verdict.expires_at > System.monotonic_time(:millisecond) + 86_400_000",
       test: "test/ash_onetime/maintenance_test.exs",
       tag: "maintenance_verdict_expiry",
-      test_name: "refresh registers schema additions and refuses when its last verified verdict expires",
+      test_name:
+        "refresh registers schema additions and refuses when its last verified verdict expires",
       assertion: "assert %Result{reason: :maintenance_unverified} = Store.claim(target, request)"
     },
     "maintenance-status-role-only" => %{
@@ -3281,12 +3282,14 @@ defmodule AshOnetime.MutationCheck do
       mutated: "if not Install.enforced?() do",
       test: "test/ash_onetime/maintenance_test.exs",
       tag: "maintenance_registration",
-      test_name: "enforced admission binds the actual Repo instance and a live schema registration",
+      test_name:
+        "enforced admission binds the actual Repo instance and a live schema registration",
       assertion: "assert %Result{reason: :maintenance_undeclared} = Store.claim(target, request)"
     },
     "store-statement-timeout" => %{
       path: "lib/ash_onetime/store/postgres.ex",
-      original: "SQL.query(repo, @arm_statement_timeout, [bound], [timeout: remaining] ++ options)",
+      original:
+        "SQL.query(repo, @arm_statement_timeout, [bound], [timeout: remaining] ++ options)",
       mutated:
         ~S|SQL.query(repo, "SELECT 0::bigint, $1::bigint", [bound], [timeout: remaining] ++ options)|,
       test: "test/ash_onetime/store/statement_deadline_test.exs",
@@ -3802,7 +3805,8 @@ defmodule AshOnetime.MutationCheck do
     },
     "signature" => %{
       path: "lib/ash_onetime/token.ex",
-      original: "{:ok, signature} <- custody_sign(custody, token, body_bytes, options[:custody_context]),",
+      original:
+        "{:ok, signature} <- custody_sign(custody, token, body_bytes, options[:custody_context]),",
       mutated:
         "{:ok, signature} <- custody_sign(custody, token, (case body_bytes do <<first, rest::binary>> -> <<Bitwise.bxor(first, 1), rest::binary>> end), options[:custody_context]),",
       test: "test/ash_onetime/token_test.exs",
@@ -4043,8 +4047,7 @@ defmodule AshOnetime.MutationCheck do
       mutated: "reason := 'occupied'; EXIT;",
       test: "test/ash_onetime/store/rls_prune_test.exs",
       tag: "rls_prune_empty_probe_rollback_mutation",
-      test_name:
-        "an empty probe releases its child lock before a persistent parent refusal",
+      test_name: "an empty probe releases its child lock before a persistent parent refusal",
       assertion: "assert exclusive_child_locks(prefix) == 0",
       assertion_line: 2035
     },
@@ -4147,8 +4150,10 @@ defmodule AshOnetime.MutationCheck do
     },
     "rls-partition-kept" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
-      original: "IF reason IS NOT NULL THEN RAISE EXCEPTION '%',reason USING ERRCODE='AOP01'; END IF;",
-      mutated: "IF reason='occupied' THEN kept := kept+1; reason := NULL; EXIT; ELSIF reason IS NOT NULL THEN RAISE EXCEPTION '%',reason USING ERRCODE='AOP01'; END IF;",
+      original:
+        "IF reason IS NOT NULL THEN RAISE EXCEPTION '%',reason USING ERRCODE='AOP01'; END IF;",
+      mutated:
+        "IF reason='occupied' THEN kept := kept+1; reason := NULL; EXIT; ELSIF reason IS NOT NULL THEN RAISE EXCEPTION '%',reason USING ERRCODE='AOP01'; END IF;",
       test: "test/ash_onetime/store/rls_prune_test.exs",
       tag: "rls_partition_kept_mutation",
       test_name:
@@ -4305,7 +4310,8 @@ defmodule AshOnetime.MutationCheck do
     },
     "payload-partition-count" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
-      original: "EXECUTE format('SELECT EXISTS(SELECT 1 FROM ONLY %s)',child_name) INTO occupied;",
+      original:
+        "EXECUTE format('SELECT EXISTS(SELECT 1 FROM ONLY %s)',child_name) INTO occupied;",
       mutated: "occupied := false;",
       test: "test/ash_onetime/store/rls_prune_test.exs",
       tag: "rls_prune_count_mutation",
@@ -4375,7 +4381,8 @@ defmodule AshOnetime.MutationCheck do
       test: "test/ash_onetime/store/rls_prune_test.exs",
       test_name:
         "owner-driven prune overlapping cleanups on one payload parent neither deadlock nor double-prune",
-      assertion: "assert {a.payload_partitions_refused, b.payload_partitions_refused} == {%{}, %{}}",
+      assertion:
+        "assert {a.payload_partitions_refused, b.payload_partitions_refused} == {%{}, %{}}",
       mutated: "IF false THEN",
       assertion_line: 1040
     },
@@ -4385,8 +4392,10 @@ defmodule AshOnetime.MutationCheck do
       mutated: "LOCK TABLE ONLY %s IN ACCESS EXCLUSIVE MODE',child_name",
       test: "test/ash_onetime/store/rls_prune_test.exs",
       tag: "payload_partition_lock_mutation",
-      test_name: "owner-driven prune a busy child is refused promptly and an empty sibling still drops",
-      assertion: "assert {:ok, %{payload_partitions: 1, payload_partitions_refused: %{lock_unavailable: 1}}} ="
+      test_name:
+        "owner-driven prune a busy child is refused promptly and an empty sibling still drops",
+      assertion:
+        "assert {:ok, %{payload_partitions: 1, payload_partitions_refused: %{lock_unavailable: 1}}} ="
     },
     "prune-default-nowait" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
@@ -4396,7 +4405,8 @@ defmodule AshOnetime.MutationCheck do
       tag: "rls_prune_default_mutation",
       test_name:
         "owner-driven prune a DEFAULT holder arriving during the observation window never queues the drop",
-      assertion: "assert {result, false} = watch_waiter(task, payload_relation(prefix, :default))",
+      assertion:
+        "assert {result, false} = watch_waiter(task, payload_relation(prefix, :default))",
       assertion_line: 839
     },
     "rls-prune-catalog-count" => %{

@@ -128,7 +128,9 @@ for partitioning <- [nil, 2] do
           try do
             SchemaFixture.migrate!(
               migration_context,
-              Generator.render_maintenance_upgrade(Repo, maintenance_role: Migration.role_config(maintenance_role)),
+              Generator.render_maintenance_upgrade(Repo,
+                maintenance_role: Migration.role_config(maintenance_role)
+              ),
               14
             )
           rescue
