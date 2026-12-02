@@ -5,13 +5,14 @@
 defmodule AshOnetime.Store.MaintenanceTest do
   use ExUnit.Case, async: false
 
+  alias AshOnetime.Maintenance.Deadline
   alias AshOnetime.Store.Postgres
   alias AshOnetime.Store.Result
-  alias AshOnetime.Test.Migration
   alias AshOnetime.Test.ClusterIsolation
   alias AshOnetime.Test.DSTWindow
   alias AshOnetime.Test.ExitBoundary.Diagnostics
   alias AshOnetime.Test.ExternalPeer
+  alias AshOnetime.Test.Migration
   alias AshOnetime.Test.Repo
   alias AshOnetime.Test.ShippedMigrations
   alias AshOnetime.Test.StoreCase
@@ -2817,7 +2818,7 @@ defmodule AshOnetime.Store.MaintenanceTest do
 
       try do
         target = Postgres.for_repo(Repo, c.schema)
-        deadline = AshOnetime.Maintenance.Deadline.start({12_000, 60_000})
+        deadline = Deadline.start({12_000, 60_000})
         Postgres.maintenance_status(target, deadline, 86_400, roles)
       after
         Repo.put_dynamic_repo(previous)

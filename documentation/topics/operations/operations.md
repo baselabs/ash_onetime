@@ -104,9 +104,7 @@ of the statement cap and the remaining budget minus 5,000 ms.
 
 A pass rolls, cleans up, reaps, and prunes, in that order. Each step has its own
 transaction. The report lists counts, refusals, and duration per step and schema.
-Permanent prune refusals make the pass return `{:error, report}`. The direct
-`AshOnetime.Store.cleanup/3` call instead returns `:prune_blocked` in its Store result
-and withholds the combined counts and cleanup telemetry in that case.
+Permanent prune refusals make the pass return `{:error, report}`.
 `:prefixes` and `:steps` select subsets for operator runs. Check readiness with
 `AshOnetime.Maintenance.status/1` or `AshOnetime.Maintenance.ready?/1`.
 

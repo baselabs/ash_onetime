@@ -51,27 +51,31 @@ defmodule AshOnetime.Oban do
 
   def cron(_seconds), do: nil
 
-  @doc false
-  def verify_running(install, instance) do
-    if Code.ensure_loaded?(Oban) do
-      verify(install, apply(Oban, :config, [instance]))
-    else
-      invalid("the Oban runner requires Oban")
-    end
-  rescue
-    _exception -> invalid("the install's Oban instance must start before the install")
-  end
+  # Oban is optional: choose the checks at compile time, as the maintenance worker does.
+  if Code.ensure_loaded?(Oban) do
+    alias Oban.Config
 
-  @doc false
-  def verify(install, config) when is_list(config) do
-    if Code.ensure_loaded?(Oban.Config) do
-      case apply(Oban.Config, :validate, [config]) do
-        :ok -> verify(install, apply(Oban.Config, :new, [config]))
+    @doc false
+    def verify_running(install, instance) do
+      verify(install, Oban.config(instance))
+    rescue
+      _exception -> invalid("the install's Oban instance must start before the install")
+    end
+
+    @doc false
+    def verify(install, config) when is_list(config) do
+      case Config.validate(config) do
+        :ok -> verify(install, Config.new(config))
         {:error, _message} -> invalid("Oban configuration is invalid")
       end
-    else
-      invalid("the Oban runner requires Oban")
     end
+  else
+    @doc false
+    def verify_running(_install, _instance), do: invalid("the Oban runner requires Oban")
+
+    @doc false
+    def verify(_install, config) when is_list(config),
+      do: invalid("the Oban runner requires Oban")
   end
 
   def verify(_install, %{testing: mode}) when mode in [:inline, :manual], do: :ok

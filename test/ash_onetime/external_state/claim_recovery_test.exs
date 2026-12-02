@@ -5,7 +5,8 @@
 defmodule AshOnetime.Test.ClaimRecovery do
   @moduledoc false
 
-  alias AshOnetime.Test.{ExternalPeer, Repo}
+  alias AshOnetime.Test.{ClaimRecovery, ExternalPeer, Repo}
+  alias AshPostgres.DataLayer.Info
   alias Ecto.Adapters.SQL
 
   defmodule Domain do
@@ -27,7 +28,7 @@ defmodule AshOnetime.Test.ClaimRecovery do
     @impl true
     def match?(actor, _context, _opts) do
       if observer = Process.get({__MODULE__, :observer}) do
-        send(observer, {:recovery_policy, AshOnetime.Test.Repo.in_transaction?()})
+        send(observer, {:recovery_policy, Repo.in_transaction?()})
       end
 
       match?(%{allowed?: true}, actor)
@@ -42,7 +43,7 @@ defmodule AshOnetime.Test.ClaimRecovery do
     def run(input, _opts, context) do
       with {:ok, key} <- AshOnetime.ExternalEffect.operation_key(input),
            {:ok, value} <- AshOnetime.ExternalEffect.result(input) do
-        AshOnetime.Test.ClaimRecovery.finish(input.resource, key, value, context)
+        ClaimRecovery.finish(input.resource, key, value, context)
       end
     end
   end
@@ -55,7 +56,7 @@ defmodule AshOnetime.Test.ClaimRecovery do
     def run(input, _opts, _context) do
       id = Ash.ActionInput.get_argument(input, :operation_key)
       value = Ash.ActionInput.get_argument(input, :value)
-      AshOnetime.Test.ClaimRecovery.append(input.resource, id, value)
+      ClaimRecovery.append(input.resource, id, value)
     end
   end
 
@@ -168,7 +169,7 @@ defmodule AshOnetime.Test.ClaimRecovery do
     end
   end
 
-  defp schema(resource), do: AshPostgres.DataLayer.Info.schema(resource)
+  defp schema(resource), do: Info.schema(resource)
 
   def source(resource, schema, revision, recovery?) do
     recovery =
@@ -413,6 +414,7 @@ for partitions <- [nil, 2] do
             ) do
     use AshOnetime.Test.ExternalStateCase, async: false
 
+    alias AshOnetime.Canonical.Decoder
     alias AshOnetime.Error
     alias AshOnetime.Test.{ClaimRecovery, ExternalPeer, StoreCase}
 
@@ -637,7 +639,7 @@ for partitions <- [nil, 2] do
       assert {:ok, %{claim_id: ^id}} = state(c, id, tenant: :tenant_a)
       assert_error(state(c, id, tenant: "tenant_a"), :claim_not_found)
       assert [[_, encoded, _, _, _]] = binding_columns(c, id)
-      assert {:ok, ["atom", "tenant_a"]} = AshOnetime.Canonical.Decoder.decode(encoded)
+      assert {:ok, ["atom", "tenant_a"]} = Decoder.decode(encoded)
     end
 
     test "admission and recovery honor Ash's schema override", c do
@@ -821,7 +823,7 @@ for partitions <- [nil, 2] do
 
       owned = abandon(c, "owned-page", :before_execute)
       assert [[context, _tenant, _codec, _response, digest]] = binding_columns(c, unowned)
-      assert {:ok, %{"version" => 0}} = AshOnetime.Canonical.Decoder.decode(context)
+      assert {:ok, %{"version" => 0}} = Decoder.decode(context)
 
       reference = observe_recovery_queries(c)
       cursor = Base.url_encode64(digest, padding: false)

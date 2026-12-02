@@ -7,8 +7,8 @@ defmodule AshOnetime.Test.LogicalReplicationCase do
   use ExUnit.CaseTemplate
   import ExUnit.Assertions
   alias AshOnetime.Store.Postgres
-  alias AshOnetime.Test.Migration
   alias AshOnetime.Test.ExitBoundary.Diagnostics
+  alias AshOnetime.Test.Migration
   alias AshOnetime.Test.{Repo, ShippedMigrations}
   alias Ecto.Adapters.SQL
   alias Mix.Tasks.AshOnetime.Gen.Migrations, as: Generator

@@ -115,17 +115,18 @@ defmodule Mix.Tasks.AshOnetime.Doctor do
     with {:ok, repo} <- Install.repo(install),
          :ok <- TaskSupport.ensure_repo_started(repo),
          {:ok, status} <- Maintenance.status(install, options) do
-      for schema <- status.schemas do
-        line = if schema.ready?, do: "[OK]", else: "[FAIL]"
-        Mix.shell().info("#{line}  #{schema.prefix}: #{inspect(schema.reasons)}")
-      end
-
+      Enum.each(status.schemas, &render_install_schema/1)
       if status.ready? and not status.refused?, do: :ok, else: :fail
     else
       {:error, reason} ->
         Mix.shell().error("[FAIL]  maintenance status: #{inspect(reason)}")
         :fail
     end
+  end
+
+  defp render_install_schema(schema) do
+    line = if schema.ready?, do: "[OK]", else: "[FAIL]"
+    Mix.shell().info("#{line}  #{schema.prefix}: #{inspect(schema.reasons)}")
   end
 
   defp check_prefix(nil), do: :ok
@@ -387,21 +388,23 @@ defmodule Mix.Tasks.AshOnetime.Doctor do
          :ok <- TaskSupport.ensure_repo_started(repo) do
       target = Postgres.for_repo(repo, schema)
 
-      case Postgres.maintenance_read(target, deadline, fn query ->
-             with {:ok, facts} <- live_schema_facts(query, schema) do
-               verdicts = schema_status(facts) ++ authority_status(facts)
-
-               case render_schema_verdicts(verdicts, schema) do
-                 :ok -> check_held_backlog(target, schema, query)
-                 :fail -> :fail
-               end
-             end
-           end) do
+      case Postgres.maintenance_read(target, deadline, &check_live_schema(target, schema, &1)) do
         %Result{reason: reason} -> live_query_failure(repo, Atom.to_string(reason))
         verdict -> verdict
       end
     else
       {:error, reason} -> live_query_failure(repo, query_error(reason))
+    end
+  end
+
+  defp check_live_schema(target, schema, query) do
+    with {:ok, facts} <- live_schema_facts(query, schema) do
+      verdicts = schema_status(facts) ++ authority_status(facts)
+
+      case render_schema_verdicts(verdicts, schema) do
+        :ok -> check_held_backlog(target, schema, query)
+        :fail -> :fail
+      end
     end
   end
 
@@ -538,8 +541,9 @@ defmodule Mix.Tasks.AshOnetime.Doctor do
 
   defp parse_repo!(nil), do: Mix.raise("--repo is required")
 
+  # The task compiles and loads the project first, so an available Repo name is an existing atom.
   defp parse_repo!(name) when is_binary(name) do
-    repo = Module.concat([name])
+    repo = Module.safe_concat([name])
 
     if Code.ensure_loaded?(repo) and function_exported?(repo, :config, 0) do
       repo

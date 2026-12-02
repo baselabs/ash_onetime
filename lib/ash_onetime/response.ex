@@ -156,15 +156,8 @@ defmodule AshOnetime.Response do
          {:ok, raw_tag, contract_digest} <- parse_binding(binding),
          :ok <- validate_codec_binding(raw_tag, contract),
          :ok <- validate_contract_binding(contract_digest, contract),
-         {:ok, decoded} <- safe_decode(contract.codec, raw_tag, payload, contract),
-         {:ok, normalized} <- validate_after_decode(decoded, contract) do
-      {:ok, normalized}
-    else
-      {:error, %Error{} = error} ->
-        {:error, error}
-
-      _other ->
-        persisted_invalid()
+         {:ok, decoded} <- safe_decode(contract.codec, raw_tag, payload, contract) do
+      validate_after_decode(decoded, contract)
     end
   end
 
