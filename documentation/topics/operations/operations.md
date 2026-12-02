@@ -38,6 +38,10 @@ Use `--fact-tables name1,name2` to generate
 [context boundary](../admission/context-boundary.md) fact tables. For existing stores,
 follow the [upgrade guide](upgrading.md).
 
+With Igniter available, `--status-role` writes the current application's `:status_roles`
+setting and generates a reference to it. For deployment, populate the referenced key
+from the installation's runtime configuration before migrating.
+
 Reference the same configuration keys in the install module.
 
 ```elixir
@@ -271,7 +275,7 @@ and other unknown dispatches have separate classes and also fail closed. Use the
 ## Operational guides
 
 - [Maintenance](maintenance.md) explains eligibility and the durable recovery boundary.
-- [ADR 0016](https://github.com/baselabs/ash_onetime/blob/2997bdff9076450be3b1732e6bed476cd8947c13/docs/adr/0016-install-declaration-and-enforced-maintenance.md)
+- [ADR 0016](https://github.com/baselabs/ash_onetime/blob/54e961e0be357390692f8f991c0af99b1c2150ec/docs/adr/0016-install-declaration-and-enforced-maintenance.md)
   records the installation and admission decision.
 - [Row-level security](row-level-security.md) covers role setup, privileged routines, and pruning.
 - [Operational runbooks](../../how-to/operational-runbooks.md) cover backlog, discarded jobs,

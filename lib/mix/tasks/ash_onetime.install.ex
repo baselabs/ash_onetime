@@ -68,7 +68,7 @@ if Code.ensure_loaded?(Igniter) do
       with {:ok, hash_partitions} <- claim_partitions(options),
            {:ok, partition_start} <- partition_start(options[:partition_start]),
            {:ok, timestamp} <- migration_timestamp(options[:timestamp]),
-           {:ok, role_options} <- migration_roles(options) do
+           {:ok, igniter, role_options} <- migration_roles(igniter, options) do
         source =
           GenerateMigrations.render(
             repo,
@@ -92,8 +92,9 @@ if Code.ensure_loaded?(Igniter) do
       end
     end
 
-    defp migration_roles(options) do
-      {:ok, GenerateMigrations.role_options(options)}
+    defp migration_roles(igniter, options) do
+      {igniter, role_options} = GenerateMigrations.configure_roles(igniter, options)
+      {:ok, igniter, role_options}
     rescue
       error in Mix.Error -> {:error, Exception.message(error)}
     end

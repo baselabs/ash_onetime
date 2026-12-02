@@ -88,6 +88,30 @@ defmodule Mix.Tasks.AshOnetime.InstallTest do
     assert diff(rerun) == ""
   end
 
+  test "installer writes explicit status roles into application configuration" do
+    igniter =
+      test_project()
+      |> Igniter.compose_task("ash_onetime.install", [
+        "--repo",
+        "Test.Repo",
+        "--timestamp",
+        @timestamp,
+        "--status-role",
+        "first_status",
+        "--status-role",
+        "second_status"
+      ])
+
+    assert igniter.issues == []
+    migration = source!(igniter, "priv/repo/migrations/#{@timestamp}_install_ash_onetime.exs")
+    refute migration =~ "first_status"
+    refute migration =~ "second_status"
+    assert migration =~ "@status_roles_config {:config, :test, :status_roles}"
+    config = source!(igniter, "config/config.exs")
+    assert config =~ "status_roles"
+    assert config =~ ~s|["first_status", "second_status"]|
+  end
+
   test "migration rendering is byte-deterministic for identical inputs" do
     options = [partition_start: @partition_start, hash_partitions: 4]
 

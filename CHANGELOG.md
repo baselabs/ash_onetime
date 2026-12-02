@@ -14,7 +14,8 @@ All notable changes to this project are documented in this file.
   ages, and partition coverage on the UTC write calendar. Install refreshes emit
   retention gauges and report when the observation is unavailable.
 - Use `--status-role-config OTP_APP:KEY` to grant status access from each installation's
-  deployed list of PostgreSQL roles.
+  deployed list of PostgreSQL roles. With Igniter, `--status-role` writes application
+  configuration. Both paths put only a configuration reference in the migration.
 - Move guides into the Ash documentation layout and document the 1.x to 2.0.0 upgrade,
   including deployment role configuration and maintenance scheduling.
 - Prune keeps occupied months without locking the payload parent. Before taking the parent

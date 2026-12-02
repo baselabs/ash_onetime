@@ -24,6 +24,8 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
   Use `--tenants` to write to the repo tenant migration directory.
   Pass `--role-config OTP_APP:KEY` and `--status-role-config OTP_APP:KEY` to resolve
   roles from application configuration supplied by the deployment at migration time.
+  With Igniter available, the repeatable `--status-role` flag writes the current
+  application's `:status_roles` setting and generates a reference to it.
   """
 
   use Mix.Task
@@ -63,14 +65,29 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
 
     repo = parse_repo!(options[:repo])
 
-    cond do
-      options[:operation_hold] -> generate_operation_hold(repo, options)
-      options[:maintenance] -> generate_maintenance(repo, options)
-      true -> generate_install(repo, options)
+    if Keyword.has_key?(options, :status_role) do
+      generate_with_status_roles(repo, options)
+    else
+      {result, files} = migration_files(repo, options, role_options(options))
+
+      for {file, source} <- files do
+        create_directory(Path.dirname(file))
+        create_file(file, source)
+      end
+
+      result
     end
   end
 
-  defp generate_maintenance(repo, options) do
+  defp migration_files(repo, options, roles) do
+    cond do
+      options[:operation_hold] -> operation_hold_files(repo, options, roles)
+      options[:maintenance] -> maintenance_files(repo, options, roles, [])
+      true -> install_files(repo, options, roles)
+    end
+  end
+
+  defp maintenance_files(repo, options, roles, planned) do
     if Enum.any?(
          [:operation_hold, :claims, :claim_partitions, :fact_tables, :partition_start],
          &Keyword.has_key?(options, &1)
@@ -87,7 +104,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
           {"operation_hold", "operation-hold"},
           {"external_state", "external-state"}
         ] do
-      files = Path.wildcard(Path.join(path, "*_add_ash_onetime_#{suffix}.exs"))
+      files = predecessor_files(path, suffix, planned)
 
       if files == [],
         do: Mix.raise("--maintenance requires the 2.0 #{label} migration")
@@ -95,7 +112,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
       if Enum.any?(files, &(Path.basename(&1) >= "#{timestamp}_")),
         do: Mix.raise("the 2.0 #{label} migration must come before maintenance")
 
-      validate_hold_order!(suffix, path, files)
+      validate_hold_order!(suffix, path, files, planned)
     end
 
     if Path.wildcard(Path.join(path, "*_add_ash_onetime_maintenance.exs")) != [],
@@ -104,25 +121,27 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
     file =
       Path.join(path, "#{timestamp}_add_ash_onetime_maintenance.exs")
 
-    create_file(
-      file,
-      render_maintenance_upgrade(repo, role_options(options))
-    )
-
-    file
+    {file, [{file, render_maintenance_upgrade(repo, roles)}]}
   end
 
-  defp validate_hold_order!("external_state", path, files) do
-    holds = Path.wildcard(Path.join(path, "*_add_ash_onetime_operation_hold.exs"))
+  defp predecessor_files(path, suffix, planned) do
+    ending = "_add_ash_onetime_#{suffix}.exs"
+
+    Path.wildcard(Path.join(path, "*#{ending}")) ++
+      Enum.filter(planned, &String.ends_with?(&1, ending))
+  end
+
+  defp validate_hold_order!("external_state", path, files, planned) do
+    holds = predecessor_files(path, "operation_hold", planned)
 
     if Enum.any?(holds, &(Path.basename(&1) >= Path.basename(hd(files)))),
       do:
         Mix.raise("the operation-hold migration must come before external-state and maintenance")
   end
 
-  defp validate_hold_order!(_suffix, _path, _files), do: :ok
+  defp validate_hold_order!(_suffix, _path, _files, _planned), do: :ok
 
-  defp generate_operation_hold(repo, options) do
+  defp operation_hold_files(repo, options, roles) do
     if options[:maintenance] && is_nil(options[:role_config]),
       do: Mix.raise("--maintenance requires --role-config")
 
@@ -133,45 +152,45 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
        do: Mix.raise("--operation-hold cannot be combined with install options")
 
     path = migration_path(repo, options)
-    create_directory(path)
 
     if Path.wildcard(Path.join(path, "*_add_ash_onetime_operation_hold.exs")) != [],
       do: Mix.raise("an operation-hold upgrade migration already exists")
 
     timestamp = parse_timestamp!(options[:timestamp])
     file = Path.join(path, "#{timestamp}_add_ash_onetime_operation_hold.exs")
-    create_file(file, render_operation_hold_upgrade(repo, Keyword.take(options, [:prefix])))
+    hold = {file, render_operation_hold_upgrade(repo, Keyword.take(options, [:prefix]))}
 
-    if Path.wildcard(Path.join(path, "*_add_ash_onetime_external_state.exs")) == [] do
-      create_file(
-        Path.join(path, "#{next_timestamp(timestamp)}_add_ash_onetime_external_state.exs"),
-        render_external_state_upgrade(repo, Keyword.take(options, [:prefix]))
-      )
-    end
+    files =
+      if predecessor_files(path, "external_state", []) == [] do
+        external = Path.join(path, "#{next_timestamp(timestamp)}_add_ash_onetime_external_state.exs")
+        [hold, {external, render_external_state_upgrade(repo, Keyword.take(options, [:prefix]))}]
+      else
+        [hold]
+      end
 
     if options[:maintenance] do
-      generate_maintenance(
-        repo,
+      options =
         options
         |> Keyword.delete(:operation_hold)
         |> Keyword.put(:timestamp, timestamp |> next_timestamp() |> next_timestamp())
-      )
+
+      {maintenance, planned} = maintenance_files(repo, options, roles, Enum.map(files, &elem(&1, 0)))
+      {maintenance, files ++ planned}
     else
-      file
+      {file, files}
     end
   end
 
-  defp generate_install(repo, options) do
+  defp install_files(repo, options, roles) do
     hash_partitions = parse_claim_partitioning!(options)
     fact_tables = parse_fact_tables!(options[:fact_tables])
     path = migration_path(repo, options)
-    create_directory(path)
     refuse_existing!(path)
 
     timestamp = parse_timestamp!(options[:timestamp])
     partition_start = parse_partition_start!(options[:partition_start])
 
-    render_options = Keyword.put(role_options(options), :hash_partitions, hash_partitions)
+    render_options = Keyword.put(roles, :hash_partitions, hash_partitions)
 
     render_options =
       if options[:partition_start],
@@ -180,19 +199,14 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
 
     source = render(repo, render_options)
     file = Path.join(path, "#{timestamp}_install_ash_onetime.exs")
-    create_file(file, source)
-    Mix.shell().info("Generated #{file}")
 
-    facts_file =
-      if fact_tables != [] do
-        facts_source = render_fact_tables(repo, fact_tables: fact_tables)
-        facts = Path.join(path, "#{timestamp}_ash_onetime_context_boundary_facts.exs")
-        create_file(facts, facts_source)
-        Mix.shell().info("Generated #{facts}")
-        facts
-      end
-
-    facts_file || file
+    if fact_tables == [] do
+      {file, [{file, source}]}
+    else
+      facts_source = render_fact_tables(repo, fact_tables: fact_tables)
+      facts_file = Path.join(path, "#{timestamp}_ash_onetime_context_boundary_facts.exs")
+      {facts_file, [{file, source}, {facts_file, facts_source}]}
+    end
   end
 
   @doc "Renders the install migration deterministically for explicit options."
@@ -215,7 +229,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
         response_partitions: response_partitions(partition_start),
         relative_partitions: not Keyword.has_key?(options, :partition_start),
         maintenance_role: role_ref!(options[:maintenance_role]),
-        status_roles: status_roles!(options[:status_roles]),
+        status_roles: role_ref!(options[:status_roles]),
         install_prefix: Keyword.get(options, :prefix)
       )
 
@@ -263,28 +277,85 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
     |> EEx.eval_file(
       module: Module.concat([repo, Migrations, AddAshOnetimeMaintenance]),
       maintenance_role: role,
-      status_roles: status_roles!(options[:status_roles]),
+      status_roles: role_ref!(options[:status_roles]),
       install_prefix: Keyword.get(options, :prefix)
     )
     |> Code.format_string!()
     |> IO.iodata_to_binary()
   end
 
-  @doc false
-  def role_options(options) do
-    readers = Keyword.get_values(options, :status_role)
-    reader_config = options[:status_role_config]
+  if Code.ensure_loaded?(Igniter) do
+    defp generate_with_status_roles(repo, options) do
+      if options[:operation_hold] && !options[:maintenance] do
+        Mix.raise("--status-role with --operation-hold requires --maintenance")
+      end
 
-    if readers != [] and not is_nil(reader_config) do
-      Mix.raise("--status-role cannot be combined with --status-role-config")
+      {igniter, roles} = configure_roles(Igniter.new(), options)
+      {result, files} = migration_files(repo, options, roles)
+
+      igniter =
+        Enum.reduce(files, igniter, fn {file, source}, igniter ->
+          Igniter.create_new_file(igniter, file, source, format?: false)
+        end)
+
+      case Igniter.do_or_dry_run(igniter, yes: true, title: "Generate AshOnetime migrations") do
+        :changes_made -> result
+        _ -> Mix.raise("could not write AshOnetime status role configuration and migrations")
+      end
     end
 
-    status_roles = if readers == [], do: parse_role_ref!(reader_config), else: status_roles!(readers)
+    @doc false
+    def configure_roles(igniter, options) do
+      roles = role_options(options)
 
+      case Keyword.get_values(options, :status_role) do
+        [] ->
+          {igniter, roles}
+
+        readers ->
+          if roles[:status_roles] do
+            Mix.raise("--status-role cannot be combined with --status-role-config")
+          end
+
+          readers = validate_status_roles!(readers)
+          app = Igniter.Project.Application.app_name(igniter)
+          config = igniter |> Igniter.Project.Application.config_path() |> Path.basename()
+
+          configured =
+            Igniter.Project.Config.configure(igniter, config, app, [:status_roles], readers)
+
+          configured =
+            if configured.warnings == igniter.warnings do
+              configured
+            else
+              Igniter.add_issue(configured, "could not configure AshOnetime status roles")
+            end
+
+          {configured, Keyword.put(roles, :status_roles, {:config, app, :status_roles})}
+      end
+    end
+
+    defp validate_status_roles!(roles) do
+      if Enum.all?(roles, fn role ->
+           is_binary(role) and byte_size(role) in 1..63 and String.valid?(role) and
+             not String.contains?(role, <<0>>)
+         end) do
+        Enum.uniq(roles)
+      else
+        Mix.raise("invalid PostgreSQL status role name")
+      end
+    end
+  else
+    defp generate_with_status_roles(_repo, _options) do
+      Mix.raise("--status-role requires Igniter. Use --status-role-config with an existing setting")
+    end
+  end
+
+  defp role_options(options) do
     [
       prefix: options[:prefix],
       maintenance_role: parse_role_ref!(options[:role_config]),
-      status_roles: status_roles
+      status_roles: parse_role_ref!(options[:status_role_config])
     ]
   end
 
@@ -304,19 +375,6 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
   defp role_ref!({:config, app, key} = ref) when is_atom(app) and is_atom(key), do: ref
   defp role_ref!(_ref),
     do: raise(ArgumentError, "roles require a {:config, otp_app, key} config reference")
-
-  defp status_roles!(roles) when is_list(roles) do
-    if Enum.all?(roles, fn role ->
-         is_binary(role) and byte_size(role) in 1..63 and String.valid?(role) and
-           not String.contains?(role, <<0>>)
-       end) do
-      Enum.uniq(roles)
-    else
-      Mix.raise("invalid PostgreSQL status role name")
-    end
-  end
-
-  defp status_roles!(roles), do: role_ref!(roles)
 
   @doc """
   Renders the context-boundary fact-table migration deterministically for explicit
