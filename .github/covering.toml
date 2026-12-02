@@ -1,0 +1,133 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
+# The gate job (GATE_CLASS edit-computable) in work.yml and ci.yml, with its local composite
+# actions expanded. `gate` lists, in order, the run steps a contributor runs before a push;
+# every other run step is CI-only below. This repository compiles and tests only on hosted
+# runners, so any step that runs mix, elixir or erl, or reads runner state, is CI-only.
+
+gate = [
+  "scripts/toolchain.sh --self-test",
+  "pipx run --spec 'reuse[charset-normalizer]==6.3.0' reuse lint -q",
+]
+
+setup = [
+  "actions/checkout",
+  "erlef/setup-beam",
+  "actions/cache/restore",
+  "actions/cache/save",
+  "actions/upload-artifact",
+]
+
+[[ci_only]]
+job = "gate"
+step = "Refuse the default branch, candidates and anything not a branch"
+reason = "Work only: reads the pushed ref and the repository's default branch from the runner and the GitHub API."
+
+[[ci_only]]
+job = "gate"
+step = "Read defaults and compatibility lanes"
+reason = "Writes the toolchain versions to the runner's step outputs for the jobs that need the gate."
+
+[[ci_only]]
+job = "gate"
+step = "Read the declared Ash security floor"
+reason = "Writes the Ash floor to the runner's step outputs for the compatibility matrix."
+
+[[ci_only]]
+job = "gate"
+step = "Read the service pins"
+reason = "Writes the PostgreSQL lanes and client pins to the runner's step outputs for the database jobs."
+
+[[ci_only]]
+job = "gate"
+step = "Read shared test partitions"
+reason = "Reads the toolchain step's outputs and writes the proof matrices to the runner's step outputs."
+
+[[ci_only]]
+job = "gate"
+step = "Refuse any installed version but the requested one"
+reason = "Runs erl and elixir against the runner's installed toolchain; mix, elixir and erl run only on hosted runners."
+
+[[ci_only]]
+job = "gate"
+step = "Refuse an unknown mode, and a save off the default branch"
+reason = "Validates the cache step's inputs and reads the runner's ref; the cache exists only on hosted runners."
+
+[[ci_only]]
+job = "gate"
+step = "Name the cache"
+reason = "Derives the Actions cache key from runner context and writes it to the step outputs."
+
+[[ci_only]]
+job = "gate"
+step = "Check the release cell's committed lock"
+reason = "Runs mix, which runs only on hosted runners."
+
+[[ci_only]]
+job = "gate"
+step = "Install osv-scanner and download the Hex advisory database"
+reason = "Installs the Linux scanner into the runner's temporary directory for the scan step."
+
+[[ci_only]]
+job = "gate"
+step = "Scan every committed lock offline, with the network denied"
+reason = "Needs a Linux network namespace through sudo and the runner's temporary directory."
+
+[[ci_only]]
+job = "gate"
+step = "Check the scan covered the whole lock"
+reason = "Runs mix on the scan's output in the runner's temporary directory; mix runs only on hosted runners."
+
+[[ci_only]]
+job = "gate"
+step = "Audit mix.lock for retired packages"
+reason = "Runs mix, which runs only on hosted runners."
+
+[[ci_only]]
+job = "gate"
+step = "Audit mix.lock against the advisory database"
+reason = "Runs mix, which runs only on hosted runners."
+
+[[ci_only]]
+job = "gate"
+step = "Check and audit the Ash floor cell's committed lock"
+reason = "Runs mix with the floor version from step outputs and a deps directory in the runner's temporary directory."
+
+[[ci_only]]
+job = "gate"
+step = "Check formatting"
+reason = "Runs mix, which runs only on hosted runners."
+
+[[ci_only]]
+job = "gate"
+step = "Check the lock for unused entries"
+reason = "Runs mix, which runs only on hosted runners."
+
+[[ci_only]]
+job = "gate"
+step = "Credo"
+reason = "Runs mix, which runs only on hosted runners."
+
+[[ci_only]]
+job = "gate"
+step = "Sobelow"
+reason = "Runs mix, which runs only on hosted runners."
+
+[[ci_only]]
+job = "gate"
+step = "Capture the formatter's proposed diff"
+reason = "Runs mix after a failed format check and writes the diff to the runner's temporary directory for upload."
+
+[[ignore_env]]
+name = "DATABASE_URL"
+reason = "Workflow-level fixture URL for the database jobs; no gate step reads it."
+
+[[ignore_env]]
+name = "ASH_ONETIME_SUPERUSER_URL"
+reason = "Workflow-level fixture URL for the database jobs; no gate step reads it."
+
+[[ignore_env]]
+name = "GATE_CLASS"
+reason = "Job-level marker of the gate job; no gate step reads it."

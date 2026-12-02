@@ -46,6 +46,9 @@ jobs:
   gate:
     name: Gate
     runs-on: ubuntu-24.04
+    env:
+      # Marks the gate job for the covering declaration in .github/covering.toml.
+      GATE_CLASS: edit-computable
     # No green run yet. Its parts' slowest greens: toolchain 11 s, run 46329253514; Lock
     # check 2 min 57 s, Work run 46746430011; Format check 1 min 1 s, run 46689301657;
     # Security 2 min 15 s, run 46786478527; Credo 33 s, Sobelow 5 s, REUSE 8 s and unused
@@ -99,9 +102,6 @@ jobs:
       # The offline advisory scan of every committed lock, and both audits of mix.lock.
       - if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         uses: ./.github/actions/security
-        with:
-          elixir: ${{ steps.versions.outputs.elixir }}
-          otp: ${{ steps.versions.outputs.otp }}
       # The floor cell fetches into its own directory, so the release cell's deps stay as
       # restored. Its deps.audit reads the floor lock through the release cell's mix_audit build.
       - name: Check and audit the Ash floor cell's committed lock
