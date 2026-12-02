@@ -15,6 +15,11 @@ defmodule AshOnetime.Test.ExitBoundary.ClockExpressions do
     {AshOnetime.Store.Postgres, :record_outcome_committed, 4}
   ]
 
+  # The Store's per-call deadline (Maintenance.Deadline): a millisecond monotonic read
+  # plus the call's budget, kept under this process-dictionary key while Store SQL runs.
+  @deadline_key {AshOnetime.Store.Postgres, :query_deadline}
+  @deadline_headroom 5_000
+
   def build(indexed, side) do
     initial = %{
       pending: %{},
@@ -37,6 +42,8 @@ defmodule AshOnetime.Test.ExitBoundary.ClockExpressions do
       db_checkout: %{},
       last_checkin: %{},
       holder_clocks: side.historical.pool_clocks,
+      deadlines: %{},
+      time_left: %{},
       connected: Map.new(side.historical.connections, fn {holder, c} -> {holder, c.clock} end)
     }
 
@@ -354,7 +361,40 @@ defmodule AshOnetime.Test.ExitBoundary.ClockExpressions do
     put_in(s.cache_calls[e.role], key)
   end
 
-  defp call(e, {AshOnetime.Store.Postgres, function, _}, args, s) do
+  defp call(e, {AshOnetime.Maintenance.Deadline, function, 1}, [{deadline, _cap}], s)
+       when function in [:time_left, :remaining] and is_integer(deadline),
+       do: deadline_copy(s, e, [2, 2, 0, 0], deadline)
+
+  defp call(e, {:erlang, :put, 2}, [{@deadline_key, _repo}, {deadline, _cap}], s)
+       when is_integer(deadline),
+       do: deadline_copy(s, e, [2, 2, 1, 0], deadline)
+
+  defp call(e, {AshOnetime.Store.Postgres, :store_time, 1}, [{deadline, _cap}], s)
+       when is_integer(deadline),
+       do: deadline_copy(s, e, [2, 2, 0, 0], deadline)
+
+  defp call(
+         e,
+         {AshOnetime.Store.Postgres, :restore_statement_timeout, 5},
+         [_repo, _previous, _options, {deadline, _cap}, _result],
+         s
+       )
+       when is_integer(deadline),
+       do: deadline_copy(s, e, [2, 2, 3, 0], deadline)
+
+  defp call(e, {AshOnetime.Store.Postgres, function, _}, [{deadline, _cap} | _] = args, s)
+       when is_integer(deadline) do
+    if String.starts_with?(Atom.to_string(function), "-with_checkout/3-fun-"),
+      do: deadline_copy(s, e, [2, 2, 0, 0], deadline),
+      else: postgres_call(e, function, args, s)
+  end
+
+  defp call(e, {AshOnetime.Store.Postgres, function, _}, args, s),
+    do: postgres_call(e, function, args, s)
+
+  defp call(_e, _mfa, _args, s), do: s
+
+  defp postgres_call(e, function, args, s) do
     index =
       case function do
         :report_abandoned_outcome -> {:ok, 2}
@@ -370,8 +410,6 @@ defmodule AshOnetime.Test.ExitBoundary.ClockExpressions do
         s
     end
   end
-
-  defp call(_e, _mfa, _args, s), do: s
 
   defp returned(e, mfa, _frame, value, s)
        when mfa in [
@@ -565,7 +603,88 @@ defmodule AshOnetime.Test.ExitBoundary.ClockExpressions do
     check(s, e, [3, 0, 2], expiry, Map.fetch(s.cache_expiries, key), :cache_expiry_copy)
   end
 
+  defp returned(e, {AshOnetime.Maintenance.Deadline, :start, 1}, frame, {deadline, _}, s)
+       when is_integer(deadline) do
+    [{timeout, _cap}] = frame.args
+    expected = with {:ok, now} <- millisecond_read(s, e.role), do: {:ok, now + timeout}
+    s = check(s, e, [3, 0], deadline, expected, :store_deadline)
+
+    case expected do
+      {:ok, value} -> put_in(s.deadlines[e.role], [value | Map.get(s.deadlines, e.role, [])])
+      :error -> s
+    end
+  end
+
+  defp returned(e, {AshOnetime.Maintenance.Deadline, :store, 1}, _frame, {:ok, {d, _}}, s)
+       when is_integer(d),
+       do: deadline_copy(s, e, [3, 1, 0], d)
+
+  defp returned(e, {AshOnetime.Maintenance.Deadline, :time_left, 1}, frame, left, s)
+       when is_integer(left) do
+    [{deadline, _cap}] = frame.args
+    expected = with {:ok, now} <- millisecond_read(s, e.role), do: {:ok, deadline - now}
+    s = check(s, e, [3], left, expected, :store_time_left)
+    put_in(s.time_left[e.role], expected)
+  end
+
+  defp returned(
+         e,
+         {AshOnetime.Maintenance.Deadline, :remaining, 1},
+         frame,
+         {:ok, available, bound},
+         s
+       )
+       when is_integer(available) do
+    [{_deadline, cap}] = frame.args
+    expected = Map.get(s.time_left, e.role, :error)
+
+    s
+    |> check(e, [3, 1], available, expected, :store_available)
+    |> check(e, [3, 2], bound, remaining_bound(expected, cap), :store_bound)
+  end
+
+  defp returned(e, {module, :get, arity}, %{args: [{@deadline_key, _} | _]}, {d, _}, s)
+       when module in [Process, :erlang] and arity in [1, 2] and is_integer(d),
+       do: deadline_copy(s, e, [3, 0], d)
+
+  defp returned(e, {:erlang, :erase, 1}, %{args: [{@deadline_key, _}]}, {d, _}, s)
+       when is_integer(d),
+       do: deadline_copy(s, e, [3, 0], d)
+
+  defp returned(
+         e,
+         {AshOnetime.Store.Postgres, :restore_process_value, 2},
+         %{args: [{@deadline_key, _}, _value]},
+         {d, _},
+         s
+       )
+       when is_integer(d),
+       do: deadline_copy(s, e, [3, 0], d)
+
   defp returned(_e, _mfa, _frame, _value, s), do: s
+
+  # Deadline reads System.monotonic_time(:millisecond) inside the frame that returns.
+  defp millisecond_read(s, role) do
+    case Map.fetch(s.reads, {role, {:monotonic_time, :millisecond}}) do
+      {:ok, {now, _index}} -> {:ok, now}
+      :error -> :error
+    end
+  end
+
+  defp remaining_bound({:ok, available}, cap), do: {:ok, min(available - @deadline_headroom, cap)}
+  defp remaining_bound(:error, _cap), do: :error
+
+  # A copy names one of this role's derived deadlines exactly; any other value is
+  # reported against the most recent one.
+  defp deadline_copy(s, e, path, actual) do
+    expected =
+      case Map.get(s.deadlines, e.role, []) do
+        [] -> :error
+        known -> if actual in known, do: {:ok, actual}, else: {:ok, hd(known)}
+      end
+
+    check(s, e, path, actual, expected, :store_deadline)
+  end
 
   defp start_frame(%{mfa: mfa, started: nil} = frame, :monotonic_time, :native, value)
        when mfa in @starters, do: %{frame | started: value}

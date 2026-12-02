@@ -5982,7 +5982,10 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
     clocks = Registry.compute(:o3, [indexed, side])
     readback = Readback.check(side, indexed, permitted.bound, clocks)
 
-    assert [request] =
+    # The Store arms each statement's PostgreSQL deadline before it and restores the
+    # caller's setting after it (the per-call deadline design), so the readback is the
+    # middle of three binds.
+    assert [arm, request, restore] =
              for(
                source <- indexed.events,
                MapSet.member?(readback.claimed, Capture.address(source)),
@@ -5990,6 +5993,11 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
                  [source],
                do: source
              )
+
+    assert String.contains?(arm.wire_sql, "'statement_timeout', LEAST($1::bigint,")
+
+    assert restore.wire_sql ==
+             "SELECT pg_catalog.set_config('statement_timeout', $1::text, true)"
 
     {:bind, portal, _, _, parameters, _} = request.wire_frame.decoded
     claim = permitted.bound.c_admit
