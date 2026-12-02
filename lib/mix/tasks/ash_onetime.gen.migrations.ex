@@ -313,7 +313,9 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
     def configure_roles(igniter, options) do
       roles = role_options(options)
 
-      case Keyword.get_values(options, :status_role) do
+      # OptionParser repeats the key for each --status-role; Igniter collects them in
+      # one list and supplies [] when none were given.
+      case options |> Keyword.get_values(:status_role) |> List.flatten() do
         [] ->
           {igniter, roles}
 
