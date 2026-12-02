@@ -8,6 +8,8 @@ defmodule AshOnetime.Maintenance.Status do
   @enforce_keys [:ready?, :refused?, :reasons, :schemas]
   defstruct [:ready?, :refused?, :reasons, :schemas]
 
+  @retention_event [:ash_onetime, :maintenance, :retention]
+
   @type t :: %__MODULE__{
           ready?: boolean(),
           refused?: boolean(),
@@ -108,7 +110,6 @@ defmodule AshOnetime.Maintenance.Status do
   @doc false
   def emit_retention(install, %{prefix: prefix, facts: facts, reasons: reasons}) do
     metadata = %{install: install, prefix: prefix}
-    event = [:ash_onetime, :maintenance, :retention]
 
     with false <- :maintenance_unverified in reasons,
          %{
@@ -127,7 +128,7 @@ defmodule AshOnetime.Maintenance.Status do
          {:ok, idempotency} <- store_measurements(idempotency),
          {:ok, nonce} <- store_measurements(nonce) do
       :telemetry.execute(
-        event,
+        @retention_event,
         %{
           available: 1,
           partition_horizon_days: days,
@@ -137,14 +138,21 @@ defmodule AshOnetime.Maintenance.Status do
         metadata
       )
 
-      for {store, measurements} <- [idempotency: idempotency, nonce: nonce] do
-        :telemetry.execute(event ++ [:store], measurements, Map.put(metadata, :store, store))
-      end
+      Enum.each([idempotency: idempotency, nonce: nonce], fn {store, measurements} ->
+        :telemetry.execute(
+          @retention_event ++ [:store],
+          measurements,
+          Map.put(metadata, :store, store)
+        )
+      end)
     else
-      _ -> :telemetry.execute(event, %{available: 0}, metadata)
+      _ -> emit_retention_unavailable(install, prefix)
     end
+  end
 
-    :ok
+  @doc false
+  def emit_retention_unavailable(install, prefix) do
+    :telemetry.execute(@retention_event, %{available: 0}, %{install: install, prefix: prefix})
   end
 
   defp store_measurements(%{"count" => count, "capped" => capped, "oldest_age_seconds" => age})

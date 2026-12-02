@@ -188,15 +188,7 @@ defmodule AshOnetime.MaintenanceTest do
     on_exit(fn -> Application.put_env(:ash_onetime, :enforce_maintenance, false) end)
 
     prefix = c.schema
-    handler = make_ref()
-    event = [:ash_onetime, :maintenance, :retention]
-
-    :ok =
-      :telemetry.attach_many(handler, [event, event ++ [:store]], fn _, measures, meta, pid ->
-        send(pid, {:retention, meta, measures})
-      end, self())
-
-    on_exit(fn -> :telemetry.detach(handler) end)
+    capture_retention_events()
     assert {:ok, pid} = Install.start_link(Declared)
     on_exit(fn -> if Process.alive?(pid), do: GenServer.stop(pid) end)
 
@@ -218,6 +210,44 @@ defmodule AshOnetime.MaintenanceTest do
     assert {:error, %Error{code: :prefix_enumeration_failed}} = Install.refresh(Declared)
     assert_received {:retention, %{prefix: ^prefix}, %{available: 0}}
     refute_received {:retention, %{prefix: ^prefix, store: _}, _}
+  end
+
+  test "failed startup publishes availability with the scope it can identify", c do
+    Application.put_env(:ash_onetime, :enforce_maintenance, true)
+    on_exit(fn -> Application.put_env(:ash_onetime, :enforce_maintenance, false) end)
+    capture_retention_events()
+
+    prefix = c.schema
+    Application.put_env(:ash_onetime, :maintenance_test_prefixes, :invalid)
+    assert {:error, %Error{code: :prefix_enumeration_failed}} = Install.start_link(Declared)
+    assert_received {:retention, %{install: Declared, prefix: nil}, %{available: 0}}
+
+    Application.put_env(:ash_onetime, :maintenance_test_prefixes, [prefix])
+    Repo.put_dynamic_repo(Module.concat(__MODULE__, UnstartedRepo))
+    assert {:error, %Error{code: :checkout_unavailable}} = Install.start_link(Declared)
+    assert_received {:retention, %{install: Declared, prefix: ^prefix}, %{available: 0}}
+    refute_received {:retention, %{install: Declared, store: _}, _}
+  end
+
+  test "failed refresh publishes availability for current and newly declared schemas", c do
+    Application.put_env(:ash_onetime, :enforce_maintenance, true)
+    on_exit(fn -> Application.put_env(:ash_onetime, :enforce_maintenance, false) end)
+
+    first = c.schema
+    %{schema: second} = StoreCase.install_store!()
+    assert {:ok, declared} = Install.start_link(Declared)
+    on_exit(fn -> if Process.alive?(declared), do: GenServer.stop(declared) end)
+
+    Application.put_env(:ash_onetime, :maintenance_test_prefixes, [second])
+    assert {:ok, duplicate} = Install.start_link(Duplicate)
+    on_exit(fn -> if Process.alive?(duplicate), do: GenServer.stop(duplicate) end)
+    capture_retention_events()
+
+    Application.put_env(:ash_onetime, :maintenance_test_prefixes, [first, second])
+    assert {:error, %Error{code: :install_mismatch}} = Install.refresh(Declared)
+    assert_received {:retention, %{install: Declared, prefix: ^first}, %{available: 0}}
+    assert_received {:retention, %{install: Declared, prefix: ^second}, %{available: 0}}
+    refute_received {:retention, %{install: Declared, store: _}, _}
   end
 
   @tag :maintenance_verdict_expiry
@@ -380,5 +410,17 @@ defmodule AshOnetime.MaintenanceTest do
     """
 
     assert {:ok, %{rows: [[-1], [-2_147_483_648]]}} = Ecto.Adapters.SQL.query(repo, sql, [])
+  end
+
+  defp capture_retention_events do
+    handler = make_ref()
+    event = [:ash_onetime, :maintenance, :retention]
+
+    :ok =
+      :telemetry.attach_many(handler, [event, event ++ [:store]], fn _, measures, meta, pid ->
+        send(pid, {:retention, meta, measures})
+      end, self())
+
+    on_exit(fn -> :telemetry.detach(handler) end)
   end
 end
