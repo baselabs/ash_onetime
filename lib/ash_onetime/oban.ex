@@ -53,6 +53,8 @@ defmodule AshOnetime.Oban do
 
   # Oban is optional: choose the checks at compile time, as the maintenance worker does.
   if Code.ensure_loaded?(Oban) do
+    alias Oban.Config
+
     @doc false
     def verify_running(install, instance) do
       verify(install, Oban.config(instance))
@@ -62,8 +64,8 @@ defmodule AshOnetime.Oban do
 
     @doc false
     def verify(install, config) when is_list(config) do
-      case Oban.Config.validate(config) do
-        :ok -> verify(install, Oban.Config.new(config))
+      case Config.validate(config) do
+        :ok -> verify(install, Config.new(config))
         {:error, _message} -> invalid("Oban configuration is invalid")
       end
     end
