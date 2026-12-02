@@ -99,8 +99,8 @@ jobs:
     name: "Ash ${{ matrix.ash }}"
     needs: toolchain
     runs-on: ubuntu-24.04
-    # Same composite as ci.yml; slowest green there: 32 min (Ash latest), run 44190160838, cold; about twice that.
-    timeout-minutes: 65
+    # Slowest: 37 min 46 s (Ash latest), drift run 46837193226 (cold, no cache); about twice that.
+    timeout-minutes: 76
     strategy:
       fail-fast: false
       matrix:
@@ -131,11 +131,8 @@ jobs:
     name: "Release gates"
     needs: toolchain
     runs-on: ubuntu-24.04
-    # Slowest green: 14 min 23 s, run 44212940459, which restored a cache. A cold start adds
-    # about 3 min: the dev compile took 86 s cold in run 44190160838 and the test compile
-    # about as long. The docs build these gates now add has no run of its own here; allow
-    # about 2 min. About twice 19 1/2 min; measured again on its first cold green run.
-    timeout-minutes: 40
+    # 17 min 32 s, drift run 46837193226 (cold, no cache); about twice that.
+    timeout-minutes: 35
 
     env:
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-release"
@@ -158,8 +155,8 @@ jobs:
     name: "Comparator matrix (${{ matrix.route }})"
     needs: toolchain
     runs-on: ubuntu-24.04
-    # Split revoke_def after its PostgreSQL 17 job reached 90 minutes on Work 46233678784.
-    timeout-minutes: 90 # split shards have no green run yet
+    # Slowest route: 19 min 25 s, drift run 46837193226 (cold, no cache); about twice that.
+    timeout-minutes: 39
     strategy:
       fail-fast: false
       matrix:
@@ -185,8 +182,8 @@ jobs:
     name: "Comparator scheduling (${{ matrix.name }})"
     needs: toolchain
     runs-on: ubuntu-24.04
-    # Split scheduling shard 58 after it exceeded 45 minutes on Work 46222534282.
-    timeout-minutes: 90 # split shards have no green run yet
+    # Slowest shard: 31 min 8 s, drift run 46837193226 (cold, no cache); about twice that.
+    timeout-minutes: 62
     strategy:
       fail-fast: false
       matrix:
@@ -212,8 +209,8 @@ jobs:
     name: "Native connection prerequisites ${{ matrix.shard }} (PostgreSQL ${{ matrix.postgres.major }})"
     needs: toolchain
     runs-on: ubuntu-24.04
-    # Slowest cold partition: 34m06s on Work 46184381556.
-    timeout-minutes: 70
+    # Slowest: 43 min 5 s (driver, PostgreSQL 17), drift run 46837193226 (cold, no cache); about twice that.
+    timeout-minutes: 86
     strategy:
       fail-fast: false
       matrix:
@@ -243,9 +240,8 @@ jobs:
     name: "Comparator controls ${{ matrix.shard }}"
     needs: [toolchain, comparator-native]
     runs-on: ubuntu-24.04
-    # Split observations after both majors exceeded 45 minutes on Work 46213097280.
-    # No green run of the new partitions yet.
-    timeout-minutes: 60
+    # Slowest: 19 min 23 s (positive), drift run 46837193226 (cold, no cache); about twice that.
+    timeout-minutes: 39
     strategy:
       fail-fast: false
       matrix:
@@ -271,8 +267,8 @@ jobs:
     name: "Mutation battery ${{ matrix.shard }}"
     needs: toolchain
     runs-on: ubuntu-24.04
-    # Shard 8/24 took 51m31s in Work 46175547563 before it was split.
-    timeout-minutes: 90 # split shards have no green run yet
+    # Slowest shard: 42 min 17 s (13/24), drift run 46837193226 (cold, no cache); about twice that.
+    timeout-minutes: 85
     strategy:
       fail-fast: false
       matrix:
@@ -301,8 +297,9 @@ jobs:
     name: Compatibility (${{ matrix.elixir && format('Elixir {0}, OTP {1}', matrix.elixir, matrix.otp) || 'no second toolchain declared' }})
     needs: toolchain
     runs-on: ubuntu-24.04
-    # Same composite as ci.yml; slowest green there: 19 min, run 44190160838, cold; about twice that.
-    timeout-minutes: 40
+    # Timed out at 40 min in drift run 46837193226 (cold, no cache), after its tests passed in 37 min 17 s,
+    # during mix credo. About 41 1/2 min with credo and teardown; about twice that.
+    timeout-minutes: 83
     strategy:
       fail-fast: false
       matrix:
