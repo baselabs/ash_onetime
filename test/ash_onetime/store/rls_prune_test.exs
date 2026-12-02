@@ -797,8 +797,10 @@ defmodule AshOnetime.Store.RLSPruneTest do
     test "distinct transactions on the same reader backend let an empty month drop" do
       substrate = rls_substrate!()
       %{prefix: prefix} = install_rls_store!(install_context(substrate))
+      put_prune_budget(5_000)
       repo = start_tenant_repo(owner_url(), "tenant-a")
       reader = hold_reader!(repo, prefix, :whole_tree, transactions: 2)
+      bridge = start_reader!(repo, prefix, :whole_tree, [])
 
       task =
         start_maintenance!(substrate.owner_repo, fn ->
@@ -806,7 +808,7 @@ defmodule AshOnetime.Store.RLSPruneTest do
         end)
 
       assert observe_phase(prefix, task, "prune") == :sleeping
-      advance_reader!(reader, repo, prefix)
+      advance_reader!(reader, bridge)
 
       assert observe_phase(prefix, task, "prune", :parent_wait) == :queued
       release_reader!(reader)
@@ -822,6 +824,8 @@ defmodule AshOnetime.Store.RLSPruneTest do
       substrate = rls_substrate!()
       %{prefix: prefix} = install_rls_store!(install_context(substrate))
       reader = hold_reader!(substrate.owner_repo, prefix)
+      default_repo = start_tenant_repo(owner_url(), "tenant-b")
+      default = start_reader!(default_repo, prefix, :default, [])
 
       task =
         start_maintenance!(substrate.owner_repo, fn ->
@@ -829,7 +833,7 @@ defmodule AshOnetime.Store.RLSPruneTest do
         end)
 
       assert observe_phase(prefix, task, "prune") == :sleeping
-      default = hold_reader!(start_tenant_repo(owner_url(), "tenant-b"), prefix, :default)
+      lock_reader!(default)
       release_reader!(reader)
 
       assert {result, false} = watch_waiter(task, payload_relation(prefix, :default))
@@ -849,6 +853,7 @@ defmodule AshOnetime.Store.RLSPruneTest do
       put_prune_budget(3_000)
       repo = start_tenant_repo(owner_url(), "tenant-a")
       first = hold_reader!(repo, prefix)
+      second = start_reader!(repo, prefix, :parent, [])
 
       task =
         start_maintenance!(substrate.owner_repo, fn ->
@@ -857,7 +862,7 @@ defmodule AshOnetime.Store.RLSPruneTest do
 
       assert observe_phase(prefix, task, "prune") == :sleeping
       observed_at = System.monotonic_time(:millisecond)
-      second = hold_reader!(repo, prefix)
+      lock_reader!(second)
       release_reader!(first)
 
       assert observe_phase(prefix, task, "prune", :parent_wait) == :queued
@@ -968,6 +973,7 @@ defmodule AshOnetime.Store.RLSPruneTest do
       %{prefix: prefix} = install_rls_store!(install_context(substrate))
       repo = start_tenant_repo(owner_url(), "tenant-a")
       reader = hold_reader!(repo, prefix, :whole_tree, transactions: 2)
+      bridge = start_reader!(repo, prefix, :whole_tree, [])
 
       task =
         start_maintenance!(substrate.owner_repo, fn ->
@@ -975,7 +981,7 @@ defmodule AshOnetime.Store.RLSPruneTest do
         end)
 
       assert observe_phase(prefix, task, "roll") == :sleeping
-      advance_reader!(reader, repo, prefix)
+      advance_reader!(reader, bridge)
 
       assert observe_phase(prefix, task, "roll", :parent_wait) == :queued
       release_reader!(reader)
@@ -1323,6 +1329,12 @@ defmodule AshOnetime.Store.RLSPruneTest do
   defp payload_relation(prefix, child), do: ~s("#{prefix}"."#{child}")
 
   defp hold_reader!(repo, prefix, relation \\ :parent, options \\ []) do
+    repo
+    |> start_reader!(prefix, relation, options)
+    |> lock_reader!()
+  end
+
+  defp start_reader!(repo, prefix, relation, options) do
     test = self()
 
     table =
@@ -1334,16 +1346,24 @@ defmodule AshOnetime.Store.RLSPruneTest do
     task =
       start_maintenance!(repo, fn ->
         Repo.checkout(fn ->
-          for _ <- 1..Keyword.get(options, :transactions, 1) do
-            {:ok, :ok} =
-              Repo.transaction(fn ->
-                query!(repo, "LOCK TABLE #{table} IN ACCESS SHARE MODE")
-                send(test, {:reader_held, self()})
+          send(test, {:reader_ready, self()})
 
-                receive do
-                  :release -> :ok
-                end
-              end)
+          receive do
+            :read ->
+              for _ <- 1..Keyword.get(options, :transactions, 1) do
+                {:ok, :ok} =
+                  Repo.transaction(fn ->
+                    query!(repo, "LOCK TABLE #{table} IN ACCESS SHARE MODE")
+                    send(test, {:reader_held, self()})
+
+                    receive do
+                      :release -> :ok
+                    end
+                  end)
+              end
+
+            :release ->
+              :ok
           end
         end)
       end)
@@ -1351,12 +1371,19 @@ defmodule AshOnetime.Store.RLSPruneTest do
     on_exit(fn -> send(task.pid, :release) end)
 
     pid = task.pid
+    assert_receive {:reader_ready, ^pid}, 2_000
+    task
+  end
+
+  defp lock_reader!(task) do
+    pid = task.pid
+    send(pid, :read)
     assert_receive {:reader_held, ^pid}, 2_000
     task
   end
 
-  defp advance_reader!(reader, repo, prefix) do
-    bridge = hold_reader!(repo, prefix, :whole_tree)
+  defp advance_reader!(reader, bridge) do
+    lock_reader!(bridge)
     send(reader.pid, :release)
     pid = reader.pid
     assert_receive {:reader_held, ^pid}, 1_000
@@ -1870,7 +1897,11 @@ defmodule AshOnetime.Store.RLSPruneTest do
 
     prune =
       start_maintenance!(substrate.owner_repo, fn ->
-        SQL.query(substrate.owner_repo, "SELECT #{schema}.ash_onetime_prune_payload_partitions(1,5000)", [])
+        SQL.query(
+          substrate.owner_repo,
+          "SELECT #{schema}.ash_onetime_prune_payload_partitions(1,5000)",
+          []
+        )
       end)
 
     roll =
@@ -1881,6 +1912,7 @@ defmodule AshOnetime.Store.RLSPruneTest do
     assert runs_waiters(runs, [prune, roll], 600) == 2
     send(status.pid, :release)
     assert {:ok, :ok} = Task.await(status, 2_000)
+
     assert {:ok, %{rows: [[%{"dropped" => 0, "kept" => 1, "refusals" => %{}}]]}} =
              Task.await(prune, 5_000)
 

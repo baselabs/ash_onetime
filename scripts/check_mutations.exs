@@ -4035,7 +4035,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "owner-driven prune distinct transactions on the same reader backend let an empty month drop",
       assertion: "assert observe_phase(prefix, task, \"prune\") == :sleeping",
-      assertion_line: 808
+      assertion_line: 810
     },
     "prune-empty-probe-rollback" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
@@ -4046,7 +4046,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "an empty probe releases its child lock before a persistent parent refusal",
       assertion: "assert exclusive_child_locks(prefix) == 0",
-      assertion_line: 2000
+      assertion_line: 2032
     },
     "prune-child-probe" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
@@ -4080,7 +4080,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "owner-driven prune a fully covered roll keeps no DEFAULT lock while a parent reader runs",
       assertion: "assert {:ok, 0} = Task.await(task, 1_500)",
-      assertion_line: 932
+      assertion_line: 937
     },
     "roll-long-holder" => %{
       path: "priv/templates/migrations/maintenance/roll.sql",
@@ -4092,7 +4092,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "owner-driven prune roll refuses a persistent DEFAULT holder without queuing the parent and then resumes",
       assertion: "assert observe_phase(prefix, task, \"roll\") == :sleeping",
-      assertion_line: 948
+      assertion_line: 953
     },
     "long-holder-transaction" => %{
       path: "priv/templates/migrations/maintenance/long_holder.sql",
@@ -4103,7 +4103,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "owner-driven prune distinct transactions on the same reader backend let an empty month drop",
       assertion: "assert observe_phase(prefix, task, \"prune\", :parent_wait) == :queued",
-      assertion_line: 811
+      assertion_line: 813
     },
     "long-holder-intersection" => %{
       path: "priv/templates/migrations/maintenance/long_holder.sql",
@@ -4301,7 +4301,7 @@ defmodule AshOnetime.MutationCheck do
         "owner-driven prune an event trigger blocking ALTER TABLE keeps partitions and fails nothing",
       assertion: "(raise_exception) DDL blocked",
       mutated: "WHEN OTHERS THEN RAISE;",
-      assertion_line: 1264
+      assertion_line: 1270
     },
     "payload-partition-count" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
@@ -4345,7 +4345,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "rls_prune_lock_mutation",
       test_name: "owner-driven prune a late parent holder gets only the remaining half budget",
       assertion: "assert exclusive_child_locks(prefix) == 0",
-      assertion_line: 864
+      assertion_line: 869
     },
     "rls-prune-lock-timeout" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
@@ -4355,7 +4355,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "rls_prune_lock_mutation",
       test_name: "owner-driven prune a late parent holder gets only the remaining half budget",
       assertion: "assert {:ok, {:ok, counts}} = Task.yield(task, remaining)",
-      assertion_line: 867
+      assertion_line: 872
     },
     "rls-prune-pass-budget" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
@@ -4366,7 +4366,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "rls_prune_budget_mutation",
       test_name: "owner-driven prune a late parent holder gets only the remaining half budget",
       assertion: "assert {:ok, {:ok, counts}} = Task.yield(task, remaining)",
-      assertion_line: 867
+      assertion_line: 872
     },
     "rls-prune-single-pruner" => %{
       tag: "rls_prune_single_pruner_mutation",
@@ -4377,7 +4377,7 @@ defmodule AshOnetime.MutationCheck do
         "owner-driven prune overlapping cleanups on one payload parent neither deadlock nor double-prune",
       assertion: "assert {a.payload_partitions_refused, b.payload_partitions_refused} == {%{}, %{}}",
       mutated: "IF false THEN",
-      assertion_line: 1034
+      assertion_line: 1040
     },
     "prune-child-nowait" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
@@ -4397,7 +4397,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "owner-driven prune a DEFAULT holder arriving during the observation window never queues the drop",
       assertion: "assert {result, false} = watch_waiter(task, payload_relation(prefix, :default))",
-      assertion_line: 835
+      assertion_line: 839
     },
     "rls-prune-catalog-count" => %{
       path: "priv/templates/migrations/maintenance/settings.sql",
@@ -4436,7 +4436,7 @@ defmodule AshOnetime.MutationCheck do
         "owner-driven prune occupied partitions emit no refusal event and a non-owner reports refusals",
       assertion: "refute_receive {:cleanup_event, _, %{result_class: :partitions_kept}}",
       mutated: "if counts.payload_partitions_kept > 0 do",
-      assertion_line: 1112
+      assertion_line: 1118
     },
     "rls-prune-foreign-child" => %{
       path: "priv/templates/migrations/maintenance/trust.sql",
