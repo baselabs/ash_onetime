@@ -8,7 +8,6 @@ defmodule AshOnetime.GenericAction do
   @behaviour Ash.Resource.Preparation
 
   alias Ash.Resource.Actions.Implementation
-  alias Ash.Resource.Actions.RunReactor
 
   @infer_generic_action_reactors? Application.compile_env(
                                     :ash,
@@ -190,11 +189,21 @@ defmodule AshOnetime.GenericAction do
   defp after_result(%{action: %{returns: nil}}, _result), do: :ok
   defp after_result(_input, result), do: {:ok, result}
 
-  defp run_original(input, {module, original_opts}, context)
-       when is_atom(module) and is_list(original_opts) and module != __MODULE__ do
-    if @infer_generic_action_reactors? and RunReactor.reactor?(module) do
-      RunReactor.run(input, Keyword.put(original_opts, :reactor, module), context)
-    else
+  # Ash reads this setting at compile time, so the dispatch is chosen at compile time too.
+  if @infer_generic_action_reactors? do
+    alias Ash.Resource.Actions.RunReactor
+
+    defp run_original(input, {module, original_opts}, context)
+         when is_atom(module) and is_list(original_opts) and module != __MODULE__ do
+      if RunReactor.reactor?(module) do
+        RunReactor.run(input, Keyword.put(original_opts, :reactor, module), context)
+      else
+        Implementation.run(module, input, original_opts, context)
+      end
+    end
+  else
+    defp run_original(input, {module, original_opts}, context)
+         when is_atom(module) and is_list(original_opts) and module != __MODULE__ do
       Implementation.run(module, input, original_opts, context)
     end
   end

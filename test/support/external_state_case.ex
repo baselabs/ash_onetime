@@ -8,8 +8,8 @@ defmodule AshOnetime.Test.ExternalStateCase do
   import ExUnit.Assertions
 
   alias AshOnetime.Store.{Claim, Postgres}
-  alias AshOnetime.Test.Migration
   alias AshOnetime.Test.{ClusterIsolation, Repo}
+  alias AshOnetime.Test.Migration
   alias Ecto.Adapters.SQL
   alias Ecto.Adapters.SQL.Sandbox
   alias Mix.Tasks.AshOnetime.Gen.Migrations, as: Generator

@@ -20,6 +20,9 @@ config :ash,
 # Apply this to every environment that compiles resources.
 config :ash, default_string_length_count: :codepoints
 
+# Maintenance warnings carry these Logger metadata keys.
+config :logger, :default_formatter, metadata: [:install, :prefix, :reasons, :step]
+
 if config_env() == :dev do
   config :ash_onetime, strict_error_catalog: true
 end

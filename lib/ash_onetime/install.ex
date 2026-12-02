@@ -35,9 +35,13 @@ defmodule AshOnetime.Install do
     end
   end
 
-  @doc false
-  def enforced? do
-    not @allow_test_disable or Application.get_env(:ash_onetime, :enforce_maintenance) != false
+  # Only a build compiled with enforce_maintenance: false may switch enforcement off at runtime.
+  if @allow_test_disable do
+    @doc false
+    def enforced?, do: Application.get_env(:ash_onetime, :enforce_maintenance) != false
+  else
+    @doc false
+    def enforced?, do: true
   end
 
   @doc false
@@ -113,6 +117,16 @@ defmodule AshOnetime.Install do
   @doc false
   def validate(dsl) do
     settings = settings(dsl)
+
+    with :ok <- validate_install(dsl),
+         :ok <- validate_runner(settings),
+         :ok <- validate_cadence(settings),
+         :ok <- validate_windows(settings) do
+      validate_budgets(settings)
+    end
+  end
+
+  defp validate_install(dsl) do
     prefix = option(dsl, :install, :prefix)
     prefixes = option(dsl, :install, :prefixes)
 
@@ -123,12 +137,26 @@ defmodule AshOnetime.Install do
       is_nil(prefix) == is_nil(prefixes) or (prefix && not identifier?(prefix)) ->
         {:error, "install requires exactly one valid prefix or prefixes callback"}
 
+      true ->
+        :ok
+    end
+  end
+
+  defp validate_runner(settings) do
+    cond do
       settings.runner not in [:external, :oban] ->
         {:error, "maintenance requires a runner"}
 
       settings.runner == :oban and not Code.ensure_loaded?(Oban.Worker) ->
         {:error, "the Oban runner requires Oban"}
 
+      true ->
+        :ok
+    end
+  end
+
+  defp validate_cadence(settings) do
+    cond do
       not (settings.every < settings.overdue_after and
                settings.overdue_after < settings.refuse_after) ->
         {:error, "maintenance requires every < overdue_after < refuse_after"}
@@ -136,12 +164,26 @@ defmodule AshOnetime.Install do
       settings.runner == :oban and is_nil(AshOnetime.Oban.cron(settings.every)) ->
         {:error, "Oban requires a cadence representable in a static cron schedule"}
 
+      true ->
+        :ok
+    end
+  end
+
+  defp validate_windows(settings) do
+    cond do
       settings.months_ahead not in 1..24 or settings.minimum_window not in 1..24 ->
         {:error, "partition windows must be between 1 and 24 months"}
 
       settings.batch_size not in 1..10_000 or settings.partition_limit not in 1..128 ->
         {:error, "maintenance batch or partition limit is outside its bounds"}
 
+      true ->
+        :ok
+    end
+  end
+
+  defp validate_budgets(settings) do
+    cond do
       not Deadline.valid_budget?(settings.run_timeout_ms) ->
         {:error, "run_timeout_ms must be in 5001..2147483647"}
 
