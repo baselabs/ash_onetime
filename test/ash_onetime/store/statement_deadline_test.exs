@@ -340,6 +340,7 @@ defmodule AshOnetime.Store.StatementDeadlineTest do
       for_repo: 2,
       for_repo: 3,
       held_backlog_query: 2,
+      maintenance_parent_oid_cast: 0,
       routine_schema: 1,
       target: 1,
       target: 2,

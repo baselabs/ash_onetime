@@ -11,6 +11,8 @@ defmodule AshOnetime.Install.Server do
   alias AshOnetime.Maintenance.{Deadline, Status}
   alias AshOnetime.Store.Postgres
 
+  require Install
+
   @registry AshOnetime.Install.Registry
 
   def start_link(install) do
@@ -163,8 +165,9 @@ defmodule AshOnetime.Install.Server do
   end
 
   defp repo_identity(repo) when is_pid(repo) do
+    # An unregistered process reports its registered name as [].
     case Process.info(repo, :registered_name) do
-      {:registered_name, name} -> name
+      {:registered_name, name} when is_atom(name) -> name
       _ -> repo
     end
   end

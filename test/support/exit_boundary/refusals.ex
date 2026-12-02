@@ -125,12 +125,15 @@ defmodule AshOnetime.Test.ExitBoundary.Refusals do
           suffix ++
           [{caller, :return_from, @wrapper, {:error, result}}]
 
+      # The constructor's events are its call, return and every call beneath it, as
+      # the reference capture records them.
       actual =
         Enum.filter(indexed.events, fn e ->
           e.pid == caller and
             (e.mfa == @wrapper or @wrapper in e.stack or
                ({Delivery, :in_transaction, 0} in e.stack and
-                  elem(e.mfa || {nil}, 0) == AshOnetime.Error))
+                  (elem(e.mfa || {nil}, 0) == AshOnetime.Error or
+                     Enum.any?(e.stack, &match?({AshOnetime.Error, :new, _}, &1)))))
         end)
 
       errors = differences(actual, expected)
