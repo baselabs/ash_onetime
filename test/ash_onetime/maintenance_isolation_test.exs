@@ -16,12 +16,12 @@ defmodule AshOnetime.MaintenanceIsolationTest do
 
     install do
       repo Repo
-      prefixes({Application, :fetch_env!, [:ash_onetime, :maintenance_isolation_prefixes]})
-      maintenance_role({:config, :ash_onetime, :maintenance_isolation_role})
+      prefixes {Application, :fetch_env!, [:ash_onetime, :maintenance_isolation_prefixes]}
+      maintenance_role {:config, :ash_onetime, :maintenance_isolation_role}
     end
 
     maintenance do
-      runner(:external)
+      runner :external
     end
   end
 
@@ -45,12 +45,12 @@ defmodule AshOnetime.MaintenanceIsolationTest do
   test "refresh and live status isolate an unmigrated schema from healthy schemas", c do
     missing = c.schema <> "_waiting"
     %{schema: second} = StoreCase.install_store!()
-    prefixes([c.schema, second])
+    prefixes [c.schema, second]
     start_install!()
 
     SQL.query!(c.repo, ~s|CREATE SCHEMA "#{missing}"|, [])
     on_exit(fn -> SQL.query!(c.repo, ~s|DROP SCHEMA "#{missing}"|, []) end)
-    prefixes([missing, c.schema, second])
+    prefixes [missing, c.schema, second]
 
     request = StoreCase.idempotency_request("waiting-for-registration")
 
@@ -76,7 +76,7 @@ defmodule AshOnetime.MaintenanceIsolationTest do
     name = Module.concat(__MODULE__, RestartedRepo)
     old = StoreCase.start_unboxed_repo!(name: name)
     Repo.put_dynamic_repo(name)
-    prefixes([c.schema])
+    prefixes [c.schema]
     start_install!()
     assert_admitted(c.schema, "before-restart")
 
@@ -99,7 +99,7 @@ defmodule AshOnetime.MaintenanceIsolationTest do
   test "an exhausted schema leaves a fresh run and status budget for the following schema", c do
     %{schema: next} = StoreCase.install_store!()
     slow = c.schema
-    prefixes([slow, next])
+    prefixes [slow, next]
     start_install!()
 
     with_payload_lock(c.repo, slow, fn ->
