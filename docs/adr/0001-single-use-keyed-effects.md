@@ -32,6 +32,9 @@ Nonce store failure or uncertainty fails closed. Idempotency may execute untrack
 explicit configuration when the store proves no admission statement was dispatched; telemetry
 must expose that branch without values.
 
+Actions that depend on facts across rows can pair keyed effects with
+[conditional append](0019-context-boundary-conditional-append.md).
+
 Claim cleanup enforces retention, including payloads in DEFAULT. Holds preserve completed
 claims until released. Reap bounds abandoned processing claims (ADR 0002).
 Prune reclaims only expired, empty monthly tables; roll creates forward months and relocates
