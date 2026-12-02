@@ -91,7 +91,7 @@ defmodule AshOnetime.Recovery.Binding do
     # rule:recovery-binding-version
     with true <- consistent?(binding),
          {:ok, %{"version" => ^version, "value" => value, "cursor_salt" => salt} = envelope} <-
-           Canonical.decode(binding.context),
+           Canonical.Decoder.decode(binding.context),
          true <- map_size(envelope) == 3 and byte_size(salt) == 32 and atom_free?(value) do
       {:ok, value}
     else
@@ -120,7 +120,7 @@ defmodule AshOnetime.Recovery.Binding do
   def keyed_match(_admitted, _current), do: :claim_not_found
 
   defp canonical_content(bytes) do
-    with {:ok, %{"version" => version, "value" => value}} <- Canonical.decode(bytes),
+    with {:ok, %{"version" => version, "value" => value}} <- Canonical.Decoder.decode(bytes),
          do: {:ok, {version, value}}
   end
 
