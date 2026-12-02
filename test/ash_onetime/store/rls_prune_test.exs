@@ -793,11 +793,14 @@ defmodule AshOnetime.Store.RLSPruneTest do
 
     @tag @rls_prune_tier
     @tag rls_prune_gate_identity_mutation: true
+    @tag rls_prune_busy_probe_mutation: true
     test "distinct transactions on the same reader backend let an empty month drop" do
       substrate = rls_substrate!()
       %{prefix: prefix} = install_rls_store!(install_context(substrate))
+      put_prune_budget(5_000)
       repo = start_tenant_repo(owner_url(), "tenant-a")
       reader = hold_reader!(repo, prefix, :whole_tree, transactions: 2)
+      bridge = start_reader!(repo, prefix, :whole_tree, [])
 
       task =
         start_maintenance!(substrate.owner_repo, fn ->
@@ -805,7 +808,7 @@ defmodule AshOnetime.Store.RLSPruneTest do
         end)
 
       assert observe_phase(prefix, task, "prune") == :sleeping
-      advance_reader!(reader, repo, prefix)
+      advance_reader!(reader, bridge)
 
       assert observe_phase(prefix, task, "prune", :parent_wait) == :queued
       release_reader!(reader)
@@ -821,6 +824,8 @@ defmodule AshOnetime.Store.RLSPruneTest do
       substrate = rls_substrate!()
       %{prefix: prefix} = install_rls_store!(install_context(substrate))
       reader = hold_reader!(substrate.owner_repo, prefix)
+      default_repo = start_tenant_repo(owner_url(), "tenant-b")
+      default = start_reader!(default_repo, prefix, :default, [])
 
       task =
         start_maintenance!(substrate.owner_repo, fn ->
@@ -828,7 +833,7 @@ defmodule AshOnetime.Store.RLSPruneTest do
         end)
 
       assert observe_phase(prefix, task, "prune") == :sleeping
-      default = hold_reader!(start_tenant_repo(owner_url(), "tenant-b"), prefix, :default)
+      lock_reader!(default)
       release_reader!(reader)
 
       assert {result, false} = watch_waiter(task, payload_relation(prefix, :default))
@@ -848,6 +853,7 @@ defmodule AshOnetime.Store.RLSPruneTest do
       put_prune_budget(3_000)
       repo = start_tenant_repo(owner_url(), "tenant-a")
       first = hold_reader!(repo, prefix)
+      second = start_reader!(repo, prefix, :parent, [])
 
       task =
         start_maintenance!(substrate.owner_repo, fn ->
@@ -856,7 +862,7 @@ defmodule AshOnetime.Store.RLSPruneTest do
 
       assert observe_phase(prefix, task, "prune") == :sleeping
       observed_at = System.monotonic_time(:millisecond)
-      second = hold_reader!(repo, prefix)
+      lock_reader!(second)
       release_reader!(first)
 
       assert observe_phase(prefix, task, "prune", :parent_wait) == :queued
@@ -967,6 +973,7 @@ defmodule AshOnetime.Store.RLSPruneTest do
       %{prefix: prefix} = install_rls_store!(install_context(substrate))
       repo = start_tenant_repo(owner_url(), "tenant-a")
       reader = hold_reader!(repo, prefix, :whole_tree, transactions: 2)
+      bridge = start_reader!(repo, prefix, :whole_tree, [])
 
       task =
         start_maintenance!(substrate.owner_repo, fn ->
@@ -974,7 +981,7 @@ defmodule AshOnetime.Store.RLSPruneTest do
         end)
 
       assert observe_phase(prefix, task, "roll") == :sleeping
-      advance_reader!(reader, repo, prefix)
+      advance_reader!(reader, bridge)
 
       assert observe_phase(prefix, task, "roll", :parent_wait) == :queued
       release_reader!(reader)
@@ -1322,6 +1329,12 @@ defmodule AshOnetime.Store.RLSPruneTest do
   defp payload_relation(prefix, child), do: ~s("#{prefix}"."#{child}")
 
   defp hold_reader!(repo, prefix, relation \\ :parent, options \\ []) do
+    repo
+    |> start_reader!(prefix, relation, options)
+    |> lock_reader!()
+  end
+
+  defp start_reader!(repo, prefix, relation, options) do
     test = self()
 
     table =
@@ -1333,16 +1346,24 @@ defmodule AshOnetime.Store.RLSPruneTest do
     task =
       start_maintenance!(repo, fn ->
         Repo.checkout(fn ->
-          for _ <- 1..Keyword.get(options, :transactions, 1) do
-            {:ok, :ok} =
-              Repo.transaction(fn ->
-                query!(repo, "LOCK TABLE #{table} IN ACCESS SHARE MODE")
-                send(test, {:reader_held, self()})
+          send(test, {:reader_ready, self()})
 
-                receive do
-                  :release -> :ok
-                end
-              end)
+          receive do
+            :read ->
+              for _ <- 1..Keyword.get(options, :transactions, 1) do
+                {:ok, :ok} =
+                  Repo.transaction(fn ->
+                    query!(repo, "LOCK TABLE #{table} IN ACCESS SHARE MODE")
+                    send(test, {:reader_held, self()})
+
+                    receive do
+                      :release -> :ok
+                    end
+                  end)
+              end
+
+            :release ->
+              :ok
           end
         end)
       end)
@@ -1350,12 +1371,19 @@ defmodule AshOnetime.Store.RLSPruneTest do
     on_exit(fn -> send(task.pid, :release) end)
 
     pid = task.pid
+    assert_receive {:reader_ready, ^pid}, 2_000
+    task
+  end
+
+  defp lock_reader!(task) do
+    pid = task.pid
+    send(pid, :read)
     assert_receive {:reader_held, ^pid}, 2_000
     task
   end
 
-  defp advance_reader!(reader, repo, prefix) do
-    bridge = hold_reader!(repo, prefix, :whole_tree)
+  defp advance_reader!(reader, bridge) do
+    lock_reader!(bridge)
     send(reader.pid, :release)
     pid = reader.pid
     assert_receive {:reader_held, ^pid}, 1_000
@@ -1834,5 +1862,181 @@ defmodule AshOnetime.Store.RLSPruneTest do
     Repo.put_dynamic_repo(Repo)
     SQL.query!(Repo, ~s{DROP SCHEMA IF EXISTS "#{prefix}" CASCADE}, [])
     :ok
+  end
+
+  @tag @rls_prune_tier
+  test "prune and covered roll record success after a short runs-table lock" do
+    substrate = rls_substrate!()
+    %{prefix: prefix} = install_rls_store!(install_context(substrate))
+
+    # Keep the overlap on the runs ledger by leaving only the installed forward months.
+    for month <- [~D[2026-08-01], ~D[2026-09-01]] do
+      query!(substrate.owner_repo, "DROP TABLE #{payload_relation(prefix, partition_name(month))}")
+    end
+
+    test = self()
+    schema = ~s("#{Postgres.routine_schema(prefix)}")
+    runs = ~s("#{prefix}".ash_onetime_maintenance_runs)
+    status_repo = start_tenant_repo(owner_url(), "tenant-a")
+
+    status =
+      start_maintenance!(status_repo, fn ->
+        Repo.transaction(fn ->
+          assert %{"checks" => %{"trust" => true}} =
+                   scalar!(Repo, "SELECT #{schema}.ash_onetime_maintenance_status()", [])
+
+          # Exercise the conflicting runs lock even when status uses a read lock.
+          query!(Repo, "LOCK TABLE ONLY #{runs} IN SHARE UPDATE EXCLUSIVE MODE")
+          send(test, :runs_locked)
+
+          receive do
+            :release -> :ok
+          end
+        end)
+      end)
+
+    on_exit(fn -> send(status.pid, :release) end)
+    assert_receive :runs_locked, 5_000
+
+    prune =
+      start_maintenance!(substrate.owner_repo, fn ->
+        SQL.query(
+          substrate.owner_repo,
+          "SELECT #{schema}.ash_onetime_prune_payload_partitions(1,5000)",
+          []
+        )
+      end)
+
+    roll =
+      start_maintenance!(substrate.owner_repo, fn ->
+        Postgres.roll_partitions(Postgres.for_repo(Repo, prefix), 1)
+      end)
+
+    assert runs_waiters(runs, [prune, roll], 600) == 2
+    send(status.pid, :release)
+    assert {:ok, :ok} = Task.await(status, 2_000)
+
+    assert {:ok, %{rows: [[%{"dropped" => 0, "kept" => 0, "refusals" => %{}}]]}} =
+             Task.await(prune, 5_000)
+
+    assert {:ok, %{partitions_created: 0}} = Task.await(roll, 5_000)
+
+    assert %{rows: [["prune", "0"], ["roll", "0"]]} =
+             query!(
+               Repo,
+               """
+               SELECT step, coalesce(last_counts->>'kept', last_counts->>'partitions_created')
+               FROM #{runs} WHERE step IN ('prune', 'roll') AND last_success_at IS NOT NULL
+               ORDER BY step
+               """
+             )
+  end
+
+  defp runs_waiters(_runs, _tasks, 0), do: 0
+
+  defp runs_waiters(runs, tasks, attempts) do
+    count =
+      scalar!(
+        Repo,
+        """
+        SELECT count(*) FROM pg_locks WHERE relation=$1::text::regclass
+          AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
+          AND mode='ShareUpdateExclusiveLock' AND NOT granted
+        """,
+        [runs]
+      )
+
+    if count == length(tasks) or not Enum.all?(tasks, &Process.alive?(&1.pid)) do
+      count
+    else
+      Process.sleep(5)
+      runs_waiters(runs, tasks, attempts - 1)
+    end
+  end
+
+  @tag @rls_prune_tier
+  test "prune reaches an empty month after occupied months with two trust scans" do
+    substrate = rls_substrate!()
+    %{prefix: prefix} = install_rls_store!(install_context(substrate))
+    put_prune_budget(2_000)
+
+    for offset <- 0..3 do
+      month = shift_months(~D[2026-08-01], -offset)
+      partition = partition_name(month)
+
+      if offset > 0 do
+        create_partition!(substrate.owner_repo, prefix, month, shift_months(month, 1))
+      end
+
+      insert_payload!(prefix, partition, "tenant-b", Date.add(month, 14))
+    end
+
+    trust = ~s|"#{Postgres.routine_schema(prefix)}".ash_onetime_maintenance_trust()|
+
+    assert {:ok, :checked} =
+             Repo.transaction(fn ->
+               query!(Repo, "SET LOCAL track_functions = 'pl'")
+               result = prune_counts!(Postgres.for_repo(Repo, prefix), 100, 5)
+
+               assert scalar!(
+                        Repo,
+                        "SELECT calls FROM pg_stat_xact_user_functions WHERE funcid=$1::text::regprocedure",
+                        [trust]
+                      ) == 2
+
+               assert {:ok,
+                       %{
+                         payload_partitions: 1,
+                         payload_partitions_kept: 4,
+                         payload_partitions_refused: %{}
+                       }} = result
+
+               :checked
+             end)
+  end
+
+  @tag @rls_prune_tier
+  test "prune refuses a child owned by another role before observing the parent holder" do
+    substrate = rls_substrate!()
+    %{prefix: prefix} = install_rls_store!(install_context(substrate))
+    child = payload_relation(prefix, partition_name(~D[2026-08-01]))
+    query!(Repo, "ALTER TABLE #{child} OWNER TO #{substrate.app_role}")
+
+    holder = hold_reader!(substrate.owner_repo, prefix)
+    schema = ~s("#{Postgres.routine_schema(prefix)}")
+
+    task =
+      start_maintenance!(substrate.owner_repo, fn ->
+        SQL.query(
+          substrate.owner_repo,
+          "SELECT #{schema}.ash_onetime_prune_payload_partitions(1,5000)",
+          []
+        )
+      end)
+
+    assert {:ok, {:ok, %{rows: [[report]]}}} = Task.yield(task, 1_500)
+    assert %{"dropped" => 0, "kept" => 1, "refusals" => %{"not_owner" => 1}, "blocked" => true} =
+             report
+
+    release_reader!(holder)
+  end
+
+  @tag @rls_prune_tier
+  @tag rls_prune_empty_probe_rollback_mutation: true
+  test "an empty probe releases its child lock before a persistent parent refusal" do
+    substrate = rls_substrate!()
+    %{prefix: prefix} = install_rls_store!(install_context(substrate))
+    holder = hold_reader!(substrate.owner_repo, prefix)
+    put_repo(substrate.owner_repo)
+
+    assert {:ok, :checked} =
+             Repo.transaction(fn ->
+               result = prune_counts!(Postgres.for_repo(Repo, prefix), 100, 1)
+               assert exclusive_child_locks(prefix) == 0
+               assert {:ok, %{payload_partitions_refused: %{lock_unavailable: 1}}} = result
+               :checked
+             end)
+
+    release_reader!(holder)
   end
 end

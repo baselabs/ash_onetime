@@ -24,6 +24,7 @@ BEGIN
   END IF;
   -- This two-int key is disjoint from prune's class and identifies the parent OID.
   PERFORM pg_advisory_xact_lock(1095717452,parent_oid::integer);
+  deadline := clock_timestamp() + interval '5 seconds';
   -- rule:roll-plan-isolation
   IF current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'unsupported_isolation: maintenance requires READ COMMITTED' USING ERRCODE='25001';
@@ -66,7 +67,6 @@ BEGIN
   END IF;
 
   IF work_needed THEN
-    deadline := clock_timestamp() + interval '5 seconds';
     -- rule:roll-long-holder
     IF @routines@.ash_onetime_maintenance_long_holder(parent_oid,2500::numeric,deadline)
       OR clock_timestamp()>=deadline THEN
@@ -157,7 +157,9 @@ BEGIN
       END;
     END LOOP;
   ELSE
-    LOCK TABLE ONLY @schema@.ash_onetime_maintenance_runs IN SHARE UPDATE EXCLUSIVE MODE NOWAIT;
+    remaining := floor(extract(epoch FROM (deadline-clock_timestamp()))*1000)::integer;
+    PERFORM set_config('lock_timeout',greatest(1,remaining)::text,true);
+    LOCK TABLE ONLY @schema@.ash_onetime_maintenance_runs IN SHARE UPDATE EXCLUSIVE MODE;
     PERFORM @routines@.ash_onetime_maintenance_trust();
   END IF;
   INSERT INTO @schema@.ash_onetime_maintenance_runs(step,last_success_at,last_counts,last_refusals,updated_at)

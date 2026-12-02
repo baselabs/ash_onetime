@@ -35,6 +35,17 @@ BEGIN
     RAISE EXCEPTION 'unsupported_isolation: maintenance requires READ COMMITTED' USING ERRCODE='25001';
   END IF;
   deadline := deadline + lock_budget_ms * interval '1 millisecond';
+  -- Report an ownership refusal before the catalog audit rejects the changed
+  -- shape. The refusal only reads catalogs and leaves the runs ledger alone.
+  IF EXISTS (
+    SELECT 1 FROM pg_inherits i JOIN pg_class c ON c.oid=i.inhrelid
+    JOIN pg_partitioned_table p ON p.partrelid=i.inhparent
+    WHERE i.inhparent=parent_oid AND c.oid<>p.partdefid
+      AND c.relkind='r' AND c.relispartition AND c.relowner<>@owner@
+  ) THEN
+    RETURN jsonb_build_object('dropped',0,'kept',1,
+      'refusals',jsonb_build_object('not_owner',1),'blocked',true);
+  END IF;
   PERFORM @routines@.ash_onetime_maintenance_trust();
   PERFORM set_config('ash_onetime.maintenance','on',true);
 
@@ -118,9 +129,9 @@ BEGIN
               -- rule:prune-default-nowait
               EXECUTE format('LOCK TABLE ONLY %s IN ACCESS EXCLUSIVE MODE NOWAIT',default_oid::regclass);
             END IF;
-          END IF;
-          IF NOT guarded THEN
-            PERFORM @routines@.ash_onetime_maintenance_trust();
+            IF NOT guarded THEN
+              PERFORM @routines@.ash_onetime_maintenance_trust();
+            END IF;
           END IF;
           -- rule:rls-prune-unforce
           EXECUTE format('ALTER TABLE %s NO FORCE ROW LEVEL SECURITY',child_name);
@@ -133,6 +144,7 @@ BEGIN
             IF occupied THEN
               reason := 'occupied';
             ELSIF probe_only THEN
+              -- rule:prune-empty-probe-rollback
               reason := 'probe_empty';
             END IF;
           END IF;
@@ -145,6 +157,7 @@ BEGIN
       EXCEPTION
         WHEN SQLSTATE 'AOP01' THEN GET STACKED DIAGNOSTICS reason=MESSAGE_TEXT;
         WHEN lock_not_available THEN
+          -- rule:prune-busy-probe-retry
           IF probe_only THEN reason := 'probe_busy'; ELSE reason := 'lock_unavailable'; END IF;
         WHEN undefined_table THEN reason := 'missing';
         -- rule:rls-error-to-kept
@@ -163,7 +176,9 @@ BEGIN
     EXIT WHEN halt;
   END LOOP;
   IF NOT guarded THEN
-    LOCK TABLE ONLY @schema@.ash_onetime_maintenance_runs IN SHARE UPDATE EXCLUSIVE MODE NOWAIT;
+    PERFORM set_config('lock_timeout',
+      greatest(1,floor(extract(epoch FROM (deadline-clock_timestamp()))*1000)::integer)::text,true);
+    LOCK TABLE ONLY @schema@.ash_onetime_maintenance_runs IN SHARE UPDATE EXCLUSIVE MODE;
     PERFORM @routines@.ash_onetime_maintenance_trust();
   END IF;
   report := jsonb_build_object('dropped',dropped,'kept',kept,'refusals',refusals,
