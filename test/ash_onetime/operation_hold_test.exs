@@ -60,7 +60,7 @@ defmodule AshOnetime.OperationHoldTest do
     assert row(ctx.prefix, id) != [], "the guard must stop the owner's DELETE"
   end
 
-  test "roll-forward DEFAULT drain excludes held rows; the guard is not invoked", ctx do
+  test "roll-forward preserves a held claim and its DEFAULT payload", ctx do
     id = complete!(ctx.prefix, "drain")
     expire!(ctx.prefix, id)
 
