@@ -72,47 +72,39 @@ defmodule AshOnetime.Maintenance do
   def read_status(install, repo, prefixes, deadline, roles) do
     settings = Install.settings(install)
 
-    prefixes
-    |> Enum.reduce_while({:ok, []}, fn prefix, {:ok, schemas} ->
-      target = Postgres.for_repo(repo, prefix, install: install)
-      started = System.monotonic_time(:millisecond)
+    schemas =
+      Enum.map(prefixes, fn prefix ->
+        target = Postgres.for_repo(repo, prefix, install: install)
+        started = System.monotonic_time(:millisecond)
 
-      case Postgres.maintenance_status(target, deadline, settings.reap_after, roles) do
-        {:ok, facts} ->
-          {:cont, {:ok, [Status.schema(prefix, facts, settings, started) | schemas]}}
-
-        %Result{} = result ->
-          {:halt, {:error, result_error(result)}}
-      end
-    end)
-    |> case do
-      {:ok, schemas} ->
-        status = %Status{
-          ready?: Enum.all?(schemas, & &1.ready?),
-          refused?: Enum.any?(schemas, & &1.refused?),
-          reasons: schemas |> Enum.flat_map(& &1.reasons) |> Enum.uniq(),
-          schemas: Enum.reverse(schemas)
-        }
-
-        :telemetry.execute([:ash_onetime, :maintenance, :status], %{schemas: length(schemas)}, %{
-          install: install,
-          ready?: status.ready?,
-          refused?: status.refused?,
-          reasons: status.reasons
-        })
-
-        if not status.ready? do
-          Logger.warning("AshOnetime maintenance is not ready",
-            install: install,
-            reasons: status.reasons
-          )
+        case Postgres.maintenance_status(target, deadline, settings.reap_after, roles) do
+          {:ok, facts} -> Status.schema(prefix, facts, settings, started)
+          %Result{} -> Status.invalid_schema(prefix, %{}, %{}, started, settings)
         end
+      end)
 
-        {:ok, status}
+    status = %Status{
+      ready?: Enum.all?(schemas, & &1.ready?),
+      refused?: Enum.any?(schemas, & &1.refused?),
+      reasons: schemas |> Enum.flat_map(& &1.reasons) |> Enum.uniq(),
+      schemas: schemas
+    }
 
-      {:error, %Error{} = error} ->
-        {:error, error}
+    :telemetry.execute([:ash_onetime, :maintenance, :status], %{schemas: length(schemas)}, %{
+      install: install,
+      ready?: status.ready?,
+      refused?: status.refused?,
+      reasons: status.reasons
+    })
+
+    if not status.ready? do
+      Logger.warning("AshOnetime maintenance is not ready",
+        install: install,
+        reasons: status.reasons
+      )
     end
+
+    {:ok, status}
   end
 
   defp step(install, target, step, settings, deadline) do

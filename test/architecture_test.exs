@@ -326,7 +326,7 @@ defmodule AshOnetime.ArchitectureTest do
       status: 2
     ],
     AshOnetime.Maintenance.Report => [],
-    AshOnetime.Maintenance.Status => [refresh_interval: 1, schema: 4],
+    AshOnetime.Maintenance.Status => [invalid_schema: 5, refresh_interval: 1, schema: 4],
     AshOnetime.Oban => [config: 2, cron: 1, verify: 2, verify_running: 2],
     AshOnetime.Oban.MaintenanceWorker => [perform: 1],
     AshOnetime.Plug => [call: 2, init: 1],

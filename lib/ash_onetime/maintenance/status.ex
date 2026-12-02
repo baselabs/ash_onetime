@@ -93,18 +93,19 @@ defmodule AshOnetime.Maintenance.Status do
     end)
   end
 
-  defp invalid_schema(prefix, checks, facts, started, settings) do
+  @doc false
+  def invalid_schema(prefix, checks, facts, started, settings) do
     %{
       prefix: prefix,
       ready?: false,
       refused?: true,
-      reasons: [:maintenance_unverified | contract_reasons(checks)],
+      reasons: [:maintenance_unverified | contract_reasons(checks, true)],
       facts: facts,
       expires_at: started + refresh_interval(settings)
     }
   end
 
-  defp contract_reasons(checks) do
+  defp contract_reasons(checks, default \\ false) do
     for {key, code} <- [
           {"policy", :maintenance_blinded},
           {"acl", :maintenance_not_permitted},
@@ -112,7 +113,7 @@ defmodule AshOnetime.Maintenance.Status do
           {"definers", :maintenance_definition},
           {"prune", :prune_blocked}
         ],
-        checks[key] != true,
+        Map.get(checks, key, default) != true,
         do: code
   end
 

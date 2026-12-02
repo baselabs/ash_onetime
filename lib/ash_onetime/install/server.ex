@@ -109,14 +109,30 @@ defmodule AshOnetime.Install.Server do
          state = registration_state(previous_state, instance),
          :ok <- check_conflicts(prefixes, state),
          {:ok, status} <- read_status(state, repo, prefixes, deadline, {maintainer, readers}),
-         :ok <- register(status.schemas, state) do
+         schemas = retain_verified_schemas(status.schemas, state.schemas),
+         :ok <- register(schemas, state) do
       if instance != previous_state.instance do
         for schema <- previous_state.schemas,
             do: Registry.unregister(@registry, key(previous_state, schema.prefix))
       end
 
-      {:ok, %{state | schemas: status.schemas}}
+      {:ok, %{state | schemas: schemas}}
     end
+  end
+
+  defp retain_verified_schemas(observed, previous) do
+    now = System.monotonic_time(:millisecond)
+    cached = Map.new(previous, &{&1.prefix, &1})
+
+    Enum.map(observed, fn schema ->
+      with true <- :maintenance_unverified in schema.reasons,
+           %{expires_at: expires_at} = verdict <- Map.get(cached, schema.prefix),
+           true <- expires_at > now do
+        verdict
+      else
+        _ -> schema
+      end
+    end)
   end
 
   defp registration_state(%{instance: instance} = state, instance), do: state
