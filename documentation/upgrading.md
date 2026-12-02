@@ -519,7 +519,8 @@ reap, and partition workers and Mix tasks with `AshOnetime.Oban.MaintenanceWorke
 `mix ash_onetime.maintain --install MyApp.Onetime`. Run the live doctor to confirm readiness.
 
 Keep `:maintenance_statement_timeout_ms` at its existing per-statement server cap.
-Use the maintenance call's `timeout:` option to set its client budget.
+Declare `run_timeout_ms` and `status_timeout_ms` when your per-schema budgets differ
+from the defaults. A direct call can override its budget with `timeout:`.
 
 For token signing, pass the third argument to `AshOnetime.Token.sign/3` as
 `custody_context: context`. Verification uses the same keyword.

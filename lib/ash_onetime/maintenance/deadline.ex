@@ -13,16 +13,27 @@ defmodule AshOnetime.Maintenance.Deadline do
   @default_budget 65_000
 
   def new(options) do
+    with {:ok, budget} <- budget(options, @default_budget) do
+      {:ok, start(budget)}
+    end
+  end
+
+  def budget(options, default) do
     with {:ok, cap} <- statement_cap(),
          true <- Keyword.keyword?(options),
-         timeout <- Keyword.get(options, :timeout, @default_budget),
-         true <- is_integer(timeout) and timeout > @headroom and timeout <= @maximum do
-      {:ok, {System.monotonic_time(:millisecond) + timeout, cap}}
+         timeout <- Keyword.get(options, :timeout, default),
+         true <- valid_budget?(timeout) do
+      {:ok, {timeout, cap}}
     else
       {:error, %Error{}} = error -> error
       false -> invalid_budget()
     end
   end
+
+  def start({timeout, cap}), do: {System.monotonic_time(:millisecond) + timeout, cap}
+
+  def valid_budget?(timeout),
+    do: is_integer(timeout) and timeout > @headroom and timeout <= @maximum
 
   def statement_cap do
     cap = Application.get_env(:ash_onetime, :maintenance_statement_timeout_ms, 60_000)

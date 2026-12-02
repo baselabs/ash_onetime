@@ -220,7 +220,7 @@ All notable changes to this project are documented in this file.
   `connoinherit` flag on leaf-partition PRIMARY KEY, UNIQUE and EXCLUDE constraints from
   exact shapes. DEFAULT recovery retains the LIKE-copied primary key for ATTACH to adopt.
 - `:maintenance_statement_timeout_ms` stays a per-statement PostgreSQL cap.
-  A separate client budget reserves time for PostgreSQL to cancel before the caller times out.
+  The install's `run_timeout_ms` and `status_timeout_ms` give each schema a fresh client budget.
 - Maintenance Store calls arm a configurable caller-side statement deadline (60 seconds by
   default). SQLSTATE 57014 returns transient `:maintenance_timeout` and rolls back the step.
   Store maintenance refuses caller-owned transactions before SQL with `:in_transaction`.

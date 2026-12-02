@@ -9,7 +9,7 @@ defmodule Mix.Tasks.AshOnetime.Maintain do
 
       mix ash_onetime.maintain --install MyApp.Onetime
 
-  `--timeout` sets the whole-call budget in milliseconds.
+  `--timeout` sets the run budget per schema in milliseconds.
   """
 
   use Mix.Task

@@ -65,8 +65,7 @@ defmodule AshOnetime.Install.Server do
       timer: nil
     }
 
-    with {:ok, _cap} <- Deadline.statement_cap(),
-         :ok <- verify_oban(install),
+    with :ok <- verify_oban(install),
          {:ok, state} <- read_and_register(state) do
       {:ok, schedule(state)}
     else
@@ -99,11 +98,11 @@ defmodule AshOnetime.Install.Server do
     %{repo: repo, install: install, dynamic_repo: dynamic_repo} = state
 
     with :ok <- require_running_repo(repo, dynamic_repo),
-         {:ok, deadline} <- Deadline.new([]),
+         {:ok, budget} <- Deadline.budget([], Install.settings(install).status_timeout_ms),
          {:ok, prefixes} <- Install.prefixes(install),
          {:ok, maintainer, readers} <- Install.roles(install),
          :ok <- check_conflicts(prefixes, state),
-         {:ok, status} <- read_status(state, repo, prefixes, deadline, {maintainer, readers}),
+         {:ok, status} <- read_status(state, repo, prefixes, budget, {maintainer, readers}),
          schemas = retain_verified_schemas(status.schemas, state.schemas),
          :ok <- register(schemas, state) do
       {:ok, %{state | schemas: schemas}}
@@ -152,11 +151,11 @@ defmodule AshOnetime.Install.Server do
       else: {:error, Error.new(:checkout_unavailable, "maintenance install Repo is not running")}
   end
 
-  defp read_status(state, repo, prefixes, deadline, roles) do
+  defp read_status(state, repo, prefixes, budget, roles) do
     target = %{repo_module: repo, dynamic_repo: state.dynamic_repo}
 
     Postgres.with_dynamic_repo(target, fn ->
-      Maintenance.read_status(state.install, repo, prefixes, deadline, roles)
+      Maintenance.read_status(state.install, repo, prefixes, budget, roles)
     end)
   end
 

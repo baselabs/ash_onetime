@@ -14,6 +14,7 @@ defmodule AshOnetime.Install do
 
   alias AshOnetime.Error
   alias AshOnetime.Install.Server
+  alias AshOnetime.Maintenance.Deadline
   alias Spark.Dsl.Extension
 
   @allow_test_disable Application.compile_env(:ash_onetime, :enforce_maintenance, true) == false
@@ -103,7 +104,9 @@ defmodule AshOnetime.Install do
       minimum_window: elem(option(install, :maintenance, :minimum_window, {1, :month}), 0),
       batch_size: option(install, :maintenance, :batch_size, 500),
       partition_limit: option(install, :maintenance, :partition_limit, 8),
-      reap_after: seconds(option(install, :maintenance, :reap_after, {7, :day}))
+      reap_after: seconds(option(install, :maintenance, :reap_after, {7, :day})),
+      run_timeout_ms: option(install, :maintenance, :run_timeout_ms, 65_000),
+      status_timeout_ms: option(install, :maintenance, :status_timeout_ms, 65_000)
     }
   end
 
@@ -137,6 +140,12 @@ defmodule AshOnetime.Install do
 
       settings.batch_size not in 1..10_000 or settings.partition_limit not in 1..128 ->
         {:error, "maintenance batch or partition limit is outside its bounds"}
+
+      not Deadline.valid_budget?(settings.run_timeout_ms) ->
+        {:error, "run_timeout_ms must be in 5001..2147483647"}
+
+      not Deadline.valid_budget?(settings.status_timeout_ms) ->
+        {:error, "status_timeout_ms must be in 5001..2147483647"}
 
       settings.reap_after not in 86_400..315_576_000_000 ->
         {:error, "reap_after is outside the PostgreSQL maintenance bounds"}

@@ -10,7 +10,7 @@ defmodule Mix.Tasks.AshOnetime.Doctor do
 
   The live install check reports the same readiness verdict as
   `AshOnetime.Maintenance.status/2`. It exits unsuccessfully for an unavailable,
-  not-ready or refused install. `--timeout` sets the read budget in milliseconds.
+  not-ready or refused install. `--timeout` sets the read budget per schema in milliseconds.
 
   To inspect schema currency for a specific Repo, use `--repo` with `--live`
   and an optional `--prefix`. Without `--live` the checks are offline.

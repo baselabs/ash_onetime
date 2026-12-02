@@ -16,24 +16,25 @@ defmodule AshOnetime.Maintenance do
   @doc """
   Runs the selected schemas and steps in roll, cleanup, reap, prune order.
 
-  Each step commits independently. The optional `:timeout` in milliseconds applies to
-  the whole pass. A report is returned even if validation or a step fails.
+  Each step commits independently. The optional `:timeout` overrides the install's
+  `run_timeout_ms` for each schema's full pass. A report is returned even if validation or a
+  step fails.
   """
   @spec run(module(), keyword()) :: {:ok, Report.t()} | {:error, Report.t()}
   def run(install, options \\ []) do
     started = DateTime.utc_now()
 
     with :ok <- validate_options(options, [:prefixes, :steps, :timeout]),
-         {:ok, deadline} <- Deadline.new(options),
          {:ok, repo} <- Install.repo(install),
+         settings = Install.settings(install),
+         {:ok, budget} <- Deadline.budget(options, settings.run_timeout_ms),
          :ok <- outside_transaction(repo),
          {:ok, prefixes} <- Install.prefixes(install),
          {:ok, selected} <- selection(prefixes, options[:prefixes], :prefixes),
          {:ok, steps} <- selection(@steps, options[:steps], :steps) do
-      settings = Install.settings(install)
-
       schemas =
         Enum.map(selected, fn prefix ->
+          deadline = Deadline.start(budget)
           target = Postgres.for_repo(repo, prefix, install: install)
           %{prefix: prefix, steps: Enum.map(steps, &step(install, target, &1, settings, deadline))}
         end)
@@ -48,17 +49,17 @@ defmodule AshOnetime.Maintenance do
   @doc """
   Reads the current database verdict for every schema of the install.
 
-  The optional `:timeout` in milliseconds applies to the entire read.
+  The optional `:timeout` overrides the install's `status_timeout_ms` for each schema.
   """
   @spec status(module(), keyword()) :: {:ok, Status.t()} | {:error, Error.t()}
   def status(install, options \\ []) do
     with :ok <- validate_options(options, [:timeout]),
-         {:ok, deadline} <- Deadline.new(options),
          {:ok, repo} <- Install.repo(install),
+         {:ok, budget} <- Deadline.budget(options, Install.settings(install).status_timeout_ms),
          :ok <- outside_transaction(repo),
          {:ok, prefixes} <- Install.prefixes(install),
          {:ok, maintainer, readers} <- Install.roles(install),
-         {:ok, status} <- read_status(install, repo, prefixes, deadline, {maintainer, readers}) do
+         {:ok, status} <- read_status(install, repo, prefixes, budget, {maintainer, readers}) do
       {:ok, status}
     end
   end
@@ -69,11 +70,12 @@ defmodule AshOnetime.Maintenance do
     do: match?({:ok, %Status{ready?: true}}, status(install, options))
 
   @doc false
-  def read_status(install, repo, prefixes, deadline, roles) do
+  def read_status(install, repo, prefixes, budget, roles) do
     settings = Install.settings(install)
 
     schemas =
       Enum.map(prefixes, fn prefix ->
+        deadline = Deadline.start(budget)
         target = Postgres.for_repo(repo, prefix, install: install)
         started = System.monotonic_time(:millisecond)
 

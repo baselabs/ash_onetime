@@ -48,6 +48,8 @@ Declares scheduling, work bounds and admission deadlines.
 | [`batch_size`](#maintenance-batch_size){: #maintenance-batch_size } | `pos_integer` | `500` | Maximum rows per routine. |
 | [`partition_limit`](#maintenance-partition_limit){: #maintenance-partition_limit } | `pos_integer` | `8` | Maximum partitions to prune. |
 | [`reap_after`](#maintenance-reap_after){: #maintenance-reap_after } | `{pos_integer, :second \| :minute \| :hour \| :day}` | `{7, :day}` | Minimum processing claim age. |
+| [`run_timeout_ms`](#maintenance-run_timeout_ms){: #maintenance-run_timeout_ms } | `pos_integer` | `65000` | Run budget per schema in milliseconds. |
+| [`status_timeout_ms`](#maintenance-status_timeout_ms){: #maintenance-status_timeout_ms } | `pos_integer` | `65000` | Status read budget per schema in milliseconds. |
 
 
 

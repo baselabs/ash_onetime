@@ -72,7 +72,12 @@ that can lead needs the install's cron entry. A queue-only or web-only node uses
 | `partition_limit` | Eight partitions per pass, within 1 to 128. |
 | `reap_after` | Seven days, with a one-day minimum. Size it above legitimate local processing. |
 | Prune lock budget | 2,000 ms. Set `:partition_prune_lock_timeout_ms` in the package configuration. |
-| `timeout:` | Milliseconds for a run or status read, with a 65,000 ms default. The server uses the smaller of the statement cap and the remaining budget minus 5,000 ms. |
+| `run_timeout_ms` | 65,000 ms for the four steps in each schema. Used by scheduled and direct runs. |
+| `status_timeout_ms` | 65,000 ms for each schema's status read. Used by refresh and direct reads. |
+
+Both budgets accept values from 5,001 through 2,147,483,647 ms. A caller can override
+the corresponding budget for each schema with `timeout:`. PostgreSQL uses the smaller
+of the statement cap and the remaining budget minus 5,000 ms.
 
 A pass rolls, cleans up, reaps, and prunes, in that order. Each step has its own
 transaction. The report lists counts, refusals, and duration per step and schema.
@@ -81,8 +86,9 @@ transaction. The report lists counts, refusals, and duration per step and schema
 
 Status uses the database's last success or installation time. Admission refuses after
 `refuse_after` or when coverage falls below one calendar month ahead. A failed read keeps the
-last verified status through its earliest deadline. After that, admission returns
-`:maintenance_unverified`.
+last verified status for that schema through its earliest deadline. Other schemas
+continue to refresh. An unregistered schema returns `:maintenance_undeclared`.
+A registered schema without a current verdict returns `:maintenance_unverified`.
 
 ### Operation holds
 
