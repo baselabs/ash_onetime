@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Recovery.Page do
   @moduledoc """
   A bounded page of authorized claim ids. Pass `next` as the next call's `after` cursor.

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.RecoveryContext do
   @moduledoc """
   Captures the ownership and facts needed to recover a protected external effect by claim id.

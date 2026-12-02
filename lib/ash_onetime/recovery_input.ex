@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.RecoveryInput do
   @moduledoc """
   The admitted claim and current attempt passed to `AshOnetime.ExternalEffect.recover/3`.
