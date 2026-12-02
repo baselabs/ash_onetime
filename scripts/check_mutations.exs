@@ -4046,7 +4046,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "an empty probe releases its child lock before a persistent parent refusal",
       assertion: "assert exclusive_child_locks(prefix) == 0",
-      assertion_line: 2032
+      assertion_line: 2035
     },
     "prune-child-probe" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",

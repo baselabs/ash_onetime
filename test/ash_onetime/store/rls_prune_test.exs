@@ -1868,8 +1868,11 @@ defmodule AshOnetime.Store.RLSPruneTest do
   test "prune and covered roll record success after a short runs-table lock" do
     substrate = rls_substrate!()
     %{prefix: prefix} = install_rls_store!(install_context(substrate))
-    occupied = partition_name(~D[2026-08-01])
-    insert_payload!(prefix, occupied, "tenant-b", ~D[2026-08-15])
+
+    # Keep the overlap on the runs ledger by leaving only the installed forward months.
+    for month <- [~D[2026-08-01], ~D[2026-09-01]] do
+      query!(substrate.owner_repo, "DROP TABLE #{payload_relation(prefix, partition_name(month))}")
+    end
 
     test = self()
     schema = ~s("#{Postgres.routine_schema(prefix)}")
@@ -1913,12 +1916,12 @@ defmodule AshOnetime.Store.RLSPruneTest do
     send(status.pid, :release)
     assert {:ok, :ok} = Task.await(status, 2_000)
 
-    assert {:ok, %{rows: [[%{"dropped" => 0, "kept" => 1, "refusals" => %{}}]]}} =
+    assert {:ok, %{rows: [[%{"dropped" => 0, "kept" => 0, "refusals" => %{}}]]}} =
              Task.await(prune, 5_000)
 
     assert {:ok, %{partitions_created: 0}} = Task.await(roll, 5_000)
 
-    assert %{rows: [["prune", "1"], ["roll", "0"]]} =
+    assert %{rows: [["prune", "0"], ["roll", "0"]]} =
              query!(
                Repo,
                """
