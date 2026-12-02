@@ -211,7 +211,7 @@ defmodule AshOnetime.MaintenanceTest do
     sql =
       ~s|CREATE POLICY status_unavailable ON "#{prefix}".ash_onetime_nonce_claims AS RESTRICTIVE TO PUBLIC USING (false)|
 
-    Ecto.Adapters.SQL.query!(c.repo, sql, [])
+    SQL.query!(c.repo, sql, [])
     assert :ok = Install.refresh(Declared)
     assert_received {:retention, %{prefix: ^prefix}, %{available: 0} = failure}
     assert failure == %{available: 0}

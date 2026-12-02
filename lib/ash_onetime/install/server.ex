@@ -15,10 +15,11 @@ defmodule AshOnetime.Install.Server do
 
   def start_link(install) do
     if Install.enforced?() do
-      with {:ok, repo} <- Install.repo(install) do
-        identity = repo_identity(repo.get_dynamic_repo())
-        GenServer.start_link(__MODULE__, {install, repo, identity}, name: install)
-      else
+      case Install.repo(install) do
+        {:ok, repo} ->
+          identity = repo_identity(repo.get_dynamic_repo())
+          GenServer.start_link(__MODULE__, {install, repo, identity}, name: install)
+
         {:error, _error} = error ->
           emit_failed_refresh(install, [], Install.prefixes(install))
           error
