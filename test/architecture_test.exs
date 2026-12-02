@@ -314,7 +314,6 @@ defmodule AshOnetime.ArchitectureTest do
     AshOnetime.KeySource => [normalize: 1, references: 1],
     AshOnetime.Install => [
       declared?: 1,
-      enforced?: 0,
       handle_before_compile: 1,
       identifier?: 1,
       prefixes: 1,
