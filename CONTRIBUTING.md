@@ -15,9 +15,9 @@ tests read `/etc/hostname` from the server and refuse a mismatch. In GitHub Acti
 hostname must also carry the run and attempt (`ao-<run_id>-<run_attempt>-`), which CI's
 per-job containers do.
 
-Every database job uses [the shared PostgreSQL action](.github/actions/postgres/action.yml).
+Every database job uses the shared PostgreSQL action in `.github/actions/postgres/action.yml`.
 Qualification and all other database lanes use the single checked-in
-[engine reference](.github/postgres.ref), which currently selects PostgreSQL
+engine reference (`.github/postgres.ref`), which currently selects PostgreSQL
 18.6. The action pulls that reference by digest. It never pulls a moving tag or reads
 private infra or runner configuration.
 
@@ -54,7 +54,7 @@ Native prerequisites use that same declaration to run the transport, driver, poo
 programs separately on every major. Each native test has one `connection_streams` partition
 value; its job selects that value, and the controls lane excludes the entire tag.
 
-[`.github/postgres-compat.json`](.github/postgres-compat.json) declares each supported
+`.github/postgres-compat.json` declares each supported
 non-platform major once, with its upstream patch tag, image digest and exact PGDG client
 package. The shared toolchain reader validates the compatibility matrix and emits the
 platform-plus-compatibility list used by every comparator group. The platform major is
@@ -84,7 +84,7 @@ action, never by starting a replacement server elsewhere.
 Develop on macOS, Linux, or WSL2. In WSL2, clone inside the Linux filesystem,
 not under `/mnt/c`. CI runs on Linux.
 
-This project follows the [shared Ash contribution guide](https://github.com/ash-project/.github/blob/main/CONTRIBUTING.md).
+This project follows the [shared Ash contribution guide](https://github.com/ash-project/.github/blob/53ac085de07b1533c2bbc5ec96e87abb8e1084f4/CONTRIBUTING.md).
 Run `mix check` with the dedicated PostgreSQL fixture and `pipx` available before submitting
 a change. It runs both compile and Dialyzer environments, ExUnit, formatting, strict Credo,
 DSL documentation checks, dependency audits, Sobelow, and REUSE through `pipx` with

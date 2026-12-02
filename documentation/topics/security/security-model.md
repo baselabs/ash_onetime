@@ -85,7 +85,7 @@ The DELETE guards fire ALWAYS and refuse held claims in origin mode even for an 
 or superuser. In replica mode they admit only a writer that can SET ROLE to the relation
 owner; other writers face the full origin rules. Fact triggers still refuse mutations.
 The guards do not stop TRUNCATE, DROP, or a privileged role disabling them. See
-[Operation holds](../strategies/idempotency.md#keep-an-open-operations-record) for the complete contract.
+[Operation holds](../strategies/idempotency.md#keep-an-open-operation-s-record) for the complete contract.
 
 External completion arms the protection's `external_lock_timeout_ms` for each package
 payload INSERT and claims UPDATE. A `55P03` lock timeout rolls completion back and returns
@@ -135,7 +135,7 @@ during maintenance writes and therefore belong to its attack surface.
 Column defaults (`pg_attrdef`) are not containment roots because shape authentication pins
 every package column's normalized default expression before owner code runs. This covers
 every package root and partition, including outcomes, the maintenance ledger and the
-owner-only external-state rollback journal; a consumer-added or changed default is refused. See [shape.sql](../../../priv/templates/migrations/maintenance/shape.sql)
+owner-only external-state rollback journal; a consumer-added or changed default is refused. See [shape.sql](https://github.com/baselabs/ash_onetime/blob/f920b1a81bcf2d0a64f25ffdba03916b69269b0c/priv/templates/migrations/maintenance/shape.sql)
 and the `maintenance-shape-default` mutation's “Table 1 row 6: default refuses before owner
 code runs” regression. Maintenance does INSERT: its runtime ledger upserts supply every
 defaulted column (`installed_at` has no default), and roll's relocation uses `SELECT *` into

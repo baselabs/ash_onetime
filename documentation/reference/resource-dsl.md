@@ -89,7 +89,7 @@ or failure-direction option. Its optional `window retain_for:` duration extends 
 without changing `max_age` acceptance; it defaults to `max_age` and cannot be smaller.
 `hold MyApp.OperationHold` is idempotency-only and requires `reference/2`, returning
 `{:hold, reference}` or `:none` from the action outcome. Release the reference in the settling
-transaction with `AshOnetime.Changes.ReleaseHold`; see [Idempotency](../topics/strategies/idempotency.md#keep-an-open-operations-record).
+transaction with `AshOnetime.Changes.ReleaseHold`; see [Idempotency](../topics/strategies/idempotency.md#keep-an-open-operation-s-record).
 `external_effect` is idempotency-only and requires a recoverable
 adapter; its pre-peer claim lock serializes concurrent same-key retries
 (`external_lock_timeout_ms` defaults to 2,000 ms). The optional `recovery` block

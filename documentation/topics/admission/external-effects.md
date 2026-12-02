@@ -149,12 +149,12 @@ The ledger reports `:unresolved`, `:held`, `:absent_proven`, or `:finalized`. A 
 claim takes precedence over attempt outcomes. A successful recovery of a finalized claim
 returns its stored response projection while a state read omits it. See the
 [reconciliation example](../../livebooks/external-recovery.livemd) and
-[ADR 0015](https://github.com/baselabs/ash_onetime/blob/main/docs/adr/0015-claim-recovery-and-delivery.md).
+[ADR 0015](https://github.com/baselabs/ash_onetime/blob/f920b1a81bcf2d0a64f25ffdba03916b69269b0c/docs/adr/0015-claim-recovery-and-delivery.md).
 
 ## Response retention and holds
 
 Completed claims use the same [response lifetime](../strategies/idempotency.md#retain-the-claim-after-its-response)
-and [operation holds](../strategies/idempotency.md#keep-an-open-operations-record)
+and [operation holds](../strategies/idempotency.md#keep-an-open-operation-s-record)
 as local idempotency. Completion commits the hold and stored response together.
 Processing external claims remain recovery points until finalization. See
 [Maintenance](../operations/maintenance.md) for their retention rules.

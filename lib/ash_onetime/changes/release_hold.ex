@@ -6,7 +6,7 @@ defmodule AshOnetime.Changes.ReleaseHold do
   @moduledoc """
   Releases operation holds inside an Ash settling action's transaction.
 
-  See [Operation holds](../../../documentation/topics/strategies/idempotency.md#keep-an-open-operations-record).
+  See [Operation holds](../../../documentation/topics/strategies/idempotency.md#keep-an-open-operation-s-record).
 
       change {AshOnetime.Changes.ReleaseHold, reference: :operation_reference}
       change {AshOnetime.Changes.ReleaseHold,

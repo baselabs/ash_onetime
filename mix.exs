@@ -160,7 +160,7 @@ defmodule AshOnetime.MixProject do
   defp docs do
     [
       main: "readme",
-      source_ref: if(Version.parse!(@version).pre == [], do: "v#{@version}", else: "main"),
+      source_url_pattern: docs_source_url_pattern(),
       source_url: @source_url,
       extras: [
         {"README.md", title: "Home"},
@@ -283,5 +283,15 @@ defmodule AshOnetime.MixProject do
         ]
       ]
     ]
+  end
+
+  defp docs_source_url_pattern do
+    with true <- File.exists?(".git"),
+         git when is_binary(git) <- System.find_executable("git"),
+         {sha, 0} <- System.cmd(git, ["rev-parse", "--verify", "HEAD"]) do
+      "#{@source_url}/blob/#{String.trim(sha)}/%{path}#L%{line}"
+    else
+      _ -> nil
+    end
   end
 end

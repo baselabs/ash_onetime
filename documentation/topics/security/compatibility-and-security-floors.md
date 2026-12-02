@@ -30,5 +30,5 @@ dependency constraints. The Hex package declares the supported ranges.
 
 Plug and Igniter are application-owned integrations. The optional Mint constraint applies
 to the installer's HTTP dependency graph. See
-[ADR 0004](https://github.com/baselabs/ash_onetime/blob/main/docs/adr/0004-security-driven-ash-floor.md)
+[ADR 0004](https://github.com/baselabs/ash_onetime/blob/f920b1a81bcf2d0a64f25ffdba03916b69269b0c/docs/adr/0004-security-driven-ash-floor.md)
 for the dependency floor policy and [Upgrades](../operations/upgrading.md) for migration steps.

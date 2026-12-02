@@ -161,11 +161,14 @@ def build(assets):
     docs = assets / f"{PACKAGE}-{release}-docs.tar.gz"
 
     mix("hex.build", "--output", str(package))
-    mix("run", "scripts/check_package.exs", str(package))
     mix("docs", "--warnings-as-errors")
     write_release(Path("doc"), release)
     docs_archive(Path("doc"), docs)
     inspect_docs(docs, release)
+    check = ("run", "--no-start", "-r", "scripts/check_package.exs", "-e",
+             "AshOnetime.PackageCheck.run(System.argv())", "--")
+    mix(*check, str(package))
+    mix(*check, "--docs", str(docs))
 
     digests = checksums(assets)
     output = os.environ.get("GITHUB_OUTPUT")

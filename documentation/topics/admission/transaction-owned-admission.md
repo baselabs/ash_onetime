@@ -130,6 +130,6 @@ transaction cannot release an uncommitted hold on another connection; coordinate
 ordering with admission's commit.
 
 If the caller never releases, records remain forever by design. Monitor `Store.held_backlog/1`
-and the live doctor. See [Idempotency](../strategies/idempotency.md#keep-an-open-operations-record) for the
+and the live doctor. See [Idempotency](../strategies/idempotency.md#keep-an-open-operation-s-record) for the
 Ash-native change and the DELETE guard's administrative boundary, and
 [Upgrading](../operations/upgrading.md#database-migrations) for existing installations.

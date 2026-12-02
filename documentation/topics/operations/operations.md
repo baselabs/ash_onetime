@@ -85,7 +85,7 @@ The payload prune retains an occupied month even when its held claim's deadline 
 Existing installations need the [operation-hold upgrade](upgrading.md#database-migrations).
 References are unique within the installation's logical partition; release clears every visible
 claim sharing the reference, so use a UUID per operation. See
-[Idempotency](../strategies/idempotency.md#keep-an-open-operations-record) for the transaction and Ash change
+[Idempotency](../strategies/idempotency.md#keep-an-open-operation-s-record) for the transaction and Ash change
 APIs and the settle-before-commit race.
 
 ## Abandoned claims
