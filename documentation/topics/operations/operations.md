@@ -133,8 +133,10 @@ includes `:store`, either `:idempotency` or `:nonce`.
 | `ash_onetime_cleanup_oldest_overdue_seconds` | `[:store]` | `:oldest_overdue_seconds` |
 
 An unavailable observation emits only `:available` with value 0. This includes
-failed reads and failed contract checks. A verified empty store reports age 0
-in its gauge. Capped flags emit 1 when true and 0 when false.
+failed reads and failed contract checks. A failed refresh reports 0 for each
+declared or previously observed prefix. When neither is available, one event
+reports 0 for the installation with `:prefix` set to `nil`. A verified empty
+store reports age 0 in its gauge. Capped flags emit 1 when true and 0 when false.
 
 ## Advisory lock keys
 

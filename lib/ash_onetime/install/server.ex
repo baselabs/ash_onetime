@@ -18,6 +18,10 @@ defmodule AshOnetime.Install.Server do
       with {:ok, repo} <- Install.repo(install) do
         identity = repo_identity(repo.get_dynamic_repo())
         GenServer.start_link(__MODULE__, {install, repo, identity}, name: install)
+      else
+        {:error, _error} = error ->
+          emit_failed_refresh(install, [], Install.prefixes(install))
+          error
       end
     else
       :ignore
@@ -65,10 +69,8 @@ defmodule AshOnetime.Install.Server do
       timer: nil
     }
 
-    with :ok <- verify_oban(install),
-         {:ok, state} <- read_and_register(state) do
-      {:ok, schedule(state)}
-    else
+    case read_and_register(state, :startup) do
+      {:ok, state} -> {:ok, schedule(state)}
       {:error, error} -> {:stop, error}
     end
   end
@@ -94,12 +96,14 @@ defmodule AshOnetime.Install.Server do
     end
   end
 
-  defp read_and_register(state) do
+  defp read_and_register(state, phase \\ :refresh) do
     %{repo: repo, install: install, dynamic_repo: dynamic_repo} = state
+    enumeration = Install.prefixes(install)
 
-    with :ok <- require_running_repo(repo, dynamic_repo),
+    with :ok <- verify_runner(install, phase),
+         :ok <- require_running_repo(repo, dynamic_repo),
          {:ok, budget} <- Deadline.budget([], Install.settings(install).status_timeout_ms),
-         {:ok, prefixes} <- Install.prefixes(install),
+         {:ok, prefixes} <- enumeration,
          {:ok, maintainer, readers} <- Install.roles(install),
          :ok <- check_conflicts(prefixes, state),
          {:ok, status} <- read_status(state, repo, prefixes, budget, {maintainer, readers}),
@@ -109,12 +113,23 @@ defmodule AshOnetime.Install.Server do
       {:ok, %{state | schemas: schemas}}
     else
       {:error, _error} = error ->
-        for schema <- state.schemas do
-          Status.emit_retention(install, %{schema | facts: %{}})
-        end
-
+        emit_failed_refresh(install, state.schemas, enumeration)
         error
     end
+  end
+
+  defp emit_failed_refresh(install, schemas, enumeration) do
+    declared =
+      case enumeration do
+        {:ok, prefixes} -> prefixes
+        {:error, _error} -> []
+      end
+
+    prefixes = Enum.uniq(declared ++ Enum.map(schemas, & &1.prefix))
+
+    Enum.each(if(prefixes == [], do: [nil], else: prefixes), fn prefix ->
+      Status.emit_retention_unavailable(install, prefix)
+    end)
   end
 
   defp retain_verified_schemas(observed, previous) do
@@ -234,7 +249,9 @@ defmodule AshOnetime.Install.Server do
   defp mismatch,
     do: {:error, Error.new(:install_mismatch, "maintenance schema belongs to a different install")}
 
-  defp verify_oban(install) do
+  defp verify_runner(_install, :refresh), do: :ok
+
+  defp verify_runner(install, :startup) do
     case Install.settings(install) do
       %{runner: :external} -> :ok
       %{runner: :oban, oban_instance: instance} -> AshOnetime.Oban.verify_running(install, instance)
