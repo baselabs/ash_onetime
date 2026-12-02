@@ -78,10 +78,17 @@ defmodule AshOnetime.Oban do
 
   def verify(install, %{peer: peer, plugins: plugins}) do
     case {can_lead?(peer), scheduled?(plugins, install)} do
-      {true, true} -> :ok
-      {false, false} -> :ok
-      {true, false} -> invalid("an Oban peer that can lead requires the install's maintenance cron entry")
-      {false, true} -> invalid("the Oban maintenance cron node must be able to lead")
+      {true, true} ->
+        :ok
+
+      {false, false} ->
+        :ok
+
+      {true, false} ->
+        invalid("an Oban peer that can lead requires the install's maintenance cron entry")
+
+      {false, true} ->
+        invalid("the Oban maintenance cron node must be able to lead")
     end
   end
 
@@ -124,10 +131,12 @@ defmodule AshOnetime.Oban do
             install_name(row) == requested and
               Keyword.get(job, :queue, @queue) in [@queue, Atom.to_string(@queue)]
 
-          _ -> false
+          _ ->
+            false
         end)
 
-      _ -> false
+      _ ->
+        false
     end)
   end
 

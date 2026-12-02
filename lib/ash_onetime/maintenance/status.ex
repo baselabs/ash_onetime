@@ -38,8 +38,14 @@ defmodule AshOnetime.Maintenance.Status do
           reason(refused?, :maintenance_overdue) ++
           reason(Date.compare(coverage, ready_floor) == :lt, :partition_coverage) ++
           reason(facts["default_has_rows"] == true, :default_has_rows) ++
-          reason(old?(facts["oldest_cleanup_age_seconds"], settings.overdue_after), :cleanup_backlog) ++
-          reason(old?(facts["oldest_reap_eligible_age_seconds"], settings.overdue_after), :reap_backlog)
+          reason(
+            old?(facts["oldest_cleanup_age_seconds"], settings.overdue_after),
+            :cleanup_backlog
+          ) ++
+          reason(
+            old?(facts["oldest_reap_eligible_age_seconds"], settings.overdue_after),
+            :reap_backlog
+          )
 
       deadlines =
         deadlines ++
@@ -56,7 +62,14 @@ defmodule AshOnetime.Maintenance.Status do
         expires_at: started + Enum.min(deadlines, fn -> refresh_interval(settings) end)
       }
     else
-      _ -> invalid_schema(prefix, if(is_map(checks), do: checks, else: %{}), facts, started, settings)
+      _ ->
+        invalid_schema(
+          prefix,
+          if(is_map(checks), do: checks, else: %{}),
+          facts,
+          started,
+          settings
+        )
     end
   end
 
@@ -113,17 +126,19 @@ defmodule AshOnetime.Maintenance.Status do
 
     with false <- :maintenance_unverified in reasons,
          %{
-           "checks" => %{
-             "policy" => true,
-             "acl" => true,
-             "trust" => true,
-             "definers" => true,
-             "prune" => true
-           } = checks,
+           "checks" =>
+             %{
+               "policy" => true,
+               "acl" => true,
+               "trust" => true,
+               "definers" => true,
+               "prune" => true
+             } = checks,
            "partition_horizon_days" => days,
            "default_rows" => %{"count" => count, "capped" => capped},
            "cleanup_backlog" => %{"idempotency" => idempotency, "nonce" => nonce}
-         } when is_integer(days) and is_integer(count) and is_boolean(capped) <- facts,
+         }
+         when is_integer(days) and is_integer(count) and is_boolean(capped) <- facts,
          true <- Enum.all?(checks, fn {_name, passed?} -> passed? == true end),
          {:ok, idempotency} <- store_measurements(idempotency),
          {:ok, nonce} <- store_measurements(nonce) do

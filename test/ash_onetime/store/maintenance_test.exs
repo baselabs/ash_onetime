@@ -2203,7 +2203,10 @@ defmodule AshOnetime.Store.MaintenanceTest do
       )
 
     source =
-      Generator.render_maintenance_upgrade(Repo, prefix: c.schema, maintenance_role: Migration.role_config(c.maintainer))
+      Generator.render_maintenance_upgrade(Repo,
+        prefix: c.schema,
+        maintenance_role: Migration.role_config(c.maintainer)
+      )
 
     [{module, _}] = Code.compile_string(source)
     previous = Repo.put_dynamic_repo(c.owner_repo)
@@ -2270,7 +2273,10 @@ defmodule AshOnetime.Store.MaintenanceTest do
     end
 
     source =
-      Generator.render_maintenance_upgrade(Repo, prefix: c.schema, maintenance_role: Migration.role_config(c.maintainer))
+      Generator.render_maintenance_upgrade(Repo,
+        prefix: c.schema,
+        maintenance_role: Migration.role_config(c.maintainer)
+      )
 
     [{module, _}] = Code.compile_string(source)
     previous = Repo.put_dynamic_repo(c.owner_repo)
@@ -2306,7 +2312,10 @@ defmodule AshOnetime.Store.MaintenanceTest do
     {:ok, migrator_repo} = subject(c.migrator, 2)
 
     source =
-      Generator.render_maintenance_upgrade(Repo, prefix: c.schema, maintenance_role: Migration.role_config(c.maintainer))
+      Generator.render_maintenance_upgrade(Repo,
+        prefix: c.schema,
+        maintenance_role: Migration.role_config(c.maintainer)
+      )
 
     [{module, _}] = Code.compile_string(source)
     previous = Repo.put_dynamic_repo(migrator_repo)
@@ -2402,6 +2411,7 @@ defmodule AshOnetime.Store.MaintenanceTest do
     facts = status_facts(c)
     assert %{"count" => 2, "capped" => false} = facts["cleanup_backlog"]["idempotency"]
     assert %{"count" => 2, "capped" => false} = facts["cleanup_backlog"]["nonce"]
+
     assert scalar(c.runtime_repo, "SELECT count(*) FROM #{rel(c, "ash_onetime_nonce_claims")}") ==
              2
 
@@ -2447,8 +2457,10 @@ defmodule AshOnetime.Store.MaintenanceTest do
                []
              )
 
-    for name <- ~w(idempotency_claims nonce_claims response_payloads response_payloads_default maintenance_runs) do
+    for name <-
+          ~w(idempotency_claims nonce_claims response_payloads response_payloads_default maintenance_runs) do
       table = rel(c, "ash_onetime_" <> name)
+
       refute scalar(
                c.outsider_repo,
                "SELECT has_table_privilege('#{table}', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')"
@@ -2865,7 +2877,10 @@ defmodule AshOnetime.Store.MaintenanceTest do
                """)
 
                facts = status_facts(c, Repo)
-               assert facts["cleanup_backlog"]["idempotency"] == retention_count(1, false, 172_800)
+
+               assert facts["cleanup_backlog"]["idempotency"] ==
+                        retention_count(1, false, 172_800)
+
                assert facts["cleanup_backlog"]["nonce"] == retention_count(2, false, 172_801)
 
                for {store, expected} <- [{"idempotency", 1}, {"nonce", 2}] do
@@ -2969,7 +2984,11 @@ defmodule AshOnetime.Store.MaintenanceTest do
       sql!(c.runtime_repo, "SAVEPOINT status_call")
 
       assert {:error, %Postgrex.Error{postgres: %{pg_code: "25001"}}} =
-               SQL.query(c.runtime_repo, "SELECT #{rel(c, "ash_onetime_maintenance_status")}()", [])
+               SQL.query(
+                 c.runtime_repo,
+                 "SELECT #{rel(c, "ash_onetime_maintenance_status")}()",
+                 []
+               )
 
       sql!(c.runtime_repo, "ROLLBACK TO SAVEPOINT status_call")
       assert scalar(c.runtime_repo, "SELECT 1") == 1
@@ -2983,6 +3002,7 @@ defmodule AshOnetime.Store.MaintenanceTest do
   @tag status_ddl_lock: true
   test "access share admits trigger DDL but the status lock excludes it", c do
     nonce = rel(c, "ash_onetime_nonce_claims")
+
     trigger = """
     CREATE TRIGGER status_probe BEFORE UPDATE ON #{nonce}
     FOR EACH ROW EXECUTE FUNCTION pg_catalog.suppress_redundant_updates_trigger()
@@ -3118,7 +3138,10 @@ defmodule AshOnetime.Store.MaintenanceTest do
     sql!(Repo, "GRANT USAGE ON SCHEMA #{q(second)} TO #{q(c.maintainer)}")
 
     source =
-      Generator.render(Repo, maintenance_role: Migration.role_config(c.maintainer), prefix: second)
+      Generator.render(Repo,
+        maintenance_role: Migration.role_config(c.maintainer),
+        prefix: second
+      )
       |> String.replace(
         "AshOnetime.Test.Repo.Migrations.InstallAshOnetime",
         "AshOnetime.Test.SecondInstall#{suffix}"

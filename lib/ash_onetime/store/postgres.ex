@@ -1863,6 +1863,7 @@ defmodule AshOnetime.Store.Postgres do
 
   defp maintenance_privileges(query, prefix, {maintainer, readers}) do
     schema = routine_schema(prefix)
+
     identities = [
       "ash_onetime_expire_responses(integer)",
       "ash_onetime_cleanup_idempotency(integer)",
@@ -2394,7 +2395,10 @@ defmodule AshOnetime.Store.Postgres do
       timeout = Deadline.time_left(deadline)
 
       if timeout == :infinity or timeout > 0 do
-        case SQL.query(repo, @restore_statement_timeout, [Integer.to_string(previous)],
+        case SQL.query(
+               repo,
+               @restore_statement_timeout,
+               [Integer.to_string(previous)],
                [timeout: timeout] ++ options
              ) do
           {:ok, _} -> result

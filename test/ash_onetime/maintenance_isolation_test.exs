@@ -16,12 +16,12 @@ defmodule AshOnetime.MaintenanceIsolationTest do
 
     install do
       repo Repo
-      prefixes {Application, :fetch_env!, [:ash_onetime, :maintenance_isolation_prefixes]}
-      maintenance_role {:config, :ash_onetime, :maintenance_isolation_role}
+      prefixes({Application, :fetch_env!, [:ash_onetime, :maintenance_isolation_prefixes]})
+      maintenance_role({:config, :ash_onetime, :maintenance_isolation_role})
     end
 
     maintenance do
-      runner :external
+      runner(:external)
     end
   end
 
@@ -61,7 +61,9 @@ defmodule AshOnetime.MaintenanceIsolationTest do
     assert {:ok, %Status{ready?: false, refused?: true, schemas: [bad, first, last]}} =
              Maintenance.status(Declared)
 
-    assert %{prefix: ^missing, reasons: [:maintenance_unverified, :maintenance_not_installed]} = bad
+    assert %{prefix: ^missing, reasons: [:maintenance_unverified, :maintenance_not_installed]} =
+             bad
+
     prefix = c.schema
     assert %{prefix: ^prefix, ready?: true} = first
     assert %{prefix: ^second, ready?: true} = last
@@ -114,7 +116,9 @@ defmodule AshOnetime.MaintenanceIsolationTest do
       assert {:ok, %Status{ready?: false, refused?: true, schemas: [unverified, verified]}} =
                Maintenance.status(Declared, timeout: 7_000)
 
-      assert %{prefix: ^slow, reasons: [:maintenance_unverified, :maintenance_timeout]} = unverified
+      assert %{prefix: ^slow, reasons: [:maintenance_unverified, :maintenance_timeout]} =
+               unverified
+
       assert %{prefix: ^next, ready?: true, refused?: false} = verified
       assert :ok = Install.refresh(Declared)
 

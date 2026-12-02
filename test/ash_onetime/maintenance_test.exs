@@ -15,12 +15,12 @@ defmodule AshOnetime.MaintenanceTest do
 
     install do
       repo Repo
-      prefixes {Application, :fetch_env!, [:ash_onetime, :maintenance_test_prefixes]}
-      maintenance_role {:config, :ash_onetime, :maintenance_test_role}
+      prefixes({Application, :fetch_env!, [:ash_onetime, :maintenance_test_prefixes]})
+      maintenance_role({:config, :ash_onetime, :maintenance_test_role})
     end
 
     maintenance do
-      runner :external
+      runner(:external)
     end
   end
 
@@ -29,12 +29,12 @@ defmodule AshOnetime.MaintenanceTest do
 
     install do
       repo Repo
-      prefixes {Application, :fetch_env!, [:ash_onetime, :maintenance_test_prefixes]}
-      maintenance_role {:config, :ash_onetime, :maintenance_test_role}
+      prefixes({Application, :fetch_env!, [:ash_onetime, :maintenance_test_prefixes]})
+      maintenance_role({:config, :ash_onetime, :maintenance_test_role})
     end
 
     maintenance do
-      runner :external
+      runner(:external)
     end
   end
 
@@ -43,15 +43,15 @@ defmodule AshOnetime.MaintenanceTest do
 
     install do
       repo Repo
-      prefixes {Application, :fetch_env!, [:ash_onetime, :maintenance_test_prefixes]}
-      maintenance_role {:config, :ash_onetime, :maintenance_test_role}
+      prefixes({Application, :fetch_env!, [:ash_onetime, :maintenance_test_prefixes]})
+      maintenance_role({:config, :ash_onetime, :maintenance_test_role})
     end
 
     maintenance do
-      runner :external
-      every {1, :second}
-      overdue_after {4, :second}
-      refuse_after {12, :second}
+      runner(:external)
+      every({1, :second})
+      overdue_after({4, :second})
+      refuse_after({12, :second})
     end
   end
 
@@ -60,13 +60,13 @@ defmodule AshOnetime.MaintenanceTest do
 
     install do
       repo Repo
-      prefixes {Application, :fetch_env!, [:ash_onetime, :maintenance_test_prefixes]}
-      maintenance_role {:config, :ash_onetime, :maintenance_test_role}
+      prefixes({Application, :fetch_env!, [:ash_onetime, :maintenance_test_prefixes]})
+      maintenance_role({:config, :ash_onetime, :maintenance_test_role})
     end
 
     maintenance do
-      runner :oban
-      every {2, :hour}
+      runner(:oban)
+      every({2, :hour})
     end
   end
 
@@ -94,9 +94,14 @@ defmodule AshOnetime.MaintenanceTest do
     handler = make_ref()
 
     :ok =
-      :telemetry.attach(handler, [:ash_onetime, :maintenance, :step], fn _, measures, meta, pid ->
-        send(pid, {meta.step, meta.prefix, measures.duration})
-      end, self())
+      :telemetry.attach(
+        handler,
+        [:ash_onetime, :maintenance, :step],
+        fn _, measures, meta, pid ->
+          send(pid, {meta.step, meta.prefix, measures.duration})
+        end,
+        self()
+      )
 
     on_exit(fn -> :telemetry.detach(handler) end)
 
@@ -159,7 +164,10 @@ defmodule AshOnetime.MaintenanceTest do
     bound = Postgres.for_repo(Repo, c.schema, install: Declared)
 
     assert %Result{reason: :maintenance_undeclared} = Store.claim(target, request)
-    assert %Result{reason: :maintenance_undeclared} = Postgres.claim_committed(target, request, [])
+
+    assert %Result{reason: :maintenance_undeclared} =
+             Postgres.claim_committed(target, request, [])
+
     assert %Result{reason: :maintenance_undeclared} = Store.claim_committed(bound, request)
 
     assert {:ok, pid} = Install.start_link(Declared)
@@ -199,7 +207,9 @@ defmodule AshOnetime.MaintenanceTest do
                        %{eligible: 0, eligible_capped: 0, oldest_overdue_seconds: 0}}
     end
 
-    sql = ~s|CREATE POLICY status_unavailable ON "#{prefix}".ash_onetime_nonce_claims AS RESTRICTIVE TO PUBLIC USING (false)|
+    sql =
+      ~s|CREATE POLICY status_unavailable ON "#{prefix}".ash_onetime_nonce_claims AS RESTRICTIVE TO PUBLIC USING (false)|
+
     Ecto.Adapters.SQL.query!(c.repo, sql, [])
     assert :ok = Install.refresh(Declared)
     assert_received {:retention, %{prefix: ^prefix}, %{available: 0} = failure}
@@ -251,7 +261,8 @@ defmodule AshOnetime.MaintenanceTest do
   end
 
   @tag :maintenance_verdict_expiry
-  test "refresh registers schema additions and refuses when its last verified verdict expires", c do
+  test "refresh registers schema additions and refuses when its last verified verdict expires",
+       c do
     Application.put_env(:ash_onetime, :enforce_maintenance, true)
     on_exit(fn -> Application.put_env(:ash_onetime, :enforce_maintenance, false) end)
     Application.put_env(:ash_onetime, :maintenance_test_prefixes, [])
@@ -314,10 +325,19 @@ defmodule AshOnetime.MaintenanceTest do
     assert config[:queues][:ash_onetime_maintenance] == 1
     assert Scheduling.config([Scheduled], config) == config
     assert :ok = MaintenanceTest.assert_maintenance_configured(Scheduled, config)
-    assert :ok = MaintenanceTest.assert_maintenance_configured(Scheduled, Keyword.put(base, :peer, false))
 
     assert :ok =
-             MaintenanceTest.assert_maintenance_configured(Scheduled, repo: Repo, peer: false, queues: false)
+             MaintenanceTest.assert_maintenance_configured(
+               Scheduled,
+               Keyword.put(base, :peer, false)
+             )
+
+    assert :ok =
+             MaintenanceTest.assert_maintenance_configured(Scheduled,
+               repo: Repo,
+               peer: false,
+               queues: false
+             )
 
     assert_raise ArgumentError, ~r/can lead/, fn ->
       MaintenanceTest.assert_maintenance_configured(Scheduled, base)
@@ -328,7 +348,9 @@ defmodule AshOnetime.MaintenanceTest do
     end
 
     assert :ok = MaintenanceWorker.perform(%Oban.Job{args: %{"install" => inspect(Scheduled)}})
-    assert {:discard, :invalid_install} = MaintenanceWorker.perform(%Oban.Job{args: %{"install" => "Unknown"}})
+
+    assert {:discard, :invalid_install} =
+             MaintenanceWorker.perform(%Oban.Job{args: %{"install" => "Unknown"}})
   end
 
   test "install boots with a five-second statement cap and names an invalid cap" do
@@ -417,9 +439,14 @@ defmodule AshOnetime.MaintenanceTest do
     event = [:ash_onetime, :maintenance, :retention]
 
     :ok =
-      :telemetry.attach_many(handler, [event, event ++ [:store]], fn _, measures, meta, pid ->
-        send(pid, {:retention, meta, measures})
-      end, self())
+      :telemetry.attach_many(
+        handler,
+        [event, event ++ [:store]],
+        fn _, measures, meta, pid ->
+          send(pid, {:retention, meta, measures})
+        end,
+        self()
+      )
 
     on_exit(fn -> :telemetry.detach(handler) end)
   end
