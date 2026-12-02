@@ -44,7 +44,7 @@ jobs:
   toolchain:
     name: Read suite toolchains
     runs-on: ubuntu-24.04
-    timeout-minutes: 90 # no green run yet
+    timeout-minutes: 5 # about twice the slowest of six green runs (16 s), rounded up
     outputs:
       elixir: ${{ steps.versions.outputs.elixir }}
       otp: ${{ steps.versions.outputs.otp }}
@@ -78,7 +78,7 @@ jobs:
     name: "Warm Ash ${{ matrix.ash }}"
     needs: toolchain
     runs-on: ubuntu-24.04
-    timeout-minutes: 90 # no green run yet
+    timeout-minutes: 25 # about twice the slowest of six green runs (10 min 23 s)
     strategy:
       fail-fast: false
       matrix:
@@ -133,7 +133,7 @@ jobs:
     name: Warm the release build
     needs: toolchain
     runs-on: ubuntu-24.04
-    timeout-minutes: 90 # no green run yet
+    timeout-minutes: 10 # about twice the slowest of six green runs (4 min 1 s)
     steps:
       - name: Refuse any ref but the default branch
         env:
@@ -179,7 +179,7 @@ jobs:
     name: Warm the second toolchain (${{ matrix.elixir && format('Elixir {0}, OTP {1}', matrix.elixir, matrix.otp) || 'none declared' }})
     needs: toolchain
     runs-on: ubuntu-24.04
-    timeout-minutes: 90 # no green run yet
+    timeout-minutes: 10 # about twice the slowest of six green runs (2 min 51 s), rounded up
     strategy:
       fail-fast: false
       matrix:
