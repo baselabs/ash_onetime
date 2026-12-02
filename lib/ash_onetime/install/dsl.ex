@@ -58,19 +58,21 @@ defmodule AshOnetime.Install.Dsl do
 
   use Spark.Dsl.Extension, sections: [@install, @maintenance], verifiers: [__MODULE__]
 
-  @behaviour Spark.Dsl.Verifier
+  alias Spark.Dsl.Verifier
+  alias Spark.Error.DslError
 
-  @impl Spark.Dsl.Verifier
+  @behaviour Verifier
+
+  @impl Verifier
   def verify(dsl_state) do
-    module = Spark.Dsl.Verifier.get_persisted(dsl_state, :module)
+    module = Verifier.get_persisted(dsl_state, :module)
 
     case AshOnetime.Install.validate(dsl_state) do
       :ok ->
         :ok
 
       {:error, message} ->
-        {:error,
-         Spark.Error.DslError.exception(module: module, path: [:maintenance], message: message)}
+        {:error, DslError.exception(module: module, path: [:maintenance], message: message)}
     end
   end
 end
