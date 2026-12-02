@@ -29,12 +29,15 @@ defmodule AshOnetime.Resource.VerifierTest do
   defmodule DropIndex do
     use Spark.Dsl.Transformer
 
+    alias Spark.Dsl.Transformer
+
     @impl true
     def after?(transformer), do: transformer == AshOnetime.Resource.Transformer
 
     @impl true
     def transform(dsl_state) do
-      {:ok, persist(dsl_state, :ash_onetime_protections, %{ordered: [], by_action: %{}})}
+      index = %{ordered: [], by_action: %{}}
+      {:ok, Transformer.persist(dsl_state, :ash_onetime_protections, index)}
     end
   end
 
