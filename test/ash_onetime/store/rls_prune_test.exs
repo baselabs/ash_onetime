@@ -1917,4 +1917,45 @@ defmodule AshOnetime.Store.RLSPruneTest do
       runs_waiters(runs, tasks, attempts - 1)
     end
   end
+
+  @tag @rls_prune_tier
+  test "prune reaches an empty month after occupied months with two trust scans" do
+    substrate = rls_substrate!()
+    %{prefix: prefix} = install_rls_store!(install_context(substrate))
+    put_prune_budget(2_000)
+
+    for offset <- 0..3 do
+      month = shift_months(~D[2026-08-01], -offset)
+      partition = partition_name(month)
+
+      if offset > 0 do
+        create_partition!(substrate.owner_repo, prefix, month, shift_months(month, 1))
+      end
+
+      insert_payload!(prefix, partition, "tenant-b", Date.add(month, 14))
+    end
+
+    trust = ~s("#{Postgres.routine_schema(prefix)}".ash_onetime_maintenance_trust())
+
+    assert {:ok, :checked} =
+             Repo.transaction(fn ->
+               query!(Repo, "SET LOCAL track_functions = 'pl'")
+               result = prune_counts!(Postgres.for_repo(Repo, prefix), 100, 5)
+
+               assert scalar!(
+                        Repo,
+                        "SELECT calls FROM pg_stat_xact_user_functions WHERE funcid=$1::text::regprocedure",
+                        [trust]
+                      ) == 2
+
+               assert {:ok,
+                       %{
+                         payload_partitions: 1,
+                         payload_partitions_kept: 4,
+                         payload_partitions_refused: %{}
+                       }} = result
+
+               :checked
+             end)
+  end
 end

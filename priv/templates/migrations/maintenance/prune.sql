@@ -118,9 +118,9 @@ BEGIN
               -- rule:prune-default-nowait
               EXECUTE format('LOCK TABLE ONLY %s IN ACCESS EXCLUSIVE MODE NOWAIT',default_oid::regclass);
             END IF;
-          END IF;
-          IF NOT guarded THEN
-            PERFORM @routines@.ash_onetime_maintenance_trust();
+            IF NOT guarded THEN
+              PERFORM @routines@.ash_onetime_maintenance_trust();
+            END IF;
           END IF;
           -- rule:rls-prune-unforce
           EXECUTE format('ALTER TABLE %s NO FORCE ROW LEVEL SECURITY',child_name);
