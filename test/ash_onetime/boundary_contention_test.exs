@@ -34,6 +34,74 @@ defmodule AshOnetime.BoundaryContentionTest do
     end)
   end
 
+  @tag :boundary_read_snapshot_mutation
+  test "a commit after the page query cannot advance the read cutoff" do
+    tenant = unique_tenant("boundary-read-snapshot")
+    tag = "cart:snapshot"
+    query = {:tag, tag}
+    facts = [%{type: "hold", tags: [tag]}]
+    writer = self()
+    barrier = make_ref()
+
+    RealConnection.with_connection(fn ->
+      assert {:ok, {:ok, [%{seq: first_seq}]}} =
+               Repo.transaction(fn ->
+                 Boundary.append_if(BoundaryResource, query, 0, facts, tenant: tenant)
+               end)
+
+      reader =
+        Task.async(fn ->
+          reader = self()
+
+          # Ecto emits this event after PostgreSQL returns the page, before the read resumes.
+          :ok =
+            :telemetry.attach(
+              barrier,
+              Repo.config()[:telemetry_prefix] ++ [:query],
+              fn
+                _, _, %{params: [^tenant, ^tag, 1], result: {:ok, _}}, _ when self() == reader ->
+                  send(writer, {barrier, :page_read})
+
+                  receive do
+                    {^barrier, :writer_committed} -> :ok
+                  after
+                    10_000 -> send(writer, {barrier, :timed_out})
+                  end
+
+                _, _, _, _ ->
+                  :ok
+              end,
+              nil
+            )
+
+          try do
+            RealConnection.with_connection(fn ->
+              Boundary.read(BoundaryResource, query, tenant: tenant, limit: 1)
+            end)
+          after
+            :telemetry.detach(barrier)
+          end
+        end)
+
+      assert_receive {^barrier, :page_read}, 10_000
+
+      assert {:ok, {:ok, [%{seq: second_seq}]}} =
+               Repo.transaction(fn ->
+                 Boundary.append_if(BoundaryResource, query, first_seq, facts, tenant: tenant)
+               end)
+
+      send(reader.pid, {barrier, :writer_committed})
+      assert {:ok, %{facts: [%{seq: ^first_seq}], cutoff: cutoff}} = Task.await(reader, 10_000)
+      refute_received {^barrier, :timed_out}
+      assert cutoff == first_seq
+
+      assert {:ok, {:error, {:context_changed, ^second_seq}}} =
+               Repo.transaction(fn ->
+                 Boundary.append_if(BoundaryResource, query, cutoff, facts, tenant: tenant)
+               end)
+    end)
+  end
+
   @tag boundary_check_mutation: true
   test "overlapping contexts admit exactly one append per read epoch" do
     tenant = unique_tenant("boundary-overlap")

@@ -81,8 +81,8 @@ defmodule AshOnetime.Boundary do
   @doc """
   Reads the facts a query matches, newest first, with the context cutoff.
 
-  The cutoff is the highest `seq` among ALL facts the query matches (not just the
-  returned page), or `0` for an empty context. Pass it back to `append_if/5`.
+  The cutoff is the highest `seq` matching the query in the page's PostgreSQL
+  statement snapshot, or `0` for an empty context. Pass it back to `append_if/5`.
   `:tenant` is required. `:limit` bounds the returned page (default #{@default_read_limit},
   ceiling #{@max_read_limit}); the cutoff always spans every matching fact.
   """
@@ -198,24 +198,12 @@ defmodule AshOnetime.Boundary do
              """,
              params ++ [limit]
            ),
-         {:ok, [[cutoff]]} when is_integer(cutoff) and cutoff >= 0 <-
-           dispatched(
-             target,
-             """
-             SELECT coalesce(max(seq), 0)
-             FROM #{relation(target, table)}
-             WHERE tenant = $1 AND #{predicate}
-             """,
-             params
-           ) do
-      facts = Enum.map(rows, &decode_fact/1)
-
-      # An empty page is a valid empty context; only a malformed row is not.
-      if Enum.all?(facts, &is_map/1) do
-        {:ok, %{facts: facts, cutoff: cutoff}}
-      else
-        store_invariant()
-      end
+         facts = Enum.map(rows, &decode_fact/1),
+         true <- Enum.all?(facts, &is_map/1),
+         # A positive limit and descending seq put the matching maximum first.
+         # rule:boundary-read-snapshot
+         %{seq: cutoff} when cutoff >= 0 <- List.first(facts, %{seq: 0}) do
+      {:ok, %{facts: facts, cutoff: cutoff}}
     else
       _other -> store_invariant()
     end

@@ -3937,6 +3937,27 @@ defmodule AshOnetime.MutationCheck do
       test_name: "overlapping contexts admit exactly one append per read epoch",
       assertion: "assert admitted == 1"
     },
+    "boundary-read-snapshot" => %{
+      path: "lib/ash_onetime/boundary.ex",
+      original: "         %{seq: cutoff} when cutoff >= 0 <- List.first(facts, %{seq: 0}) do\n",
+      mutated: ~S'''
+               {:ok, [[cutoff]]} when is_integer(cutoff) and cutoff >= 0 <-
+                 dispatched(
+                   target,
+                   """
+                   SELECT coalesce(max(seq), 0)
+                   FROM #{relation(target, table)}
+                   WHERE tenant = $1 AND #{predicate}
+                   """,
+                   params
+                 ) do
+      ''',
+      test: "test/ash_onetime/boundary_contention_test.exs",
+      tag: "boundary_read_snapshot_mutation",
+      test_name: "a commit after the page query cannot advance the read cutoff",
+      assertion_line: 96,
+      assertion: "assert cutoff == first_seq"
+    },
     "rls-prune-unforce" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
       original: "EXECUTE format('ALTER TABLE %s NO FORCE ROW LEVEL SECURITY',child_name);",

@@ -236,6 +236,11 @@ All notable changes to this project are documented in this file.
   equality, preserving data and exact trust through PostgreSQL 18 dump/restore. Historical
   templates and generators replace approximate upgrade fixtures.
 
+### Fixed
+
+- Context-boundary reads return facts and a cutoff from one PostgreSQL snapshot. A matching
+  fact committed after that snapshot makes a conditional append return `:context_changed`.
+
 ### Prepared as 1.10.0; never published
 
 The following work was prepared as 1.10.0 and never published; it is part of 2.0.0.

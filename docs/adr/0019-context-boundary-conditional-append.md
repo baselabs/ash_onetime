@@ -16,6 +16,13 @@ fact must carry at least one tag named by the query, so its writer and the
 conditional appender share a lock. Each append requires an explicit tenant
 and the caller's PostgreSQL `READ COMMITTED` transaction.
 
+`AshOnetime.Boundary.read/3` gets the page and cutoff from one PostgreSQL
+statement snapshot. It selects matching facts in descending sequence order
+with a positive limit, so the first row supplies the maximum matching
+sequence. An empty result supplies cutoff `0`. A concurrent commit after
+the read snapshot leaves the page and cutoff describing the same context.
+[Boundary read implementation](../../lib/ash_onetime/boundary.ex)
+
 `AshOnetime.Boundary.append_if/5` locks the sorted, deduplicated union of query
 tags and appended fact tags using transaction advisory locks keyed by tenant
 and tag. It then checks for matching sequences greater than the supplied
@@ -30,12 +37,6 @@ commits while the append waits is visible to the check. A rejected caller
 reads again and makes a fresh decision. Writers with disjoint tags generally
 proceed independently, subject to advisory hash collisions.
 
-`read/3` selects the page and computes the maximum matching sequence in separate
-statements. Under `READ COMMITTED`, a concurrent commit between them can raise
-the cutoff past facts returned in the page. The append checks changes above
-the supplied cutoff. A guarantee that the page and cutoff describe one
-snapshot requires both results from that snapshot.
-
 Participating writers use the same lock protocol. The generated fact table
 rejects row updates and deletes, and its insert path is ordinary SQL.
 A writer that bypasses the boundary can therefore bypass its lock protocol.
@@ -46,8 +47,8 @@ both the appended facts and the action's writes.
 
 A different predicate or storage model must prove that every matching writer
 conflicts with the cutoff check and that a waiting check observes the winning
-writer's commit. A stronger read contract must also prove that concurrent
-commits cannot move the returned cutoff beyond the page's snapshot.
+writer's commit. The returned cutoff must describe the same snapshot as the
+page.
 
 ## Implementation
 
