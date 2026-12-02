@@ -123,9 +123,10 @@ being built-in or owned by a superuser does not grant a routine blanket trust. C
 expressions must match the package's own DDL. Only the migration that just created the
 package tables captures their shapes. Every upgrade builds a fresh DDL reference, even
 if the old routines have been dropped. Unexpected shapes refuse maintenance with
-`:untrusted_dependency`; maintenance status reports the refusal. The live doctor checks
-schema currency, trigger firing modes, event-trigger ownership, runtime identity and held
-backlog; it does not invoke the maintenance trust audit.
+`:untrusted_dependency`; maintenance status reports the refusal. The live doctor with
+`--install` reads the maintenance status, including the trust audit. The live doctor
+with `--repo` checks schema currency, trigger firing modes, event-trigger ownership,
+runtime identity, and held backlog.
 
 Containment starts with every package relation and partition, every index, constraint and
 trigger on them (including consumer-added objects), package policies, package routines and

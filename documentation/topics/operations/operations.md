@@ -188,6 +188,8 @@ and other unknown dispatches have separate classes and also fail closed. Use the
 ## Operational guides
 
 - [Maintenance](maintenance.md) explains eligibility and the durable recovery boundary.
+- [ADR 0016](https://github.com/baselabs/ash_onetime/blob/main/docs/adr/0016-install-declaration-and-enforced-maintenance.md)
+  records the installation and admission decision.
 - [Row-level security](row-level-security.md) covers role setup, privileged routines, and pruning.
 - [Operational runbooks](../../how-to/operational-runbooks.md) cover backlog, discarded jobs,
   checkout saturation, and database restores.
