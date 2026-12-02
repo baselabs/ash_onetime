@@ -38,11 +38,12 @@ defmodule AshOnetime.Store.Result do
           | :disconnected
           | :dispatched_unknown
           | :worker_timeout
-          | :rolled_back
           | :corrupt_payload
           | :store_failure
           | :store_invariant
-          | :in_transaction
+          | :maintenance_overdue
+          | :maintenance_undeclared
+          | :maintenance_unverified
           | :maintenance_timeout
           | :lock_unavailable
           | :maintenance_not_permitted

@@ -1,9 +1,12 @@
 DECLARE
   maintainer oid;
+  readers oid[];
   bad boolean;
   visibility_oid oid := to_regprocedure(format('%I.ash_onetime_claim_visible(bytea,text,uuid)',@routine_schema_name@));
 BEGIN
-  SELECT (last_counts->>'maintenance_role')::oid INTO maintainer
+  SELECT (last_counts->>'maintenance_role')::oid,
+    ARRAY(SELECT value::oid FROM jsonb_array_elements_text(last_counts->'status_roles'))
+    INTO maintainer,readers
   FROM @schema@.ash_onetime_maintenance_runs WHERE step='install';
   SELECT EXISTS (
     SELECT 1 WHERE maintainer<>@owner@ AND pg_has_role(maintainer,@owner@,'MEMBER')
@@ -28,7 +31,11 @@ BEGIN
         LATERAL jsonb_array_elements(r.last_counts->'routines') m WHERE r.step='install'
           AND m->>'name'=p.proname AND m->>'arguments'=p.proargtypes::text)
       AND p.oid<>visibility_oid AND a.grantee<>p.proowner
-      AND (a.grantee<>maintainer OR a.is_grantable)
+      AND (a.is_grantable OR (
+        a.grantee<>maintainer AND NOT (
+          p.proname='ash_onetime_maintenance_status' AND a.grantee=ANY(readers)
+        )
+      ))
     UNION ALL
     -- rule:visibility-helper-acl-audit
     SELECT 1 WHERE visibility_oid IS NULL OR EXISTS (

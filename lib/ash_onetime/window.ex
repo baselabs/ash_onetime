@@ -42,7 +42,15 @@ defmodule AshOnetime.Window do
           non_neg_integer(),
           non_neg_integer()
         ) :: :ok | {:error, :invalid}
-  def validate(
+  def validate(issued_at, expires_at, evaluated_at, max_age, skew) do
+    case validate_detailed(issued_at, expires_at, evaluated_at, max_age, skew) do
+      {:error, :outside_window} -> {:error, :invalid}
+      result -> result
+    end
+  end
+
+  @doc false
+  def validate_detailed(
         %DateTime{} = issued_at,
         expires_at,
         %DateTime{} = evaluated_at,
@@ -60,7 +68,7 @@ defmodule AshOnetime.Window do
     _kind, _reason -> {:error, :invalid}
   end
 
-  def validate(_issued_at, _expires_at, _evaluated_at, _max_age, _skew),
+  def validate_detailed(_issued_at, _expires_at, _evaluated_at, _max_age, _skew),
     do: {:error, :invalid}
 
   @spec cleanup_after(DateTime.t(), non_neg_integer(), non_neg_integer()) ::
@@ -113,7 +121,7 @@ defmodule AshOnetime.Window do
     if valid_issuance? and valid_expiry?(issued_at, expires_at, evaluated_at, skew) do
       :ok
     else
-      {:error, :invalid}
+      {:error, :outside_window}
     end
   end
 

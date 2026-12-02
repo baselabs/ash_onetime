@@ -31,6 +31,7 @@ defmodule AshOnetime.ArchitectureTest do
     AshOnetime.Delivery,
     AshOnetime.Delivery.Envelope,
     AshOnetime.Error,
+    AshOnetime.Error.Catalog,
     AshOnetime.ExternalEffect,
     AshOnetime.ExternalRecovery,
     AshOnetime.Fingerprint,
@@ -41,9 +42,18 @@ defmodule AshOnetime.ArchitectureTest do
     AshOnetime.KeyCustody.Local,
     AshOnetime.KeyCustody.Local.Material,
     AshOnetime.KeySource,
-    AshOnetime.Oban.CleanupWorker,
-    AshOnetime.Oban.PartitionWorker,
-    AshOnetime.Oban.ReapWorker,
+    AshOnetime.Install,
+    AshOnetime.Install.Dsl,
+    AshOnetime.Install.Dsl.Install.Options,
+    AshOnetime.Install.Dsl.Maintenance.Options,
+    AshOnetime.Install.Server,
+    AshOnetime.Maintenance,
+    AshOnetime.Maintenance.Deadline,
+    AshOnetime.Mix.Maintenance,
+    AshOnetime.Maintenance.Report,
+    AshOnetime.Maintenance.Status,
+    AshOnetime.Oban,
+    AshOnetime.Oban.MaintenanceWorker,
     AshOnetime.Plug,
     AshOnetime.Producer,
     AshOnetime.Recovery,
@@ -59,6 +69,7 @@ defmodule AshOnetime.ArchitectureTest do
     AshOnetime.Resource.Info,
     AshOnetime.Resource.ContextBoundary,
     AshOnetime.Resource.ContextBoundary.Options,
+    AshOnetime.Resource.Onetime.Options,
     AshOnetime.Resource.Onetime.Protect,
     AshOnetime.Resource.Onetime.Protect.Options,
     AshOnetime.Resource.Onetime.Protect.Recovery,
@@ -84,6 +95,7 @@ defmodule AshOnetime.ArchitectureTest do
     AshOnetime.Store.Postgres.Target,
     AshOnetime.Store.Result,
     AshOnetime.Telemetry,
+    AshOnetime.Test,
     AshOnetime.Token,
     AshOnetime.Transaction,
     AshOnetime.Transaction.Admission,
@@ -95,9 +107,7 @@ defmodule AshOnetime.ArchitectureTest do
     Mix.Tasks.AshOnetime.Gen.LogicalPartitions,
     Mix.Tasks.AshOnetime.Gen.Migrations,
     Mix.Tasks.AshOnetime.Install,
-    Mix.Tasks.AshOnetime.Prune,
-    Mix.Tasks.AshOnetime.Reap,
-    Mix.Tasks.AshOnetime.RollPartitions
+    Mix.Tasks.AshOnetime.Maintain
   ]
 
   @documented_modules [
@@ -126,9 +136,12 @@ defmodule AshOnetime.ArchitectureTest do
     AshOnetime.KeyCustody.Local,
     AshOnetime.KeyCustody.Local.Material,
     AshOnetime.KeySource,
-    AshOnetime.Oban.CleanupWorker,
-    AshOnetime.Oban.PartitionWorker,
-    AshOnetime.Oban.ReapWorker,
+    AshOnetime.Install,
+    AshOnetime.Maintenance,
+    AshOnetime.Maintenance.Report,
+    AshOnetime.Maintenance.Status,
+    AshOnetime.Oban,
+    AshOnetime.Oban.MaintenanceWorker,
     AshOnetime.Plug,
     AshOnetime.Producer,
     AshOnetime.Recovery,
@@ -151,6 +164,7 @@ defmodule AshOnetime.ArchitectureTest do
     AshOnetime.Signer.Ed25519,
     AshOnetime.Signer.HMAC,
     AshOnetime.Telemetry,
+    AshOnetime.Test,
     AshOnetime.Token,
     AshOnetime.Transaction,
     AshOnetime.Verified,
@@ -160,9 +174,7 @@ defmodule AshOnetime.ArchitectureTest do
     Mix.Tasks.AshOnetime.Gen.LogicalPartitions,
     Mix.Tasks.AshOnetime.Gen.Migrations,
     Mix.Tasks.AshOnetime.Install,
-    Mix.Tasks.AshOnetime.Prune,
-    Mix.Tasks.AshOnetime.Reap,
-    Mix.Tasks.AshOnetime.RollPartitions
+    Mix.Tasks.AshOnetime.Maintain
   ]
 
   @exports %{
@@ -275,8 +287,10 @@ defmodule AshOnetime.ArchitectureTest do
       seal: 2
     ],
     AshOnetime.Error => [
+      category: 1,
       code: 1,
       exception: 1,
+      http_status: 1,
       message: 1,
       new: 2,
       new: 3
@@ -288,9 +302,33 @@ defmodule AshOnetime.ArchitectureTest do
     AshOnetime.KeyCustody.Local => [algorithms: 0, sign: 4, verify: 5],
     AshOnetime.KeyCustody.Local.Material => [],
     AshOnetime.KeySource => [normalize: 1, references: 1],
-    AshOnetime.Oban.CleanupWorker => [backoff: 1, perform: 1],
-    AshOnetime.Oban.PartitionWorker => [backoff: 1, perform: 1],
-    AshOnetime.Oban.ReapWorker => [backoff: 1, perform: 1],
+    AshOnetime.Install => [
+      declared?: 1,
+      enforced?: 0,
+      handle_before_compile: 1,
+      identifier?: 1,
+      prefixes: 1,
+      refresh: 1,
+      repo: 1,
+      resolve: 1,
+      roles: 1,
+      settings: 1,
+      start_link: 1,
+      validate: 1
+    ],
+    AshOnetime.Maintenance => [
+      read_status: 5,
+      ready?: 1,
+      ready?: 2,
+      run: 1,
+      run: 2,
+      status: 1,
+      status: 2
+    ],
+    AshOnetime.Maintenance.Report => [],
+    AshOnetime.Maintenance.Status => [refresh_interval: 1, schema: 4],
+    AshOnetime.Oban => [config: 2, cron: 1, verify: 2, verify_running: 2],
+    AshOnetime.Oban.MaintenanceWorker => [perform: 1],
     AshOnetime.Plug => [call: 2, init: 1],
     AshOnetime.Producer => [],
     AshOnetime.Recovery => [
@@ -314,6 +352,7 @@ defmodule AshOnetime.ArchitectureTest do
     AshOnetime.Resource => [],
     AshOnetime.Resource.Info => [
       context_boundary: 1,
+      install: 1,
       protected?: 2,
       protection: 2,
       protections: 1,
@@ -350,6 +389,7 @@ defmodule AshOnetime.ArchitectureTest do
       untracked_execution: 3,
       verification: 5
     ],
+    AshOnetime.Test => [assert_maintenance_configured: 2],
     AshOnetime.Token => [mint: 2, sign: 3, verify: 3],
     AshOnetime.Transaction => [
       claim_id: 1,
@@ -373,9 +413,11 @@ defmodule AshOnetime.ArchitectureTest do
       complete_external: 6,
       complete_external: 7,
       held_backlog: 1,
+      held_backlog: 2,
       load: 3,
       lock_for_effect: 3,
       processing_backlog: 1,
+      processing_backlog: 2,
       reap: 3,
       record_outcome_committed: 4,
       roll_partitions: 2
@@ -395,11 +437,17 @@ defmodule AshOnetime.ArchitectureTest do
       for_repo: 3,
       grant_recovery: 3,
       held_backlog: 1,
+      held_backlog: 2,
+      held_backlog_query: 2,
       load: 3,
       lock_for_effect: 3,
       nonce_retention_deadline: 4,
+      maintenance_read: 3,
+      maintenance_status: 4,
+      maintenance_step: 4,
       pending_recovery: 5,
       processing_backlog: 1,
+      processing_backlog: 2,
       reap: 3,
       record_outcome_committed: 4,
       recovery_claim: 4,
@@ -416,7 +464,8 @@ defmodule AshOnetime.ArchitectureTest do
       cleanup_after: 3,
       cleanup_skew_margin_seconds: 0,
       valid_retention?: 3,
-      validate: 5
+      validate: 5,
+      validate_detailed: 5
     ],
     Mix.Tasks.AshOnetime.Gen.LogicalPartitions => [run: 1],
     Mix.Tasks.AshOnetime.Gen.Migrations => [
@@ -436,13 +485,10 @@ defmodule AshOnetime.ArchitectureTest do
     ],
     Mix.Tasks.AshOnetime.Doctor => [
       floor_status: 1,
-      oban_queue_status: 2,
       run: 1,
       schema_status: 1
     ],
-    Mix.Tasks.AshOnetime.Prune => [run: 1],
-    Mix.Tasks.AshOnetime.Reap => [run: 1],
-    Mix.Tasks.AshOnetime.RollPartitions => [run: 1]
+    Mix.Tasks.AshOnetime.Maintain => [run: 1]
   }
 
   # Pin every project-authored public export, including internal contract seams.
@@ -462,7 +508,7 @@ defmodule AshOnetime.ArchitectureTest do
       Enum.reject(application_modules, fn module ->
         name = Atom.to_string(module)
 
-        String.starts_with?(name, "Elixir.AshOnetime.Test") or
+        String.starts_with?(name, "Elixir.AshOnetime.Test.") or
           String.starts_with?(name, "Elixir.Inspect.AshOnetime.Test")
       end)
 

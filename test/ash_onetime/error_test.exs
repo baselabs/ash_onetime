@@ -7,6 +7,20 @@ defmodule AshOnetime.ErrorTest do
 
   alias AshOnetime.Error
 
+  test "classifies errors and wrappers through the closed catalog" do
+    error = Error.new(:lock_unavailable, "busy")
+    assert Error.category(error) == :unavailable
+    assert Error.category(%{errors: [error]}) == :unavailable
+    assert Error.category(:maintenance_timeout) == :timeout
+    assert Error.category(:outside_window) == :rejected
+    assert Error.category(:unknown_code) == nil
+    assert Error.category(%{}) == nil
+
+    assert_raise ArgumentError, fn ->
+      Error.new(:unknown_code, "invalid")
+    end
+  end
+
   describe "Splode integration (ARCH-1)" do
     @tag :error_splode_membership_mutation
     test "AshOnetime.Error is recognized as an Ash error" do

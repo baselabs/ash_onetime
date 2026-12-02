@@ -4,6 +4,7 @@
 
 defmodule AshOnetime.Test.SchemaFixture do
   @moduledoc false
+  alias AshOnetime.Test.Migration
   alias AshOnetime.Test.Repo
   alias Ecto.Adapters.SQL
   alias Mix.Tasks.AshOnetime.Gen.Migrations, as: Generator
@@ -23,7 +24,7 @@ defmodule AshOnetime.Test.SchemaFixture do
   def install!(c, table) do
     source =
       Generator.render(Repo,
-        maintenance_role: c.maintainer,
+        maintenance_role: Migration.role_config(c.maintainer),
         hash_partitions: c[:hash_partitions]
       )
 

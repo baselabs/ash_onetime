@@ -77,7 +77,7 @@ defmodule AshOnetime.CallbackContainmentTest do
       Token.mint("nonce", algorithm: :hmac_sha256, key_id: "hmac", namespace: "callbacks")
 
     context = %{material: KeyMaterial, keys: Conformance.materials()}
-    {:ok, wire} = Token.sign(token, Local, context)
+    {:ok, wire} = Token.sign(token, Local, custody_context: context)
     {:ok, token: token, wire: wire}
   end
 
@@ -175,7 +175,7 @@ defmodule AshOnetime.CallbackContainmentTest do
 
     for {algorithm, id, size} <- [{:hmac_sha256, "hmac", 32}, {:ed25519, "ed", 64}] do
       token = %{token | algorithm: algorithm, key_id: id}
-      {:ok, wire} = Token.sign(token, KeyCustodyHolder, holder)
+      {:ok, wire} = Token.sign(token, KeyCustodyHolder, custody_context: holder)
       "ash_onetime." <> encoded = wire
 
       {:ok, envelope} =
@@ -264,7 +264,7 @@ defmodule AshOnetime.CallbackContainmentTest do
   defp kill_worker(:kill, worker), do: Process.exit(worker, :kill)
   defp kill_worker(_, _), do: :ok
 
-  defp invoke(:custody_sign, token, _, context), do: Token.sign(token, Callback, context)
+  defp invoke(:custody_sign, token, _, context), do: Token.sign(token, Callback, custody_context: context)
 
   defp invoke(:custody_verify, token, wire, context),
     do:

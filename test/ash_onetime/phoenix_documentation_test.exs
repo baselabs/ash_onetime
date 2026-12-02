@@ -29,7 +29,7 @@ defmodule AshOnetime.PhoenixDocumentationTest do
 
     for {path, quoted} <- examples,
         code <- Map.keys(documented) ++ [:unknown_code] do
-      error = Ash.Error.to_ash_error([Error.new(code, "internal diagnostic")])
+      error = Ash.Error.to_ash_error([%Error{code: code, message: "internal diagnostic", details: %{}}])
 
       evaluated =
         try do
@@ -59,7 +59,7 @@ defmodule AshOnetime.PhoenixDocumentationTest do
     # Known-positive rows prove the table parser sees each status family before its
     # complete output is used to check the guide helper.
     assert documented[:verification_failed] == [401]
-    assert documented[:request_in_progress] == [409, 425]
+    assert documented[:request_in_progress] == [409]
     assert documented[:verification_timeout] == [503]
     assert documented[:store_invariant] == [500]
     assert documented[:checkout_unavailable] == [503]
@@ -73,9 +73,9 @@ defmodule AshOnetime.PhoenixDocumentationTest do
       assert helper.public_code(code) == Atom.to_string(code)
     end
 
-    assert helper.status(:request_in_progress) == :conflict
-    assert helper.status(:verification_timeout) == :service_unavailable
-    assert helper.status(:unknown_code) == :internal_server_error
+    assert helper.status(:request_in_progress) == 409
+    assert helper.status(:verification_timeout) == 503
+    assert helper.status(:unknown_code) == 500
     assert helper.public_code(:unknown_code) == "internal_error"
 
     leaf =
@@ -94,7 +94,7 @@ defmodule AshOnetime.PhoenixDocumentationTest do
     }
 
     assert response == %{
-             status: :unprocessable_entity,
+             status: 422,
              body: %{errors: %{code: "key_unusable"}}
            }
 
@@ -122,7 +122,7 @@ defmodule AshOnetime.PhoenixDocumentationTest do
 
   defp documented_statuses! do
     source = File.read!(@errors_guide)
-    table_rows = Regex.scan(~r/^\| `:([a-z0-9_]+)` \| ([^|]+) \|/m, source)
+    table_rows = Regex.scan(~r/^\| `:([a-z0-9_]+)` \| `:[a-z_]+` \| ([^|]+) \|/m, source)
 
     rows =
       table_rows
@@ -141,6 +141,7 @@ defmodule AshOnetime.PhoenixDocumentationTest do
     rows
   end
 
+  defp status_number!(status) when is_integer(status), do: status
   defp status_number!(:unauthorized), do: 401
   defp status_number!(:not_found), do: 404
   defp status_number!(:conflict), do: 409

@@ -288,6 +288,9 @@ defmodule AshOnetime.Resource do
   @onetime %Spark.Dsl.Section{
     name: :onetime,
     describe: "Protect effectful Ash actions with explicit keyed-effect semantics.",
+    schema: [
+      install: [type: :atom, doc: "Supervised AshOnetime.Install for this resource's store."]
+    ],
     entities: [@protect]
   }
 

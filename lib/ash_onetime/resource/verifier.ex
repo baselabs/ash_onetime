@@ -25,12 +25,28 @@ defmodule AshOnetime.Resource.Verifier do
     case verify_index_count(dsl_state, raw, index) do
       :ok ->
         with :ok <- verify_required_shape(dsl_state, index.ordered),
-             :ok <- verify_context_boundary(dsl_state) do
+             :ok <- verify_context_boundary(dsl_state),
+             :ok <- verify_install(dsl_state, index.ordered) do
           verify_wrappers(dsl_state, index.ordered)
         end
 
       error ->
         error
+    end
+  end
+
+  defp verify_install(_dsl_state, []), do: :ok
+
+  defp verify_install(dsl_state, _protections) do
+    install = Verifier.get_option(dsl_state, [:onetime], :install, nil)
+
+    if not AshOnetime.Install.enforced?() or
+         (is_atom(install) and not is_nil(install) and
+            match?({:module, _}, Code.ensure_compiled(install)) and
+            AshOnetime.Install.declared?(install)) do
+      :ok
+    else
+      {:error, verifier_error(dsl_state, "protected actions require an AshOnetime.Install")}
     end
   end
 

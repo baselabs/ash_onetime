@@ -31,7 +31,7 @@ end
 context = %{material: MyApp.TokenMaterial}
 {:ok, token} = AshOnetime.Token.mint(nonce,
   algorithm: :ed25519, key_id: "active", namespace: "redemption")
-{:ok, wire} = AshOnetime.Token.sign(token, AshOnetime.KeyCustody.Local, context)
+{:ok, wire} = AshOnetime.Token.sign(token, AshOnetime.KeyCustody.Local, custody_context: context)
 {:ok, verified_token} = AshOnetime.Token.verify(wire, AshOnetime.KeyCustody.Local,
   algorithm: :ed25519, namespace: "redemption", max_age: 300,
   custody_context: context)

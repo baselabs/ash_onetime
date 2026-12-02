@@ -18,6 +18,10 @@ defmodule AshOnetime.Error do
   are empty, and the action's transaction is explicitly rolled back.
   """
 
+  alias AshOnetime.Error.Catalog
+
+  @strict Application.compile_env(:ash_onetime, :strict_error_catalog, false)
+
   # rule:error-splode-membership
   use Splode.Error, class: :invalid, fields: [:code, :message, :details]
 
@@ -41,8 +45,45 @@ defmodule AshOnetime.Error do
   @spec new(atom(), String.t(), map()) :: t()
   def new(code, message, details \\ %{})
       when is_atom(code) and is_binary(message) and is_map(details) do
-    %__MODULE__{code: code, message: message, details: details}
+    case Catalog.category(code) do
+      nil -> unknown_code(code)
+      _ -> %__MODULE__{code: code, message: message, details: details}
+    end
   end
+
+  if @strict do
+    defp unknown_code(code),
+      do: raise(ArgumentError, "unknown AshOnetime error code #{inspect(code)}")
+  else
+    defp unknown_code(_code) do
+      %__MODULE__{
+        code: :store_invariant,
+        message: "an internal error code is invalid",
+        details: %{}
+      }
+    end
+  end
+
+  @doc """
+  Returns the catalog category for an error or a code. Unknown codes return nil.
+
+  A category describes the outcome. The specific code determines whether to retry.
+  """
+  @spec category(t() | atom() | term()) ::
+          :invalid | :rejected | :conflict | :unavailable | :timeout | :failure | nil
+  def category(code) when is_atom(code), do: Catalog.category(code)
+  def category(error), do: error |> code() |> Catalog.category()
+
+  @doc "Returns the catalog HTTP status for an error or code, or nil for an unknown code."
+  @spec http_status(t() | atom() | term()) :: pos_integer() | nil
+  def http_status(code) when is_atom(code) do
+    case Catalog.entries() do
+      %{^code => {_category, status}} -> status
+      _ -> nil
+    end
+  end
+
+  def http_status(error), do: error |> code() |> http_status()
 
   @doc """
   Returns the typed `:code` from an `AshOnetime.Error`, or the single leaf

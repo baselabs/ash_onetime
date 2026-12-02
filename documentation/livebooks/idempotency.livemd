@@ -60,6 +60,20 @@ defmodule AshOnetimeDemo.Repo do
 end
 
 {:ok, _} = AshOnetimeDemo.Repo.start_link()
+
+defmodule AshOnetimeDemo.Onetime do
+  use AshOnetime.Install, otp_app: :ash_onetime_demo
+
+  install do
+    repo AshOnetimeDemo.Repo
+    prefixes {Application, :fetch_env!, [:ash_onetime_demo, :prefixes]}
+    maintenance_role {:config, :ash_onetime_demo, :maintenance_role}
+  end
+
+  maintenance do
+    runner :external
+  end
+end
 ```
 
 ```elixir
@@ -122,6 +136,8 @@ defmodule AshOnetimeDemo.Charge do
   end
 
   onetime do
+    install AshOnetimeDemo.Onetime
+
     protect :charge do
       strategy :idempotency
       scope([{:static, "charge"}, {:attribute, :account_id}])
@@ -169,6 +185,11 @@ version = String.to_integer(timestamp)
 
 SQL.query!(Repo, ~s{CREATE SCHEMA "#{schema}"}, [])
 :ok = Ecto.Migrator.up(Repo, version, module, prefix: schema, log: false)
+
+%{rows: [[maintenance_role]]} = SQL.query!(Repo, "SELECT current_user", [])
+Application.put_env(:ash_onetime_demo, :maintenance_role, maintenance_role)
+Application.put_env(:ash_onetime_demo, :prefixes, [schema])
+{:ok, maintenance} = AshOnetime.Install.start_link(AshOnetimeDemo.Onetime)
 
 SQL.query!(
   Repo,
@@ -221,6 +242,7 @@ current charge count as exact replay bytes, and reads the resulting claim UUID:
   Repo.transaction(fn ->
     options = [
       operation: {AshOnetimeDemo.Charge, :receipt},
+      install: AshOnetimeDemo.Onetime,
       partition: "notebook",
       prefix: schema,
       scope: "charge-count",
@@ -295,31 +317,21 @@ AshOnetime.Error.code(error)
 :key_reused_with_different_request
 ```
 
-## Bounded maintenance and refusal counts
+## Run maintenance
 
-Run partition maintenance as the table owner. Under FORCE RLS, the owner temporarily
-un-FORCEs each candidate inside a savepoint, refuses if a DDL hook reapplies FORCE, and
-checks emptiness with `EXISTS` under `row_security=off`. The parent lock is taken before the
-child. One lock budget (default two seconds) bounds the whole pass: a parent-lock timeout keeps
-the partition for the next run, and the child and `_default` locks never wait.
-The kept total includes occupied partitions. `payload_partitions_refused` identifies
-refusals by reason, and only refusals emit `:partitions_kept` telemetry.
-
-An application role that does not own the tables can run claims-only cleanup with
-`partition_limit: 0`; schedule owner-run partition maintenance separately. This cell
-exercises the additive counts contract without pruning this notebook's replay data:
+The install supplies the batch limits and schemas. Run the pass outside the
+caller's transaction. Each step reports its counts and any refusals.
 
 ```elixir
-target = AshOnetime.Store.Postgres.for_repo(Repo, schema)
-{:ok, counts} = AshOnetime.Store.cleanup(target, 100, 0)
-%{payload_partitions: 0, payload_partitions_kept: 0, payload_partitions_refused: %{}} = counts
-Map.take(counts, [:payload_partitions, :payload_partitions_kept, :payload_partitions_refused])
+{:ok, report} = AshOnetime.Maintenance.run(AshOnetimeDemo.Onetime)
+[%{steps: steps}] = report.schemas
+Enum.map(steps, &{&1.step, &1.outcome})
 ```
 
 <!-- livebook:{"output":true} -->
 
 ```
-%{payload_partitions: 0, payload_partitions_kept: 0, payload_partitions_refused: %{}}
+[roll: :ok, cleanup: :ok, reap: :ok, prune: :ok]
 ```
 
 ## Clean up
@@ -331,6 +343,7 @@ while any remain. See the [rollback guide](https://hexdocs.pm/ash_onetime/upgrad
 
 ```elixir
 :ok = Ecto.Migrator.down(Repo, version, module, prefix: schema, log: false)
+:ok = GenServer.stop(maintenance)
 SQL.query!(Repo, ~s{DROP SCHEMA IF EXISTS "#{schema}" CASCADE}, [])
 File.rm_rf!(temp)
 :ok

@@ -92,7 +92,8 @@ defmodule AshOnetime.DocumentationCurrencyTest do
       assert valid_date?(date), "v#{release} requires a valid release date; got #{date}"
     end
 
-    url = Mix.Project.config() |> Keyword.fetch!(:docs) |> Keyword.fetch!(:source_url)
+    docs = Keyword.fetch!(Mix.Project.config(), :docs).()
+    url = Keyword.fetch!(docs, :source_url)
     url = url <> ".git"
     arguments = ["ls-remote", "--tags", "--refs", url]
     {output, status} = System.cmd("git", arguments, stderr_to_stdout: true)
@@ -176,7 +177,7 @@ defmodule AshOnetime.DocumentationCurrencyTest do
   end
 
   test "docs source links use the release tag or the development branch" do
-    docs = Mix.Project.config() |> Keyword.fetch!(:docs)
+    docs = Keyword.fetch!(Mix.Project.config(), :docs).()
     expected = if development?(), do: "main", else: "v#{@version}"
     assert Keyword.fetch!(docs, :source_ref) == expected
   end

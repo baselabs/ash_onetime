@@ -19,7 +19,8 @@ test_command =
      command: test_command, env: %{"MIX_ENV" => "test"}, deps: [{:test_compiler, exit_status: 0}]},
     {:credo, command: "mix credo --strict"},
     {:check_cheat_sheets,
-     command: "mix spark.cheat_sheets --check --extensions AshOnetime.Resource"},
+     command:
+       "mix spark.cheat_sheets --check --extensions AshOnetime.Resource,AshOnetime.Install.Dsl"},
     {:hex_audit, command: "mix hex.audit"},
     {:mix_audit, command: ["mix", "deps.audit", "--path", lock_dir]},
     {:ex_doc, command: "mix docs --warnings-as-errors", env: %{"MIX_ENV" => "dev"}},

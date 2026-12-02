@@ -9,7 +9,10 @@ defmodule AshOnetime.Application do
   @impl true
   def start(_type, _args) do
     Supervisor.start_link(
-      [{Task.Supervisor, name: AshOnetime.TaskSupervisor}],
+      [
+        {Task.Supervisor, name: AshOnetime.TaskSupervisor},
+        {Registry, keys: :unique, name: AshOnetime.Install.Registry}
+      ],
       strategy: :one_for_one,
       name: AshOnetime.Supervisor
     )

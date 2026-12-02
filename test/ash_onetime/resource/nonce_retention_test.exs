@@ -105,7 +105,7 @@ defmodule AshOnetime.Resource.NonceRetentionTest do
             issued_at: issued
           )
 
-        {:ok, proof} = Token.sign(token, AshOnetime.KeyCustody.Local, keys)
+        {:ok, proof} = Token.sign(token, AshOnetime.KeyCustody.Local, custody_context: keys)
 
         subject =
           resource

@@ -8,6 +8,7 @@ for partitioning <- [nil, 2] do
               "Claims#{partitioning || "Plain"}"
             ) do
     use AshOnetime.Test.ExternalStateCase, async: false
+    alias AshOnetime.Test.Migration
     alias AshOnetime.Test.{SchemaFixture, ShippedMigrations}
     alias Mix.Tasks.AshOnetime.Gen.Migrations, as: Generator
     @moduletag hash_partitions: partitioning
@@ -63,7 +64,7 @@ for partitioning <- [nil, 2] do
           )
 
         migration_context = %{c | owner_repo: migrator}
-        source = Generator.render_maintenance_upgrade(Repo, maintenance_role: c.maintainer)
+        source = Generator.render_maintenance_upgrade(Repo, maintenance_role: Migration.role_config(c.maintainer))
 
         query =
           "SELECT c.relname,p.polname,#{@attribute} FROM pg_policy p JOIN pg_class c ON c.oid=p.polrelid WHERE c.relnamespace=$1::text::regnamespace ORDER BY c.relname,p.polname"

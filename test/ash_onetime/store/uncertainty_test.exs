@@ -43,6 +43,7 @@ defmodule AshOnetime.Store.UncertaintyTest do
     assert_receive {:DOWN, ^monitor, :process, ^dead_repo, :normal}
 
     target = %Postgres.Target{
+      install: nil,
       repo_module: Repo,
       dynamic_repo: dead_repo,
       prefix: prefix,
@@ -207,6 +208,7 @@ defmodule AshOnetime.Store.UncertaintyTest do
     on_exit(fn -> :telemetry.detach(handler) end)
 
     target = %Postgres.Target{
+      install: nil,
       repo_module: AshOnetime.Test.RaisingDynamicRepo,
       dynamic_repo: Repo,
       prefix: nil,

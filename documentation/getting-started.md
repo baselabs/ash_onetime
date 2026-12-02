@@ -50,6 +50,9 @@ mix ecto.migrate
 Protection is declared per action on an AshPostgres resource. `AshOnetime.Resource` is an
 opt-in extension — add it to each resource you want to protect, then declare a `protect` block
 for each protected action. There is no default strategy and no global scope fallback: every
+Declare and supervise `MyApp.Onetime` as shown in
+[Operations](operations.md#install-and-schedule-maintenance).
+
 `protect` chooses `:idempotency` or `:one_time_nonce` and declares a nonempty scope.
 
 ```elixir
@@ -59,6 +62,8 @@ use Ash.Resource,
   extensions: [AshOnetime.Resource]
 
 onetime do
+  install MyApp.Onetime
+
   protect :charge do
     strategy :idempotency
     scope [{:attribute, :account_id}, {:static, "charge"}]

@@ -25,8 +25,8 @@ defmodule AshOnetime.Transaction do
 
   @max_identity_bytes 4_096
   @max_codec_bytes 128
-  @idempotency_options ~w(operation partition prefix scope key fingerprint retention_seconds codec)a
-  @nonce_options ~w(operation partition prefix scope key verified max_age retain_for clock_skew clock)a
+  @idempotency_options ~w(operation partition prefix scope key fingerprint retention_seconds codec install)a
+  @nonce_options ~w(operation partition prefix scope key verified max_age retain_for clock_skew clock install)a
   @nonce_locator_options ~w(operation partition prefix scope key)a
 
   defmodule Admission do
@@ -277,7 +277,11 @@ defmodule AshOnetime.Transaction do
          prefix <- Keyword.get(options, :prefix),
          # rule:transaction-prefix-validation
          :ok <- valid_prefix(prefix),
-         target <- Postgres.for_repo(repo, prefix, logical_partition: partition) do
+         target <-
+           Postgres.for_repo(repo, prefix,
+             logical_partition: partition,
+             install: options[:install]
+           ) do
       {:ok,
        %{
          target: target,
@@ -494,7 +498,11 @@ defmodule AshOnetime.Transaction do
 
   defp optional_absent(options, allowed) do
     Enum.filter(allowed, fn key ->
-      key in [:prefix, :clock, :retain_for] and not Keyword.has_key?(options, key)
+      optional? =
+        key in [:prefix, :clock, :retain_for] or
+          (key == :install and not AshOnetime.Install.enforced?())
+
+      optional? and not Keyword.has_key?(options, key)
     end)
   end
 

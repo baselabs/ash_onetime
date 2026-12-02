@@ -4,6 +4,7 @@
 
 defmodule AshOnetime.ExternalState.ProofInventorySourcesTest do
   use ExUnit.Case, async: false
+  alias AshOnetime.Test.Migration
   alias AshOnetime.Test.Repo
   alias Mix.Tasks.AshOnetime.Gen.Migrations, as: Generator
   Code.require_file("../../../scripts/mutation_inventory.exs", __DIR__)
@@ -25,12 +26,12 @@ defmodule AshOnetime.ExternalState.ProofInventorySourcesTest do
           {kind, source} <- [
             install:
               Generator.render(Repo,
-                maintenance_role: "inventory_maintainer",
+                maintenance_role: Migration.role_config("inventory_maintainer"),
                 hash_partitions: hash
               ),
             external_state: Generator.render_external_state_upgrade(Repo, []),
             maintenance:
-              Generator.render_maintenance_upgrade(Repo, maintenance_role: "inventory_maintainer"),
+              Generator.render_maintenance_upgrade(Repo, maintenance_role: Migration.role_config("inventory_maintainer")),
             fact_tables: Generator.render_fact_tables(Repo, fact_tables: ["inventory_facts"])
           ],
           do: {"#{kind}/#{hash || "plain"}", source}
@@ -100,7 +101,7 @@ defmodule AshOnetime.ExternalState.ProofInventorySourcesTest do
 
   @tag :external_state_inventory_unmarked_enforcer
   test "the inventory refuses an unmarked refusal inside the rendered claim trigger", c do
-    source = Generator.render(Repo, maintenance_role: "inventory_maintainer")
+    source = Generator.render(Repo, maintenance_role: Migration.role_config("inventory_maintainer"))
 
     body =
       source
@@ -125,7 +126,7 @@ defmodule AshOnetime.ExternalState.ProofInventorySourcesTest do
   @tag :external_state_inventory_unmarked_reraise
   test "the inventory refuses an unmarked re-raise in the rendered roll routine", c do
     body =
-      Generator.render(Repo, maintenance_role: "inventory_maintainer")
+      Generator.render(Repo, maintenance_role: Migration.role_config("inventory_maintainer"))
       |> AshOnetime.MutationInventory.routines()
       |> Enum.find(&(&1.name == "ash_onetime_roll_payload_partitions"))
       |> Map.fetch!(:body)

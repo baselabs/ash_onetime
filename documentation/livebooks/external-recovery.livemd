@@ -66,6 +66,20 @@ end
 
 {:ok, _} = AshOnetimeDemo.Repo.start_link()
 {:ok, _} = AshOnetimeDemo.PeerRepo.start_link()
+
+defmodule AshOnetimeDemo.Onetime do
+  use AshOnetime.Install, otp_app: :ash_onetime_demo
+
+  install do
+    repo AshOnetimeDemo.Repo
+    prefixes {Application, :fetch_env!, [:ash_onetime_demo, :prefixes]}
+    maintenance_role {:config, :ash_onetime_demo, :maintenance_role}
+  end
+
+  maintenance do
+    runner :external
+  end
+end
 ```
 
 ## Implement the ledger's execute and recover operations
@@ -307,6 +321,8 @@ defmodule AshOnetimeDemo.ExternalRedeem do
     end
   end
   onetime do
+    install AshOnetimeDemo.Onetime
+
     protect :redeem do
       strategy :idempotency
       scope([{:static, "external"}])
@@ -351,6 +367,11 @@ File.write!(path, source)
 version = String.to_integer(timestamp)
 SQL.query!(Repo, ~s{CREATE SCHEMA "#{schema}"}, [])
 :ok = Ecto.Migrator.up(Repo, version, module, prefix: schema, log: false)
+
+%{rows: [[maintenance_role]]} = SQL.query!(Repo, "SELECT current_user", [])
+Application.put_env(:ash_onetime_demo, :maintenance_role, maintenance_role)
+Application.put_env(:ash_onetime_demo, :prefixes, [schema])
+{:ok, maintenance} = AshOnetime.Install.start_link(AshOnetimeDemo.Onetime)
 SQL.query!(Repo, ~s{CREATE TABLE "#{schema}".demo_external_redeem (id uuid PRIMARY KEY)}, [])
 SQL.query!(Repo, ~s{CREATE TABLE "#{schema}".local_receipts (operation_key uuid PRIMARY KEY)}, [])
 SQL.query!(PeerRepo, """
@@ -585,6 +606,7 @@ SELECT count(*) FROM "#{schema}".ash_onetime_idempotency_claims
 WHERE state = 'processing' AND NOT effect_local
 """, []).rows
 :ok = Ecto.Migrator.down(Repo, version, module, prefix: schema, log: false)
+:ok = GenServer.stop(maintenance)
 SQL.query!(Repo, ~s{DROP SCHEMA "#{schema}" CASCADE}, [])
 File.rm_rf!(temp)
 :ok

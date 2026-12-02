@@ -87,7 +87,7 @@ defmodule AshOnetime.Store.PruneSchemaTest do
     end
 
     assert {:ok, _} = Store.roll_partitions(Postgres.for_repo(Repo, "public"), 1)
-    assert {:ok, _} = Store.cleanup(Postgres.for_repo(Repo, "public"), 100, 0)
+    assert {:ok, _} = Store.cleanup(Postgres.for_repo(Repo, "public"), 100, 1)
 
     assert %{rows: [[1, "operation"]]} =
              SQL.query!(

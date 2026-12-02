@@ -53,120 +53,13 @@ reasons.
 <!-- onetime-errors-helper:start -->
 ```elixir
 defmodule MyAppWeb.OnetimeErrors do
-  @moduledoc false
+  alias AshOnetime.Error
 
-  @client_statuses %{
-    nonce_already_used: :conflict,
-    response_expired: :gone,
-    key_reused_with_different_request: :conflict,
-    request_in_progress: :conflict,
-    verification_failed: :unauthorized,
-    fingerprint_too_large: :unprocessable_entity,
-    fingerprint_unavailable: :unprocessable_entity,
-    key_too_large: :unprocessable_entity,
-    key_unavailable: :unprocessable_entity,
-    key_unusable: :unprocessable_entity,
-    outside_window: :unprocessable_entity,
-    custody_unavailable: :service_unavailable,
-    custody_timeout: :service_unavailable,
-    custody_contract_violation: :internal_server_error,
-    verifier_contract_violation: :internal_server_error,
-    key_not_found: :not_found,
-    scope_unavailable: :unprocessable_entity,
-    invalid_key: :unprocessable_entity,
-    invalid_key_role: :unprocessable_entity,
-    invalid_window: :unprocessable_entity,
-    invalid_nonce_window: :unprocessable_entity,
-    invalid_expires_at: :unprocessable_entity,
-    invalid_token: :unprocessable_entity,
-    malformed_token: :unprocessable_entity,
-    invalid_key_id: :unprocessable_entity,
-    invalid_namespace: :unprocessable_entity,
-    invalid_issued_at: :unprocessable_entity,
-    invalid_trust_boundary: :unprocessable_entity,
-    invalid_encoding: :unprocessable_entity,
-    noncanonical_encoding: :unprocessable_entity,
-    noncanonical_envelope: :unprocessable_entity,
-    invalid_signature: :unprocessable_entity,
-    signing_failed: :unprocessable_entity,
-    invalid_message: :unprocessable_entity,
-    algorithm_mismatch: :unprocessable_entity,
-    unsupported_algorithm: :unprocessable_entity,
-    namespace_mismatch: :unprocessable_entity,
-    token_too_large: :unprocessable_entity,
-    duplicate_field: :unprocessable_entity,
-    duplicate_map_key: :unprocessable_entity,
-    unsupported_term: :unprocessable_entity,
-    limit_exceeded: :unprocessable_entity,
-    missing_option: :unprocessable_entity,
-    invalid_option: :unprocessable_entity,
-    invalid_options: :unprocessable_entity,
-    reserved_verification_input: :unprocessable_entity,
-    response_rejected: :unprocessable_entity,
-    response_rollback: :unprocessable_entity,
-    response_fields_invalid: :unprocessable_entity,
-    response_value_invalid: :unprocessable_entity,
-    response_codec_mismatch: :unprocessable_entity,
-    response_contract_mismatch: :unprocessable_entity,
-    external_effect_unavailable: :unprocessable_entity,
-    external_recovery_unavailable: :unprocessable_entity,
-    executing_only_in_transaction: :unprocessable_entity,
-    executing_only_refused: :unprocessable_entity,
-    executing_only_requires_call: :unprocessable_entity
-  }
+  def status(code), do: Error.http_status(code) || 500
 
-  @retryable_codes [
-    :verification_timeout,
-    :outcome_unknown,
-    :admission_unavailable,
-    :checkout_unavailable,
-    :disconnected,
-    :worker_timeout,
-    :lock_timeout,
-    :lock_unavailable,
-    :maintenance_timeout,
-    :dispatched_unknown,
-    :store_failure
-  ]
-
-  @server_codes [
-    :install_mismatch,
-    :store_invariant,
-    :replay_relationship_change,
-    :invalid_evaluated_at,
-    :response_payload_invalid,
-    :response_persisted_state_invalid,
-    :response_digest_mismatch,
-    :response_classifier_failed,
-    :response_classifier_invalid,
-    :response_codec_failed,
-    :response_codec_invalid,
-    :response_contract_invalid,
-    :response_completion_failed,
-    :admission_request_invalid,
-    :telemetry_invalid,
-    :executing_only_invalid,
-    :executing_only_lost,
-    :missing_prefix,
-    :not_in_transaction,
-    :in_transaction,
-    :unsupported_isolation,
-    :corrupt_payload,
-    :invalid_request
-  ]
-
-  @known_codes Map.keys(@client_statuses) ++ @retryable_codes ++ @server_codes
-
-  def status(code) do
-    case Map.fetch(@client_statuses, code) do
-      {:ok, status} -> status
-      :error when code in @retryable_codes -> :service_unavailable
-      :error -> :internal_server_error
-    end
+  def public_code(code) do
+    if Error.category(code), do: Atom.to_string(code), else: "internal_error"
   end
-
-  def public_code(code) when code in @known_codes, do: Atom.to_string(code)
-  def public_code(_unknown), do: "internal_error"
 end
 ```
 <!-- onetime-errors-helper:end -->

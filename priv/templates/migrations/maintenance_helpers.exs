@@ -1,7 +1,16 @@
 @maintenance_functions <%= EEx.eval_file(Path.join(__DIR__, "maintenance_routines.exs"), binding()) |> String.trim() %>
-@maintenance_role <%= inspect(maintenance_role) %>
+@maintenance_role_config <%= inspect(maintenance_role) %>
+@status_roles_config <%= inspect(status_roles) %>
 
 defp install_maintenance(mode) when mode in [:fresh, :upgrade] do
+  role = maintenance_role_config(@maintenance_role_config, nil)
+  readers = maintenance_role_config(@status_roles_config, [])
+
+  unless (is_nil(@maintenance_role_config) or maintenance_role_name?(role)) and
+           is_list(readers) and Enum.all?(readers, &maintenance_role_name?/1) do
+    raise ArgumentError, "invalid maintenance role configuration"
+  end
+
   flush()
   execute("DO " <> maintenance_literal("""
   DECLARE
@@ -13,6 +22,8 @@ defp install_maintenance(mode) when mode in [:fresh, :upgrade] do
     owner_name text;
     migrating_role text := current_user;
     maintenance_oid oid;
+    status_oids oid[];
+    status_role text;
     routine jsonb;
     routine_body text;
     routine_oid oid;
@@ -60,10 +71,16 @@ defp install_maintenance(mode) when mode in [:fresh, :upgrade] do
       -- rule:install-function-ownership
       RAISE EXCEPTION 'maintenance_function_ownership: migrating role must own every replaced function';
     END IF;
-    maintenance_oid := CASE WHEN #{@maintenance_role |> maintenance_literal()} IS NULL THEN owner_oid
-      ELSE (SELECT oid FROM pg_catalog.pg_roles WHERE rolname=#{@maintenance_role |> maintenance_literal()}) END;
+    maintenance_oid := CASE WHEN #{maintenance_literal(role)} IS NULL THEN owner_oid
+      ELSE (SELECT oid FROM pg_catalog.pg_roles WHERE rolname=#{maintenance_literal(role)}) END;
     -- rule:install-maintenance-role-exists
     IF maintenance_oid IS NULL THEN RAISE EXCEPTION 'maintenance_role_missing: declared maintenance role does not exist'; END IF;
+    SELECT coalesce(array_agg(DISTINCT roles.oid), '{}'::oid[]) INTO status_oids
+      FROM jsonb_array_elements_text(#{maintenance_literal(Jason.encode!(readers))}::jsonb) declared
+      LEFT JOIN pg_catalog.pg_roles roles ON roles.rolname=declared;
+    IF array_position(status_oids,NULL) IS NOT NULL THEN
+      RAISE EXCEPTION 'status_role_missing: declared status role does not exist';
+    END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute
       WHERE attrelid=format('%I.ash_onetime_idempotency_claims',install_schema)::regclass
         AND attname='hold_reference' AND NOT attisdropped)
@@ -129,13 +146,16 @@ defp install_maintenance(mode) when mode in [:fresh, :upgrade] do
     -- rule:private-routine-schema
     EXECUTE format('REVOKE ALL PRIVILEGES ON SCHEMA %I FROM PUBLIC',routine_schema);
     EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I',routine_schema,pg_get_userbyid(maintenance_oid));
+    FOR status_role IN SELECT pg_get_userbyid(oid) FROM unnest(status_oids) AS reader(oid) LOOP
+      EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I',routine_schema,status_role);
+    END LOOP;
     SELECT oid INTO STRICT routine_schema_oid FROM pg_namespace WHERE nspname=routine_schema;
     FOR old_routine IN SELECT * FROM jsonb_array_elements(old_functions) LOOP
       EXECUTE format('ALTER FUNCTION %s SET SCHEMA %I',(old_routine->>'oid')::oid::regprocedure,routine_schema);
     END LOOP;
     EXECUTE replace(<%= "#" <> "{maintenance_literal(" <> inspect(File.read!(Path.join([__DIR__, "maintenance", "runs.sql"]))) <> ")}" %>,'@schema@',format('%I',install_schema));
     EXECUTE format('INSERT INTO %I.ash_onetime_maintenance_runs(step,installed_at,last_counts) VALUES (''install'',clock_timestamp(),$1)',install_schema)
-      USING jsonb_build_object('previous_functions',old_functions,'previous_acls',old_acls,'maintenance_role',maintenance_oid,'table_schema',install_schema,'routine_schema',routine_schema);
+      USING jsonb_build_object('previous_functions',old_functions,'previous_acls',old_acls,'maintenance_role',maintenance_oid,'status_roles',to_jsonb(status_oids),'table_schema',install_schema,'routine_schema',routine_schema);
     EXECUTE format('INSERT INTO %I.ash_onetime_maintenance_runs(step) VALUES (''roll''),(''cleanup''),(''reap''),(''prune'')',install_schema);
     EXECUTE format('ALTER TABLE %I.ash_onetime_maintenance_runs OWNER TO %I',install_schema,owner_name);
 
@@ -236,6 +256,11 @@ defp install_maintenance(mode) when mode in [:fresh, :upgrade] do
       END LOOP;
       IF routine->>'grant_class'='step' OR routine->>'name'='ash_onetime_maintenance_active' THEN
         EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO %I',routine_oid::regprocedure,pg_get_userbyid(maintenance_oid));
+      END IF;
+      IF routine->>'name'='ash_onetime_maintenance_status' THEN
+        FOR status_role IN SELECT pg_get_userbyid(oid) FROM unnest(status_oids) AS reader(oid) LOOP
+          EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO %I',routine_oid::regprocedure,status_role);
+        END LOOP;
       END IF;
       IF routine->>'grant_class'='public_invoker' THEN
         <%= EEx.eval_file(Path.join([__DIR__, "external_state", "outcomes.sql"]), fragment: :visible_acl) %>
@@ -370,6 +395,14 @@ defp install_maintenance(mode) when mode in [:fresh, :upgrade] do
     PERFORM set_config('role',migrating_role,true);
   END
   """))
+end
+
+defp maintenance_role_config(nil, default), do: default
+defp maintenance_role_config({:config, app, key}, _default), do: Application.fetch_env!(app, key)
+
+defp maintenance_role_name?(name) do
+  is_binary(name) and byte_size(name) in 1..63 and String.valid?(name) and
+    not String.contains?(name, <<0>>)
 end
 
 defp maintenance_literal(nil), do: "NULL"

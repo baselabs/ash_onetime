@@ -77,6 +77,9 @@ not want to re-derive the failure modes a hand-rolled table-plus-flag approach s
 
 ## Quick start
 
+Declare and supervise the store with [the install declaration](documentation/operations.md#install-and-schedule-maintenance).
+Then reference it from each protected resource.
+
 ```elixir
 defmodule MyApp.Charge do
   use Ash.Resource,
@@ -114,6 +117,8 @@ defmodule MyApp.Charge do
   end
 
   onetime do
+    install MyApp.Onetime
+
     protect :charge do
       strategy :idempotency
       scope([{:static, "charge"}, {:attribute, :account_id}])

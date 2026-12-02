@@ -24,6 +24,7 @@ alias AshOnetime.Transaction
 MyApp.Repo.transaction(fn ->
   options = [
     operation: {MyApp.Management, :execute},
+    install: MyApp.Onetime,
     partition: tenant_id,
     scope: principal_id,
     key: idempotency_key,
@@ -74,6 +75,7 @@ returning bytes.
 :ok =
   AshOnetime.Transaction.nonce(MyApp.Repo,
     operation: {MyApp.Management, :signed_request_nonce},
+    install: MyApp.Onetime,
     partition: tenant_id,
     scope: credential_id,
     key: nonce,

@@ -101,17 +101,21 @@ defmodule AshOnetime.Token do
   Its signature must be 32 bytes for HMAC-SHA256 or 64 bytes for pure Ed25519.
   The canonical envelope and `ash_onetime.` prefix are unchanged (ADR-0008).
   """
-  @spec sign(t(), module(), term()) :: result(binary())
-  def sign(%__MODULE__{} = token, custody, custody_context) when is_atom(custody) do
-    with :ok <- validate_token(token),
+  @spec sign(t(), module(), keyword()) :: result(binary())
+  def sign(%__MODULE__{} = token, custody, options) when is_atom(custody) do
+    with true <- Keyword.keyword?(options) and Keyword.keys(options) in [[], [:custody_context]],
+         :ok <- validate_token(token),
          {:ok, body} <- token_body(token),
          {:ok, body_bytes} <- Canonical.encode(body),
          # rule:signature
-         {:ok, signature} <- custody_sign(custody, token, body_bytes, custody_context),
+         {:ok, signature} <- custody_sign(custody, token, body_bytes, options[:custody_context]),
          {:ok, envelope} <- Canonical.encode(%{"body" => body, "signature" => signature}),
          encoded = @prefix <> Base.url_encode64(envelope, padding: false),
          :ok <- check_token_size(encoded) do
       {:ok, encoded}
+    else
+      false -> {:error, Error.new(:invalid_options, "signing options are invalid")}
+      {:error, %Error{} = error} -> {:error, error}
     end
   end
 
@@ -282,18 +286,20 @@ defmodule AshOnetime.Token do
     with {:ok, max_age} <- fetch_non_negative_integer(options, :max_age),
          {:ok, skew} <- optional_non_negative_integer(options, :skew, 0),
          {:ok, evaluated_at} <- evaluated_at(options),
-         :ok <- Window.validate(token.issued_at, token.expires_at, evaluated_at, max_age, skew) do
+         :ok <-
+           Window.validate_detailed(token.issued_at, token.expires_at, evaluated_at, max_age, skew) do
       :ok
     else
       {:error, %Error{} = error} -> {:error, error}
       {:error, :invalid} -> {:error, Error.new(:invalid_window, "token time window is invalid")}
+      {:error, :outside_window} -> {:error, Callback.error(:outside_window)}
     end
   end
 
   defp issued_at(options) do
     case Keyword.fetch(options, :issued_at) do
       {:ok, value} -> validate_datetime(value, :invalid_issued_at)
-      :error -> trusted_now(Keyword.get(options, :clock, Clock), :invalid_issued_at)
+      :error -> trusted_now(Keyword.get(options, :clock, Clock), :clock_fault)
     end
   end
 
@@ -307,7 +313,7 @@ defmodule AshOnetime.Token do
 
   if @allow_clock_override do
     defp verification_clock(options) do
-      trusted_now(Keyword.get(options, :clock, Clock), :invalid_evaluated_at)
+      trusted_now(Keyword.get(options, :clock, Clock), :clock_fault)
     end
   else
     defp verification_clock(options) do
@@ -322,7 +328,7 @@ defmodule AshOnetime.Token do
            )}
 
         :error ->
-          trusted_now(Clock, :invalid_evaluated_at)
+          trusted_now(Clock, :clock_fault)
       end
     end
   end

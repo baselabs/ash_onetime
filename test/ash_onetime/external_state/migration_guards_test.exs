@@ -8,6 +8,7 @@ for partitioning <- [nil, 2] do
               "Claims#{partitioning || "Plain"}"
             ) do
     use AshOnetime.Test.ExternalStateCase, async: false
+    alias AshOnetime.Test.Migration
     alias AshOnetime.Test.{SchemaFixture, ShippedMigrations}
     alias Mix.Tasks.AshOnetime.Gen.Migrations, as: Generator
     @moduletag hash_partitions: partitioning
@@ -42,7 +43,7 @@ for partitioning <- [nil, 2] do
         hold = Generator.render_operation_hold_upgrade(Repo, [])
         logical = Generator.render_logical_partition_upgrade(Repo, [])
         external = Generator.render_external_state_upgrade(Repo, [])
-        maintenance = Generator.render_maintenance_upgrade(Repo, maintenance_role: c.maintainer)
+        maintenance = Generator.render_maintenance_upgrade(Repo, maintenance_role: Migration.role_config(c.maintainer))
 
         action =
           if @rule == "operation-hold-rollback-unresolved" do

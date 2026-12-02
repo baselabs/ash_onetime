@@ -1,7 +1,6 @@
 DECLARE
   deleted_count bigint;
   previous_setting text := current_setting('ash_onetime.maintenance', true);
-  policy_error text;
 BEGIN
   IF batch_size IS NULL OR batch_size < 1 OR batch_size > 10000 THEN
     -- rule:cleanup-nonce-arguments

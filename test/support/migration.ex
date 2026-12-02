@@ -45,6 +45,13 @@ defmodule AshOnetime.Test.Migration do
     end
   end
 
+  def role_config(role) do
+    key = :"test_maintenance_role_#{System.unique_integer([:positive])}"
+    Application.put_env(:ash_onetime, key, role)
+    ExUnit.Callbacks.on_exit(fn -> Application.delete_env(:ash_onetime, key) end)
+    {:config, :ash_onetime, key}
+  end
+
   def install_generated!(options \\ []) do
     unique = Ecto.UUID.generate() |> String.replace("-", "")
     schema = "ash_onetime_test_#{unique}"

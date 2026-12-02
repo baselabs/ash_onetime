@@ -195,7 +195,10 @@ defmodule AshOnetime.Response do
   end
 
   defp safe_encode(codec, value, contract) do
-    codec.encode(value, contract, contract.codec_opts)
+    case codec.encode(value, contract, contract.codec_opts) do
+      {:ok, _, _} = encoded -> encoded
+      _ -> {:error, Error.new(:response_codec_failed, "response codec failed")}
+    end
   rescue
     _exception -> {:error, Error.new(:response_codec_failed, "response codec failed")}
   catch
@@ -203,7 +206,10 @@ defmodule AshOnetime.Response do
   end
 
   defp safe_decode(codec, raw_tag, payload, contract) do
-    codec.decode(raw_tag, payload, contract, contract.codec_opts)
+    case codec.decode(raw_tag, payload, contract, contract.codec_opts) do
+      {:ok, _} = decoded -> decoded
+      _ -> {:error, Error.new(:response_codec_failed, "response codec failed")}
+    end
   rescue
     _exception -> {:error, Error.new(:response_codec_failed, "response codec failed")}
   catch

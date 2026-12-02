@@ -189,6 +189,17 @@ All notable changes to this project are documented in this file.
   name the real `:fingerprint_too_large` error shape.
 
 
+- `AshOnetime.Install` binds admission to a supervised Repo and schema registration.
+  `AshOnetime.Maintenance` runs the four steps with one budget and reports readiness.
+  Admission returns `:maintenance_undeclared`, `:install_mismatch`, `:maintenance_overdue`
+  or `:maintenance_unverified` when the install and its database verdict cannot admit work.
+- `mix ash_onetime.maintain` and `AshOnetime.Oban.MaintenanceWorker` replace the prune,
+  reap and roll-partitions Mix tasks and the three former Oban workers. The live doctor
+  reads the install verdict. Migration role settings resolve at migration time from
+  configuration references. The literal role flag and the zero partition limit are removed.
+- `AshOnetime.Error.category/1` and `http_status/1` expose the closed error catalog.
+  `:outside_window` describes a well-formed proof outside the window. `:clock_fault` describes
+  a trusted clock fault. `:lock_unavailable` is unavailable (503).
 - Maintenance audits EXECUTE in its dedicated routine schema and refuses SET-only
   access to MAINTAIN holders. Upgrades always compare existing tables against a fresh
   reference, including when old package routines have been dropped.
@@ -199,7 +210,7 @@ All notable changes to this project are documented in this file.
 - The roll recovers up to 24 historical and forward months per call from `_default`,
   preserves rows and FORCE flags, and resets every new child's table and column grants.
   `ash_onetime.gen.roll_forward` is removed; the roll performs recovery.
-- `ash_onetime.gen.migrations --maintenance --maintenance-role ROLE` generates the
+- `ash_onetime.gen.migrations --maintenance --role-config OTP_APP:KEY` generates the
   upgrade after operation holds. Exact relation shapes use stored node trees captured from
   package DDL on the same PostgreSQL server. Package routines are checked by identity and
   definition digest. Recursive locks precede checks; effective MAINTAIN is refused.

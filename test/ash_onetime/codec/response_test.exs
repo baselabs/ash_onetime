@@ -11,6 +11,31 @@ defmodule AshOnetime.Codec.ResponseTest do
   alias AshOnetime.Test.{FixedEmptyCodec, LongTagCodec, StoreClassifier}
   alias AshOnetime.Test.ResultExamples.Account
 
+  defmodule RefusingCodec do
+    def format_tag, do: "refusing"
+
+    def encode(_value, _contract, opts) do
+      if opts[:phase] == :encode, do: error(), else: {:ok, format_tag(), <<>>}
+    end
+
+    def decode(_tag, _payload, _contract, _opts), do: error()
+
+    defp error do
+      {:error, %AshOnetime.Error{code: :unexpected_codec_error, message: "private", details: %{}}}
+    end
+  end
+
+  test "response codec failures contain callback codes and diagnostics" do
+    for phase <- [:encode, :decode] do
+      contract = contract!(:nullable_result, RefusingCodec, phase: phase)
+
+      assert {:error, %Error{code: :response_codec_failed, details: %{}} = error} =
+               Response.encode("value", contract, [])
+
+      refute error.message =~ "private"
+    end
+  end
+
   @fixed_nullable_binding "ao:fixed-empty:qOrwDE5KM8cy6ap184HN_WWByO6f3n_UOFGOz-ik3Sc"
 
   test "fixed custom zero-byte codec is contract-bound on first result and replay" do

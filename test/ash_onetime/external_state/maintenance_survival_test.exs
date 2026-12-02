@@ -89,7 +89,7 @@ for partitioning <- [nil, 2] do
       maintenance_target = %{target(c) | dynamic_repo: c.maintainer_repo}
 
       assert {:ok, %{responses_expired: 1, idempotency: 0, nonce: 0}} =
-               Postgres.cleanup(maintenance_target, 100, 0)
+               Postgres.cleanup(maintenance_target, 100, 1)
 
       assert scalar(
                c.runtime_repo,

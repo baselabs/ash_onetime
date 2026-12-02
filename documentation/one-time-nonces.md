@@ -83,6 +83,7 @@ trusted module implementing `AshOnetime.Clock` (`AshOnetime.Clock` uses UTC time
 ```elixir
 options = [
   operation: {MyApp.Gateway, :invoke},
+  install: MyApp.Onetime,
   partition: tenant_id,
   scope: principal_id,
   key: nonce,

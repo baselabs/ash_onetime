@@ -61,6 +61,20 @@ defmodule AshOnetimeDemo.Repo do
 end
 
 {:ok, _} = AshOnetimeDemo.Repo.start_link()
+
+defmodule AshOnetimeDemo.Onetime do
+  use AshOnetime.Install, otp_app: :ash_onetime_demo
+
+  install do
+    repo AshOnetimeDemo.Repo
+    prefixes {Application, :fetch_env!, [:ash_onetime_demo, :prefixes]}
+    maintenance_role {:config, :ash_onetime_demo, :maintenance_role}
+  end
+
+  maintenance do
+    runner :external
+  end
+end
 ```
 
 ```elixir
@@ -156,6 +170,8 @@ defmodule AshOnetimeDemo.Redeemable do
   end
 
   onetime do
+    install AshOnetimeDemo.Onetime
+
     protect :redeem do
       strategy :one_time_nonce
       scope([{:static, "redeem"}])
@@ -198,6 +214,11 @@ version = String.to_integer(timestamp)
 
 SQL.query!(Repo, ~s{CREATE SCHEMA "#{schema}"}, [])
 :ok = Ecto.Migrator.up(Repo, version, module, prefix: schema, log: false)
+
+%{rows: [[maintenance_role]]} = SQL.query!(Repo, "SELECT current_user", [])
+Application.put_env(:ash_onetime_demo, :maintenance_role, maintenance_role)
+Application.put_env(:ash_onetime_demo, :prefixes, [schema])
+{:ok, maintenance} = AshOnetime.Install.start_link(AshOnetimeDemo.Onetime)
 
 # The business resource table (the redeemable has only an id; the nonce action is a generic
 # action with no row, but the resource still needs its table for read defaults).
@@ -346,6 +367,8 @@ defmodule AshOnetimeDemo.RedeemableFail do
   end
 
   onetime do
+    install AshOnetimeDemo.Onetime
+
     protect :redeem_fail do
       strategy :one_time_nonce
       scope([{:static, "redeem_fail"}])
@@ -407,6 +430,7 @@ while any remain. See the [rollback guide](https://hexdocs.pm/ash_onetime/upgrad
 
 ```elixir
 :ok = Ecto.Migrator.down(Repo, version, module, prefix: schema, log: false)
+:ok = GenServer.stop(maintenance)
 SQL.query!(Repo, ~s{DROP SCHEMA IF EXISTS "#{schema}" CASCADE}, [])
 File.rm_rf!(temp)
 :ok

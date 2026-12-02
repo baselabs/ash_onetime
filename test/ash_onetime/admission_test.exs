@@ -134,6 +134,7 @@ defmodule AshOnetime.AdmissionTest do
       )
 
     target = %Postgres.Target{
+      install: nil,
       repo_module: AshOnetime.Test.Repo,
       dynamic_repo: AshOnetime.Test.Repo,
       logical_partition: "tenant-a"
@@ -821,6 +822,7 @@ defmodule AshOnetime.AdmissionTest do
       action: Keyword.get(opts, :action, :charge),
       request: request,
       target: %Postgres.Target{
+        install: nil,
         repo_module: AshOnetime.Test.Repo,
         dynamic_repo: AshOnetime.Test.Repo,
         logical_partition: "tenant-a"

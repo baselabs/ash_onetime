@@ -4,7 +4,6 @@ DECLARE
   reap_before timestamptz;
   previous_setting text := current_setting('ash_onetime.maintenance', true);
   previous_reap text := current_setting('ash_onetime.reap_before', true);
-  policy_error text;
 BEGIN
   IF batch_size IS NULL OR batch_size < 1 OR batch_size > 10000 THEN
     -- rule:reap-batch-arguments

@@ -144,7 +144,7 @@ defmodule AshOnetime.OptionalMatrix do
     actual = %{
       cache: Code.ensure_loaded?(AshOnetime.Cache.None),
       plug: Code.ensure_loaded?(AshOnetime.Plug),
-      oban: Code.ensure_loaded?(AshOnetime.Oban.CleanupWorker),
+      oban: Code.ensure_loaded?(AshOnetime.Oban.MaintenanceWorker),
       igniter:
         Code.ensure_loaded?(Mix.Tasks.AshOnetime.Install) and
           function_exported?(Mix.Tasks.AshOnetime.Install, :igniter, 1)

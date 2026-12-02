@@ -7,6 +7,7 @@ defmodule AshOnetime.Test.LogicalReplicationCase do
   use ExUnit.CaseTemplate
   import ExUnit.Assertions
   alias AshOnetime.Store.Postgres
+  alias AshOnetime.Test.Migration
   alias AshOnetime.Test.ExitBoundary.Diagnostics
   alias AshOnetime.Test.{Repo, ShippedMigrations}
   alias Ecto.Adapters.SQL
@@ -196,7 +197,7 @@ defmodule AshOnetime.Test.LogicalReplicationCase do
           installation,
           1,
           Generator.render(Repo,
-            maintenance_role: maintainer,
+            maintenance_role: Migration.role_config(maintainer),
             hash_partitions: c[:hash_partitions]
           )
         )

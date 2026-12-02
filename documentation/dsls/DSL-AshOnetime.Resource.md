@@ -25,6 +25,14 @@ Protect effectful Ash actions with explicit keyed-effect semantics.
 
 
 
+### Options
+
+| Name | Type | Default | Docs |
+|------|------|---------|------|
+| [`install`](#onetime-install){: #onetime-install } | `atom` |  | Supervised AshOnetime.Install for this resource's store. |
+
+
+
 ### onetime.protect
 ```elixir
 protect action

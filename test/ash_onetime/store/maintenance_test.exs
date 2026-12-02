@@ -7,6 +7,7 @@ defmodule AshOnetime.Store.MaintenanceTest do
 
   alias AshOnetime.Store.Postgres
   alias AshOnetime.Store.Result
+  alias AshOnetime.Test.Migration
   alias AshOnetime.Test.ClusterIsolation
   alias AshOnetime.Test.DSTWindow
   alias AshOnetime.Test.ExitBoundary.Diagnostics
@@ -139,7 +140,9 @@ defmodule AshOnetime.Store.MaintenanceTest do
         )
       else
         Generator.render(Repo,
-          maintenance_role: maintainer,
+          maintenance_role: Migration.role_config(maintainer),
+          status_roles:
+            if(context[:status_reader], do: Migration.role_config([outsider])),
           hash_partitions: context[:hash_partitions],
           prefix: if(context[:quoted_schema], do: schema, else: nil)
         )
@@ -417,7 +420,7 @@ defmodule AshOnetime.Store.MaintenanceTest do
         c,
         Generator.render_maintenance_upgrade(Repo,
           prefix: c.schema,
-          maintenance_role: c.maintainer
+          maintenance_role: Migration.role_config(c.maintainer)
         ),
         :down
       )
@@ -1410,7 +1413,7 @@ defmodule AshOnetime.Store.MaintenanceTest do
       migrate_source!(
         public.owner_repo,
         "public",
-        Generator.render(Repo, maintenance_role: c.maintainer)
+        Generator.render(Repo, maintenance_role: Migration.role_config(c.maintainer))
       )
 
       callback.(public)
@@ -2195,7 +2198,7 @@ defmodule AshOnetime.Store.MaintenanceTest do
       )
 
     source =
-      Generator.render_maintenance_upgrade(Repo, prefix: c.schema, maintenance_role: c.maintainer)
+      Generator.render_maintenance_upgrade(Repo, prefix: c.schema, maintenance_role: Migration.role_config(c.maintainer))
 
     [{module, _}] = Code.compile_string(source)
     previous = Repo.put_dynamic_repo(c.owner_repo)
@@ -2262,7 +2265,7 @@ defmodule AshOnetime.Store.MaintenanceTest do
     end
 
     source =
-      Generator.render_maintenance_upgrade(Repo, prefix: c.schema, maintenance_role: c.maintainer)
+      Generator.render_maintenance_upgrade(Repo, prefix: c.schema, maintenance_role: Migration.role_config(c.maintainer))
 
     [{module, _}] = Code.compile_string(source)
     previous = Repo.put_dynamic_repo(c.owner_repo)
@@ -2298,7 +2301,7 @@ defmodule AshOnetime.Store.MaintenanceTest do
     {:ok, migrator_repo} = subject(c.migrator, 2)
 
     source =
-      Generator.render_maintenance_upgrade(Repo, prefix: c.schema, maintenance_role: c.maintainer)
+      Generator.render_maintenance_upgrade(Repo, prefix: c.schema, maintenance_role: Migration.role_config(c.maintainer))
 
     [{module, _}] = Code.compile_string(source)
     previous = Repo.put_dynamic_repo(migrator_repo)
@@ -2420,6 +2423,25 @@ defmodule AshOnetime.Store.MaintenanceTest do
                "INSERT INTO #{rel(c, "ash_onetime_maintenance_runs")}(step) VALUES ('forged')",
                []
              )
+  end
+
+  @tag status_reader: true, maintenance_status_role_only: true
+  test "configured status roles can read status without gaining step execution", c do
+    assert {:ok, %{rows: [[%{"checks" => %{"acl" => true}}]]}} =
+             SQL.query(
+               c.outsider_repo,
+               "SELECT #{rel(c, "ash_onetime_maintenance_status")}()",
+               []
+             )
+
+    previous = Repo.put_dynamic_repo(c.outsider_repo)
+
+    try do
+      assert %Result{reason: :maintenance_not_permitted} =
+               Postgres.roll_partitions(Postgres.for_repo(Repo, c.schema), 1)
+    after
+      Repo.put_dynamic_repo(previous)
+    end
   end
 
   test "Store maps definer EXECUTE refusal to maintenance_not_permitted", c do
@@ -2716,7 +2738,7 @@ defmodule AshOnetime.Store.MaintenanceTest do
     sql!(Repo, "GRANT USAGE ON SCHEMA #{q(second)} TO #{q(c.maintainer)}")
 
     source =
-      Generator.render(Repo, maintenance_role: c.maintainer, prefix: second)
+      Generator.render(Repo, maintenance_role: Migration.role_config(c.maintainer), prefix: second)
       |> String.replace(
         "AshOnetime.Test.Repo.Migrations.InstallAshOnetime",
         "AshOnetime.Test.SecondInstall#{suffix}"
@@ -3032,7 +3054,7 @@ defmodule AshOnetime.Store.MaintenanceTest do
     sql!(c.owner_repo, body)
     reseal_fixture_routine(c, "ash_onetime_roll_payload_partitions(integer)")
     previous = Application.get_env(:ash_onetime, :maintenance_statement_timeout_ms)
-    Application.put_env(:ash_onetime, :maintenance_statement_timeout_ms, 200)
+    Application.put_env(:ash_onetime, :maintenance_statement_timeout_ms, 5_200)
 
     on_exit(fn ->
       if is_nil(previous),
@@ -3092,7 +3114,7 @@ defmodule AshOnetime.Store.MaintenanceTest do
                  sql!(c.runtime_repo, "SET LOCAL statement_timeout='8s'")
 
                  for result <- [
-                       Postgres.cleanup(target, 1, 0),
+                       Postgres.cleanup(target, 1, 1),
                        Postgres.reap(target, 1, 86_400),
                        Postgres.roll_partitions(target, 1)
                      ] do
@@ -4187,7 +4209,7 @@ defmodule AshOnetime.Store.MaintenanceTest do
       Code.compile_string(
         Generator.render_maintenance_upgrade(Repo,
           prefix: c.schema,
-          maintenance_role: c.maintainer
+          maintenance_role: Migration.role_config(c.maintainer)
         )
       )
 

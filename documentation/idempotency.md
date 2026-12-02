@@ -59,6 +59,8 @@ defmodule MyApp.ApiKeys.Secret do
 end
 
 onetime do
+  install MyApp.Onetime
+
   protect :issue do
     strategy :idempotency
     scope [{:static, "api-key"}]

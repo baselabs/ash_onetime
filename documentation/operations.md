@@ -6,44 +6,83 @@ SPDX-License-Identifier: MIT
 
 # Operations
 
-Generate the PostgreSQL installation through Igniter or the deterministic Mix task:
+This guide covers the install declaration, recurring maintenance, and the operational
+checks for an AshOnetime store. Apply the [upgrade sequence](upgrading.md#database-maintenance-upgrade)
+before supervising an existing store.
+
+## Install and schedule maintenance
+
+Generate and migrate the store. Set the role references to the OTP application and
+configuration keys used by your deployment.
 
 ```sh
-mix igniter.install ash_onetime --repo MyApp.Repo
-mix ash_onetime.gen.migrations --repo MyApp.Repo
+mix ash_onetime.gen.migrations --repo MyApp.Repo --role-config my_app:maintenance_role --status-role-config my_app:status_roles
 mix ecto.migrate
 ```
 
-Existing 1.0 installations must add the logical-partition key before using
-`AshOnetime.Transaction`:
+Declare the Repo, schema, and the same role references in an install module.
 
-```sh
-mix ash_onetime.gen.logical_partitions --repo MyApp.Repo
-mix ecto.migrate
+```elixir
+defmodule MyApp.Onetime do
+  use AshOnetime.Install, otp_app: :my_app
+
+  install do
+    repo MyApp.Repo
+    prefix "public"
+    maintenance_role {:config, :my_app, :maintenance_role}
+    status_roles {:config, :my_app, :status_roles}
+  end
+
+  maintenance do
+    runner :external
+  end
+end
 ```
 
-The generated migration backfills existing claims and payloads into the exact `global`
-partition, then widens collision authority to include `logical_partition`. Its down migration
-refuses while any non-global row exists; distinct tenant authorities are never merged during
-rollback. Generate and apply it once per installation/prefix family before transaction-owned
-callers admit non-global work.
+Add `MyApp.Onetime` after `MyApp.Repo` in your supervision tree. Declare
+`install MyApp.Onetime` in each protected resource's `onetime` block. Pass
+`install: MyApp.Onetime` to `AshOnetime.Transaction.idempotency/2` and
+`AshOnetime.Transaction.nonce/2`. A context-multitenant resource uses its tenant's
+schema. For multiple schemas, declare `prefixes {Module, :function, []}` in place of
+`prefix`, and call `AshOnetime.Install.refresh(MyApp.Onetime)` after adding a schema.
 
-The migration creates authoritative idempotency claims, nonce claims, response payload
-partitions, collision constraints, cleanup functions, and deletion guards. Claim parents may
-be unpartitioned or hash-partitioned by `operation_hash`; response payloads use date
-partitions plus a default partition. All identifiers are quoted and every operation keeps the
-operation hash in its logical key.
-
-Run bounded cleanup manually or with the optional Oban worker:
+Use one command from a job scheduler, or call `AshOnetime.Maintenance.run(MyApp.Onetime)`
+from your release.
 
 ```sh
-mix ash_onetime.prune --repo MyApp.Repo --batch-size 500
+mix ash_onetime.maintain --install MyApp.Onetime
+mix ash_onetime.doctor --live --install MyApp.Onetime
 ```
 
-Cleanup deletes only unheld claims strictly past their replay/retention horizon, keeps processing
-external recovery points, removes response bytes atomically with completed claims, and drops
-only empty expired payload partitions after obtaining the required lock. Batch size and
-prefix are explicit. Schedule `AshOnetime.Oban.CleanupWorker` only if Oban is installed.
+For Oban, declare `runner :oban` and start the configured `oban_instance` before the install.
+Use `AshOnetime.Oban.config([MyApp.Onetime], oban_config)` on scheduling nodes. Any node
+that can lead needs the install's cron entry. A queue-only or web-only node uses
+`peer: false`. Check the production configuration with
+`AshOnetime.Test.assert_maintenance_configured(MyApp.Onetime, oban_config)`.
+
+| Setting | Default and rule |
+|---|---|
+| Claim retention | Per protected action or Transaction call. Response retention follows the claim unless the action declares an earlier response expiry. |
+| `every` | One hour. Oban requires a cadence representable by a static cron expression. |
+| `overdue_after` | Twice `every`. A missed or falling-behind step affects readiness. |
+| `refuse_after` | Seven days. Must exceed `overdue_after`. |
+| `months_ahead` | Six months, within 1 to 24. Roll fills forward months and recovers rows from `_default`. |
+| `minimum_window` | Readiness requires contiguous coverage through one calendar month after the overdue horizon. The setting can raise that floor. |
+| `batch_size` | 500 rows per routine, within 1 to 10,000. |
+| `partition_limit` | Eight partitions per pass, within 1 to 128. |
+| `reap_after` | Seven days, with a one-day minimum. Size it above legitimate local processing. |
+| Prune lock budget | 2,000 ms. Set `:partition_prune_lock_timeout_ms` in the package configuration. |
+| `timeout:` | Milliseconds for a full run or status read. Defaults to `:maintenance_statement_timeout_ms` (60,000 ms). The server bound is the remaining budget minus 5,000 ms. |
+
+A pass rolls, cleans up, reaps, and prunes, in that order. Each step has its own
+transaction. The report lists counts, refusals, and duration per step and schema.
+`:prefixes` and `:steps` select subsets for operator runs. Check readiness with
+`AshOnetime.Maintenance.status/1` or `AshOnetime.Maintenance.ready?/1`.
+
+Status uses the database's last success or installation time. Admission refuses after
+`refuse_after` or when coverage falls below one calendar month ahead. A failed read keeps the
+last verified status through its earliest deadline. After that, admission returns
+`:maintenance_unverified`.
 
 ### Operation holds
 
@@ -102,90 +141,16 @@ operations through authoritative peer recovery.
 one-day floor, past its retention deadline and unheld. The DELETE guard enforces the same
 conditions. Size the horizon above legitimate local transaction lifetimes.
 
-Run the reaper manually or with the optional Oban worker, mirroring cleanup:
-
-```sh
-mix ash_onetime.reap --repo MyApp.Repo --abandonment-seconds 1209600
-```
-
-`--abandonment-seconds` defaults to 604800 (7 days) and must be at least the 86400-second (1 day)
-floor; `--batch-size` defaults to 500. Schedule `AshOnetime.Oban.ReapWorker` only if Oban is
-installed, on its own far slower cadence than `AshOnetime.Oban.CleanupWorker`. Before reaping,
-observe the backlog with `AshOnetime.Store.processing_backlog(target)`, which returns
-`{:ok, %{processing_count: n, oldest_age_seconds: seconds}}` (`oldest_age_seconds` is `nil` when
-no recovery points are in flight) — watch it grow to detect abandonment accumulation and to size
-the abandonment horizon above the oldest legitimate in-flight local claim. Existing
-installations apply both mandatory 2.0 upgrades before maintenance; see [upgrading](upgrading.md).
-The external-state upgrade installs the shared guards and state transactionally.
+Each pass reaps eligible local processing claims. Use the status backlog to detect
+growth and set `reap_after` above the longest legitimate local operation. The
+[maintenance reference](maintenance.md) lists the eligibility rules.
 
 ### Forward response partitions
 
-The payload table is range-partitioned by month. Fresh migrations calculate the window
-from the transaction's current month. Cleanup deletes expired claims and their payloads;
-prune drops only expired, empty named partitions and never drops `_default`.
-
-After the maintenance upgrade, the runtime role calls owner-owned functions through its
-declared maintenance role. The roll creates forward months and recovers historical months
-whose rows are in `_default`, with at most 24 total months created per call:
-
-```sh
-mix ash_onetime.roll_partitions --repo MyApp.Repo --months 6
-```
-
-The roll serializes by the payload parent's OID. Recovery moves every payload column without
-changing claim locators, attaches the new child, copies policies and flags, and explicitly
-restores `_default`'s FORCE flag. Every created child is owner-only, including column grants
-and grant options. Runtime queries use the parent. A failed recovery leaves all rows,
-partitions, flags, ACLs, and step records unchanged.
-
-There is no separate `ash_onetime.gen.roll_forward` task. A subsequent roll repairs missed
-months, including past months. Schedule it ahead of the retention horizon and inspect the
-per-schema `ash_onetime_maintenance_status()` facts for coverage and `_default` backlog.
-
-**Worker backoff and discard alert.** Each Oban worker (`CleanupWorker`, `PartitionWorker`,
-`ReapWorker`) declares a bounded, jittered `backoff/1` (`30 × attempt + :rand.uniform(30) − 1`,
-capped at 120 s) instead of Oban's default (`15 + 2^attempt` seconds with 0–10% jitter, which
-spaces attempts 1→3 roughly 36–40 s apart). The custom shape suits DDL-class retries: a
-transient failure — lock contention, a slow query, momentary checkout pressure — retries after
-30–90 s, giving a still-holding contender time to finish (a failed roll returns fast under its
-own 5 s `lock_timeout`); the wide jitter decorrelates simultaneous failures, and the cap bounds
-the delay however far `max_attempts` is raised (ADR-0005). A job that exhausts its 3 attempts
-is discarded. A discarded `CleanupWorker` delays retention itself (claim cleanup deletes
-expired payloads); a discarded `PartitionWorker` routes new payloads to `_default`, which is
-emptied at retention but never reclaimed as a table. **Alert on discarded jobs:**
-
-```sql
-SELECT queue, attempt, max_attempts, inserted_at, discarded_at
-FROM oban_jobs
-WHERE state = 'discarded' AND queue IN ('ash_onetime_cleanup', 'ash_onetime_reap', 'ash_onetime_partitions')
-  AND discarded_at > now() - interval '24 hours';
-```
-
-A discarded `PartitionWorker` is the signal to rerun `mix ash_onetime.roll_partitions`; its
-historical recovery is idempotent. A rising discard rate on any of the three queues is contention — inspect
-`pg_stat_activity` for lock waits during the worker's window and consider raising the pool or
-scheduling the worker off-peak.
-
-#### Upgrade check
-
-**Stuck `available` jobs — the unconfigured-queue hazard.** `PartitionWorker`
-runs on a dedicated `:ash_onetime_partitions` queue (separate from cleanup). If you upgrade
-without adding `:ash_onetime_partitions` to your Oban `queues` config, jobs are enqueued but
-never executed — forward partition creation silently stalls and payloads past the install
-window route to `_default` (still deleted at retention, never reclaimed as a table), with
-NOTHING discarded (so the discard alert above stays green). Alert on stuck-available jobs:
-
-```sql
-SELECT queue, count(*) AS stuck, min(inserted_at) AS oldest
-FROM oban_jobs
-WHERE state = 'available' AND queue = 'ash_onetime_partitions'
-  AND inserted_at < now() - interval '1 hour'
-GROUP BY queue;
-```
-
-A nonzero `stuck` (or `oldest` older than your roll cadence) means the queue is not configured
-or its concurrency is zero — add `queues: [ash_onetime_partitions: 1]` (or higher) to your Oban
-config. A healthy install shows zero stuck rows.
+The payload table uses calendar-month partitions and a default partition. The roll recovers
+rows from `_default` and creates forward months, up to 24 months per call. It preserves
+claim locators, copies parent policies and flags, and restores the FORCE flag on
+`_default`. New children carry only owner privileges, including their column ACLs.
 
 A context-multitenant tenant prefix must be 1..63 bytes — PostgreSQL truncates identifiers at
 63 bytes (NAMEDATALEN), so a longer prefix could route two tenants to the same schema. Both
@@ -267,62 +232,25 @@ ordered rollback, then stop callers and maintenance. If a decision remains ambig
 retain its recovery point and postpone removal of its protection. Address sustained
 `outcome_unrecorded` by checking worker connections, lock waits and consumer policies.
 
-For abandoned local claims, run the bounded reaper above the longest legitimate local
-transaction lifetime:
+For local processing backlog, check the install's `reap_after` against its longest
+legitimate local operation. Run the install pass and confirm the eligible backlog clears.
 
-```sh
-mix ash_onetime.reap --repo MyApp.Repo --abandonment-seconds 1209600 --batch-size 500
-```
+### Discarded maintenance jobs
 
-The default is seven days and the minimum is one day. Schedule
-`AshOnetime.Oban.ReapWorker` independently from cleanup. The reaper excludes external claims
-regardless of the chosen horizon. See [maintenance](maintenance.md) for eligibility by path.
-
-### partition-discard-detected — a PartitionWorker exhausted its retries
-
-**Symptom.** A discarded `PartitionWorker` job on the `ash_onetime_partitions` queue. New
-payloads route to `_default` until a roll succeeds. Claim cleanup still deletes them at
-retention, but that month can no longer be reclaimed as a whole table (ADR-0001). The bounded jittered backoff (ADR-0005) retries transient failures within minutes,
-so a discard means a persistent failure (a malformed argument, an unresolvable repo, a DDL
-error) — not a transient stall.
-
-**Diagnose.** Alert on discarded jobs:
+Alert when retries are exhausted on the maintenance queue.
 
 ```sql
 SELECT queue, attempt, max_attempts, inserted_at, discarded_at, args
 FROM oban_jobs
-WHERE state = 'discarded' AND queue = 'ash_onetime_partitions'
+WHERE state = 'discarded' AND queue = 'ash_onetime_maintenance'
   AND discarded_at > now() - interval '24 hours'
 ORDER BY discarded_at DESC;
 ```
 
-Count payloads stranded in `_default` (replace `:prefix` as above):
-
-```sql
-SELECT count(*) AS stranded_payloads
-FROM ":prefix".ash_onetime_response_payloads_default;
-```
-
-The `_default` partition is created at install and always exists — counting partitions
-cannot detect a lapsed window. A non-zero row count means payloads have routed to
-`_default` because the forward window lapsed. Read the trend asymmetrically: a GROWING
-count means the window is still lapsed (rows only enter `_default` while it is). A
-shrinking or steady count does not prove repair — cleanup also deletes past-retention
-payloads from `_default`, so the count can decay while the window is still lapsed. To
-confirm repair, run the idempotent `mix ash_onetime.roll_partitions --repo MyApp.Repo`
-(it creates any missing forward months) and re-check that the count stops growing.
-
-**Remediate.** A discarded `PartitionWorker` triggers the idempotent forward migration, which
-both creates the elapsed+forward partitions AND drains past-retention payloads stranded in
-`_default`:
-
-```sh
-mix ash_onetime.roll_partitions --repo MyApp.Repo --months 18
-```
-
-Then re-schedule the `PartitionWorker` (or cron) ahead of the retention horizon so the window
-does not lapse again. A rising discard rate on the partition or cleanup queues is contention
-— see pool-saturated.
+Run the live doctor for the install and inspect the failed steps, coverage and
+`_default` status. Correct the reported cause, run maintenance, and confirm the
+install is ready. Use the Oban boot check to validate the scheduling node's cron
+configuration.
 
 ### pool-saturated — worker timeouts or checkout failures rising
 
@@ -478,8 +406,8 @@ restore point is in scope for reconciliation.
    claim receives a new key on retry, so the library cannot reconcile it automatically.
 4. Roll the partition window forward: the restored (older) `ash_onetime_response_payloads`
    partition set may have a lapsed forward window — new payloads would route to `_default`
-   and never drop. Run `mix ash_onetime.roll_partitions --repo MyApp.Repo` after the restore
-   and re-check the stranded count as in partition-discard-detected.
+   and never drop. Run `mix ash_onetime.maintain --install MyApp.Onetime` after the restore
+   and re-check the stranded count with the live doctor.
 5. No special cleanup action: `prune`/`reap` continue from the restored state under their
    usual guards; retention horizons rewound with everything else.
 
@@ -619,7 +547,7 @@ Operational notes:
   before locking; a cleanup that finds it taken stops its partition pass and still commits its
   claim cleanup. The owner-owned routine takes the key on behalf of authorized callers.
 - **Successful drops hold their locks until the transaction ends**, and the advisory key with
-  them. `Store.cleanup` owns and commits its transaction after the pass, and refuses nested
+  them. Each maintenance step owns and commits its transaction, and refuses nested
   calls. Direct routine callers must commit promptly.
 - **Why empty months stay attached.** Ordinary short transactions never starve the prune: once
   its lock request is queued, new work queues behind it. Only a lock holder that outlasts the

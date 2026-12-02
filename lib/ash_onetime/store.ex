@@ -135,8 +135,8 @@ defmodule AshOnetime.Store do
   backlog. Counts include only rows visible to the connecting role under row security;
   they are not necessarily installation totals. Returns `{:ok, backlog}` or a store failure.
   """
-  @spec held_backlog(term()) :: {:ok, held_backlog()} | Result.t()
-  def held_backlog(target), do: Postgres.held_backlog(target)
+  @spec held_backlog(term(), keyword()) :: {:ok, held_backlog()} | Result.t()
+  def held_backlog(target, options \\ []), do: Postgres.held_backlog(target, options)
 
   @type processing_backlog :: %{
           processing_count: non_neg_integer(),
@@ -152,8 +152,8 @@ defmodule AshOnetime.Store do
   when there are no processing claims. Returns `{:ok, backlog}` or an `AshOnetime.Store.Result`
   failure.
   """
-  @spec processing_backlog(term()) :: {:ok, processing_backlog()} | Result.t()
-  def processing_backlog(target), do: Postgres.processing_backlog(target)
+  @spec processing_backlog(term(), keyword()) :: {:ok, processing_backlog()} | Result.t()
+  def processing_backlog(target, options \\ []), do: Postgres.processing_backlog(target, options)
 
   @doc """
   Deletes abandoned `processing` idempotency recovery points past an abandonment horizon.
@@ -181,8 +181,8 @@ defmodule AshOnetime.Store do
   @doc """
   Creates the next `months_ahead` monthly `response_payloads` range partitions so payloads
   past the install window land in droppable monthly partitions. Idempotent and
-  concurrency-safe (advisory-locked). Operator-scheduled via `mix ash_onetime.roll_partitions`
-  or `AshOnetime.Oban.PartitionWorker`; without it, payloads route to `_default`, which claim
+  concurrency-safe (advisory-locked). The maintenance pass schedules this step.
+  When coverage lapses, payloads route to `_default`, which claim
   cleanup still empties row by row but which is never reclaimed as a whole table.
 
   Returns `{:ok, %{partitions_created: n}}` or an `AshOnetime.Store.Result` failure.

@@ -1,0 +1,261 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
+defmodule AshOnetime.MaintenanceTest do
+  use ExUnit.Case, async: false
+
+  alias AshOnetime.{Error, Install, Maintenance, Store}
+  alias AshOnetime.Maintenance.{Report, Status}
+  alias AshOnetime.Store.{Postgres, Result}
+  alias AshOnetime.Test.{Repo, StoreCase}
+
+  defmodule Declared do
+    use AshOnetime.Install, otp_app: :ash_onetime
+
+    install do
+      repo Repo
+      prefixes {Application, :fetch_env!, [:ash_onetime, :maintenance_test_prefixes]}
+      maintenance_role {:config, :ash_onetime, :maintenance_test_role}
+    end
+
+    maintenance do
+      runner :external
+    end
+  end
+
+  defmodule Duplicate do
+    use AshOnetime.Install, otp_app: :ash_onetime
+
+    install do
+      repo Repo
+      prefixes {Application, :fetch_env!, [:ash_onetime, :maintenance_test_prefixes]}
+      maintenance_role {:config, :ash_onetime, :maintenance_test_role}
+    end
+
+    maintenance do
+      runner :external
+    end
+  end
+
+  defmodule FastRefresh do
+    use AshOnetime.Install, otp_app: :ash_onetime
+
+    install do
+      repo Repo
+      prefixes {Application, :fetch_env!, [:ash_onetime, :maintenance_test_prefixes]}
+      maintenance_role {:config, :ash_onetime, :maintenance_test_role}
+    end
+
+    maintenance do
+      runner :external
+      every {1, :second}
+      overdue_after {4, :second}
+      refuse_after {12, :second}
+    end
+  end
+
+  defmodule Scheduled do
+    use AshOnetime.Install, otp_app: :ash_onetime
+
+    install do
+      repo Repo
+      prefixes {Application, :fetch_env!, [:ash_onetime, :maintenance_test_prefixes]}
+      maintenance_role {:config, :ash_onetime, :maintenance_test_role}
+    end
+
+    maintenance do
+      runner :oban
+      every {2, :hour}
+    end
+  end
+
+  setup do
+    %{schema: schema} = StoreCase.install_store!()
+    repo = StoreCase.start_unboxed_repo!()
+    previous = Repo.put_dynamic_repo(repo)
+    %{rows: [[role]]} = Ecto.Adapters.SQL.query!(repo, "SELECT current_user", [])
+    Application.put_env(:ash_onetime, :maintenance_test_prefixes, [schema])
+    Application.put_env(:ash_onetime, :maintenance_test_role, role)
+
+    on_exit(fn ->
+      Application.delete_env(:ash_onetime, :maintenance_test_prefixes)
+      Application.delete_env(:ash_onetime, :maintenance_test_role)
+    end)
+
+    on_exit(fn -> Repo.put_dynamic_repo(previous) end)
+    %{schema: schema, repo: repo}
+  end
+
+  test "runs the requested steps in canonical order and reports each with telemetry", c do
+    prefix = c.schema
+    handler = make_ref()
+
+    :ok =
+      :telemetry.attach(handler, [:ash_onetime, :maintenance, :step], fn _, measures, meta, pid ->
+        send(pid, {meta.step, meta.prefix, measures.duration})
+      end, self())
+
+    on_exit(fn -> :telemetry.detach(handler) end)
+
+    assert {:ok, %Report{schemas: [%{prefix: ^prefix, steps: steps}]}} =
+             Maintenance.run(Declared, prefixes: [prefix], steps: [:prune, :cleanup, :roll])
+
+    assert Enum.map(steps, &{&1.step, &1.outcome}) == [roll: :ok, cleanup: :ok, prune: :ok]
+    assert_received {:roll, ^prefix, elapsed} when elapsed >= 0
+    assert_received {:cleanup, ^prefix, _}
+    assert_received {:prune, ^prefix, _}
+    refute_received {:reap, ^prefix, _}
+
+    assert {:error, %Report{error: %Error{code: :invalid_option}, schemas: []}} =
+             Maintenance.run(Declared, steps: [:unknown])
+  end
+
+  test "enumeration errors stop a run and an individual schema failure does not", c do
+    Application.put_env(:ash_onetime, :maintenance_test_prefixes, :invalid)
+
+    assert {:error, %Report{error: %Error{code: :prefix_enumeration_failed}, schemas: []}} =
+             Maintenance.run(Declared)
+
+    prefix = c.schema
+    Application.put_env(:ash_onetime, :maintenance_test_prefixes, ["missing_ledger", prefix])
+
+    assert {:error, %Report{schemas: [missing, healthy]}} =
+             Maintenance.run(Declared, steps: [:reap])
+
+    assert %{prefix: "missing_ledger", steps: [%{outcome: {:error, %Error{}}}]} = missing
+    assert %{prefix: ^prefix, steps: [%{outcome: :ok}]} = healthy
+  end
+
+  @tag :maintenance_budget_floor
+  test "validates the whole-call budget before checkout and refuses nested maintenance", c do
+    target = Postgres.for_repo(Repo, c.schema)
+
+    assert {:error, %Report{error: %Error{code: :invalid_request}}} =
+             Maintenance.run(Declared, timeout: 5_000)
+
+    assert {:error, %Error{code: :invalid_request}} = Maintenance.status(Declared, timeout: 5_000)
+    assert %Result{reason: :invalid_request} = Store.held_backlog(target, timeout: 5_000)
+    assert %Result{reason: :invalid_request} = Store.processing_backlog(target, timeout: 5_000)
+
+    assert {:ok, :nested} =
+             Repo.transaction(fn ->
+               assert {:error, %Report{error: %Error{code: :in_transaction}}} =
+                        Maintenance.run(Declared)
+
+               :nested
+             end)
+  end
+
+  @tag :maintenance_registration
+  test "enforced admission binds the actual Repo instance and a live schema registration", c do
+    Application.put_env(:ash_onetime, :enforce_maintenance, true)
+    on_exit(fn -> Application.put_env(:ash_onetime, :enforce_maintenance, false) end)
+
+    request = StoreCase.idempotency_request("registration")
+    target = Postgres.for_repo(Repo, c.schema)
+    bound = Postgres.for_repo(Repo, c.schema, install: Declared)
+
+    assert %Result{reason: :maintenance_undeclared} = Store.claim(target, request)
+    assert %Result{reason: :maintenance_undeclared} = Postgres.claim_committed(target, request, [])
+    assert %Result{reason: :maintenance_undeclared} = Store.claim_committed(bound, request)
+
+    assert {:ok, pid} = Install.start_link(Declared)
+    on_exit(fn -> if Process.alive?(pid), do: GenServer.stop(pid) end)
+
+    assert {:error, %Error{code: :install_mismatch}} = Install.start_link(Duplicate)
+    assert {:ok, %Status{ready?: true, refused?: false}} = Maintenance.status(Declared)
+    assert Maintenance.ready?(Declared)
+
+    foreign = Postgres.for_repo(Repo, "other_ledger", install: Declared)
+    assert %Result{reason: :install_mismatch} = Postgres.claim(foreign, request)
+
+    Application.put_env(:ash_onetime, :maintenance_test_prefixes, :invalid)
+    assert {:error, %Error{code: :prefix_enumeration_failed}} = Install.refresh(Declared)
+    assert %Result{reason: :not_in_transaction} = Store.claim(bound, request)
+
+    :ok = GenServer.stop(pid)
+    assert %Result{reason: :maintenance_undeclared} = Store.claim(bound, request)
+  end
+
+  @tag :maintenance_verdict_expiry
+  test "refresh registers schema additions and refuses when its last verified verdict expires", c do
+    Application.put_env(:ash_onetime, :enforce_maintenance, true)
+    on_exit(fn -> Application.put_env(:ash_onetime, :enforce_maintenance, false) end)
+    Application.put_env(:ash_onetime, :maintenance_test_prefixes, [])
+
+    target = Postgres.for_repo(Repo, c.schema, install: FastRefresh)
+    request = StoreCase.idempotency_request("refresh")
+    assert {:ok, pid} = Install.start_link(FastRefresh)
+    on_exit(fn -> if Process.alive?(pid), do: GenServer.stop(pid) end)
+
+    assert %Result{reason: :install_mismatch} = Store.claim(target, request)
+
+    Application.put_env(:ash_onetime, :maintenance_test_prefixes, [c.schema])
+
+    Ecto.Adapters.SQL.query!(
+      c.repo,
+      ~s|UPDATE "#{c.schema}".ash_onetime_maintenance_runs SET installed_at = clock_timestamp() - interval '2 seconds' WHERE step = 'install'|,
+      []
+    )
+
+    assert :ok = Install.refresh(FastRefresh)
+    assert %Result{reason: :not_in_transaction} = Store.claim(target, request)
+
+    Application.put_env(:ash_onetime, :maintenance_test_prefixes, :unavailable)
+    assert {:error, %Error{code: :prefix_enumeration_failed}} = Install.refresh(FastRefresh)
+    assert %Result{reason: :not_in_transaction} = Store.claim(target, request)
+
+    [{^pid, {FastRefresh, verdict}}] =
+      Registry.lookup(AshOnetime.Install.Registry, {Repo, c.repo, c.schema})
+
+    Process.sleep(max(verdict.expires_at - System.monotonic_time(:millisecond), 0) + 10)
+    assert %Result{reason: :maintenance_unverified} = Store.claim(target, request)
+  end
+
+  test "readiness and refusal are based on the recorded installation time", c do
+    for {interval, refused?} <- [{"3 hours", false}, {"8 days", true}] do
+      Ecto.Adapters.SQL.query!(
+        c.repo,
+        ~s|UPDATE "#{c.schema}".ash_onetime_maintenance_runs SET installed_at = clock_timestamp() - $1::text::interval WHERE step = 'install'|,
+        [interval]
+      )
+
+      assert {:ok, %Status{ready?: false, refused?: ^refused?, reasons: reasons}} =
+               Maintenance.status(Declared)
+
+      assert :step_overdue in reasons
+    end
+
+    assert {:ok, %Report{}} = Maintenance.run(Declared)
+    assert {:ok, %Status{ready?: true, refused?: false}} = Maintenance.status(Declared)
+  end
+
+  test "Oban merges one schedule and distinguishes scheduler, queue and web nodes" do
+    alias AshOnetime.Oban, as: Scheduling
+    alias AshOnetime.Oban.MaintenanceWorker
+    alias AshOnetime.Test, as: MaintenanceTest
+
+    base = [repo: Repo, queues: [mailer: 3]]
+    config = Scheduling.config([Scheduled, Scheduled, Declared], base)
+    assert config[:queues][:mailer] == 3
+    assert config[:queues][:ash_onetime_maintenance] == 1
+    assert Scheduling.config([Scheduled], config) == config
+    assert :ok = MaintenanceTest.assert_maintenance_configured(Scheduled, config)
+    assert :ok = MaintenanceTest.assert_maintenance_configured(Scheduled, Keyword.put(base, :peer, false))
+
+    assert :ok =
+             MaintenanceTest.assert_maintenance_configured(Scheduled, repo: Repo, peer: false, queues: false)
+
+    assert_raise ArgumentError, ~r/can lead/, fn ->
+      MaintenanceTest.assert_maintenance_configured(Scheduled, base)
+    end
+
+    assert_raise ArgumentError, ~r/must be able to lead/, fn ->
+      MaintenanceTest.assert_maintenance_configured(Scheduled, Keyword.put(config, :peer, false))
+    end
+
+    assert :ok = MaintenanceWorker.perform(%Oban.Job{args: %{"install" => inspect(Scheduled)}})
+    assert {:discard, :invalid_install} = MaintenanceWorker.perform(%Oban.Job{args: %{"install" => "Unknown"}})
+  end
+end

@@ -23,7 +23,7 @@ defmodule AshOnetime.Test.ExitBoundary.References do
     declaration = Ash.Resource.Info.action(resource, action)
 
     hook = fn _subject, _callback ->
-      error = AshOnetime.Error.new(:diagnostic_reference, "diagnostic reference")
+      error = %AshOnetime.Error{code: :diagnostic_reference, message: "diagnostic reference", details: %{}}
       if kind == :raise, do: raise(error), else: {:error, error}
     end
 

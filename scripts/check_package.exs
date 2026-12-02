@@ -22,7 +22,8 @@ defmodule AshOnetime.PackageCheck do
     "documentation/external-effects.md",
     "documentation/operations.md",
     "documentation/security.md",
-    "documentation/dsls/DSL-AshOnetime.Resource.md"
+    "documentation/dsls/DSL-AshOnetime.Resource.md",
+    "documentation/dsls/DSL-AshOnetime.Install.md"
   ]
   @secret_literal ~r/\b(?:api[_-]?key|password|private[_-]?key|secret)\s*[:=]\s*["'][^"']+["']/i
   @provider_crypto ~r/defmodule\s+\S*(?:Stripe|GitHub|Slack|Twilio)\S*(?:Signature|Verifier)/i
@@ -159,7 +160,7 @@ defmodule AshOnetime.PackageCheck do
           assert {:ok, <<2, _::binary>>} = AshOnetime.Canonical.encode(1)
           assert :miss = AshOnetime.Cache.None.get(:crypto.strong_rand_bytes(32))
           refute Code.ensure_loaded?(AshOnetime.Plug)
-          refute Code.ensure_loaded?(AshOnetime.Oban.CleanupWorker)
+          refute Code.ensure_loaded?(AshOnetime.Oban.MaintenanceWorker)
           refute function_exported?(Mix.Tasks.AshOnetime.Install, :igniter, 1)
         end
       end

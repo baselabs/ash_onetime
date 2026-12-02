@@ -20,6 +20,10 @@ config :ash,
 # Apply this to every environment that compiles resources.
 config :ash, default_string_length_count: :codepoints
 
+if config_env() == :dev do
+  config :ash_onetime, strict_error_catalog: true
+end
+
 if config_env() == :test do
   import_config "test.exs"
 end

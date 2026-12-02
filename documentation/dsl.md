@@ -16,6 +16,8 @@ use Ash.Resource,
   extensions: [AshOnetime.Resource]
 
 onetime do
+  install MyApp.Onetime
+
   protect :charge do
     strategy :idempotency
     scope [{:tenant, MyApp.TenantScope}, {:static, "charge"}]

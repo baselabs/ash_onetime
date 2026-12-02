@@ -8,7 +8,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
 
       mix ash_onetime.gen.migrations --repo MyApp.Repo
       mix ash_onetime.gen.migrations --repo MyApp.Repo --operation-hold
-      mix ash_onetime.gen.migrations --repo MyApp.Repo --prefix store --maintenance --maintenance-role store_maintenance
+      mix ash_onetime.gen.migrations --repo MyApp.Repo --prefix store --maintenance --role-config my_app:maintenance_role
       mix ash_onetime.gen.migrations --repo MyApp.Repo --claims hash --claim-partitions 8
       mix ash_onetime.gen.migrations --repo MyApp.Repo --fact-tables ledger_facts,payment_facts
 
@@ -34,7 +34,8 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
     repo: :string,
     operation_hold: :boolean,
     maintenance: :boolean,
-    maintenance_role: :string,
+    role_config: :string,
+    status_role_config: :string,
     prefix: :string,
     claims: :string,
     claim_partitions: :integer,
@@ -70,8 +71,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
        ),
        do: Mix.raise("--maintenance cannot be combined with install or operation-hold options")
 
-    if is_nil(options[:maintenance_role]) or options[:maintenance_role] == "",
-      do: Mix.raise("--maintenance requires --maintenance-role")
+    if is_nil(options[:role_config]), do: Mix.raise("--maintenance requires --role-config")
 
     path = migration_path(repo, options)
     timestamp = parse_timestamp!(options[:timestamp])
@@ -100,7 +100,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
 
     create_file(
       file,
-      render_maintenance_upgrade(repo, Keyword.take(options, [:prefix, :maintenance_role]))
+      render_maintenance_upgrade(repo, role_options(options))
     )
 
     file
@@ -117,8 +117,8 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
   defp validate_hold_order!(_suffix, _path, _files), do: :ok
 
   defp generate_operation_hold(repo, options) do
-    if options[:maintenance] && options[:maintenance_role] in [nil, ""],
-      do: Mix.raise("--maintenance requires --maintenance-role")
+    if options[:maintenance] && is_nil(options[:role_config]),
+      do: Mix.raise("--maintenance requires --role-config")
 
     if Enum.any?(
          [:claims, :claim_partitions, :fact_tables, :partition_start],
@@ -165,11 +165,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
     timestamp = parse_timestamp!(options[:timestamp])
     partition_start = parse_partition_start!(options[:partition_start])
 
-    render_options = [
-      hash_partitions: hash_partitions,
-      maintenance_role: options[:maintenance_role],
-      prefix: options[:prefix]
-    ]
+    render_options = Keyword.put(role_options(options), :hash_partitions, hash_partitions)
 
     render_options =
       if options[:partition_start],
@@ -212,7 +208,8 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
         hash_partitions: hash_partitions,
         response_partitions: response_partitions(partition_start),
         relative_partitions: not Keyword.has_key?(options, :partition_start),
-        maintenance_role: Keyword.get(options, :maintenance_role),
+        maintenance_role: role_ref!(options[:maintenance_role]),
+        status_roles: role_ref!(options[:status_roles]),
         install_prefix: Keyword.get(options, :prefix)
       )
 
@@ -251,21 +248,45 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
   # The template and migration module suffix are fixed by the local generator.
   # sobelow_skip ["RCE.EEx", "DOS.ModuleConcat"]
   def render_maintenance_upgrade(repo, options) when is_atom(repo) and is_list(options) do
-    role = Keyword.fetch!(options, :maintenance_role)
+    role = role_ref!(Keyword.fetch!(options, :maintenance_role))
 
-    unless is_binary(role) and byte_size(role) in 1..63,
-      do: raise(ArgumentError, "maintenance_role must be a PostgreSQL role name")
+    if is_nil(role), do: raise(ArgumentError, "maintenance_role requires a config reference")
 
     "maintenance.exs"
     |> template_path()
     |> EEx.eval_file(
       module: Module.concat([repo, Migrations, AddAshOnetimeMaintenance]),
       maintenance_role: role,
+      status_roles: role_ref!(options[:status_roles]),
       install_prefix: Keyword.get(options, :prefix)
     )
     |> Code.format_string!()
     |> IO.iodata_to_binary()
   end
+
+  defp role_options(options) do
+    [
+      prefix: options[:prefix],
+      maintenance_role: parse_role_ref!(options[:role_config]),
+      status_roles: parse_role_ref!(options[:status_role_config])
+    ]
+  end
+
+  defp parse_role_ref!(nil), do: nil
+
+  defp parse_role_ref!(value) do
+    case String.split(value, ":", parts: 2) do
+      [app, key] when byte_size(app) in 1..128 and byte_size(key) in 1..128 ->
+        {:config, String.to_atom(app), String.to_atom(key)}
+
+      _ ->
+        Mix.raise("role config must be an OTP_APP:KEY reference")
+    end
+  end
+
+  defp role_ref!(nil), do: nil
+  defp role_ref!({:config, app, key} = ref) when is_atom(app) and is_atom(key), do: ref
+  defp role_ref!(_ref), do: raise(ArgumentError, "roles require a {:config, otp_app, key} config reference")
 
   @doc """
   Renders the context-boundary fact-table migration deterministically for explicit

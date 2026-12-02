@@ -8,6 +8,7 @@ defmodule AshOnetime.Test.ExternalStateCase do
   import ExUnit.Assertions
 
   alias AshOnetime.Store.{Claim, Postgres}
+  alias AshOnetime.Test.Migration
   alias AshOnetime.Test.{ClusterIsolation, Repo}
   alias Ecto.Adapters.SQL
   alias Ecto.Adapters.SQL.Sandbox
@@ -102,7 +103,7 @@ defmodule AshOnetime.Test.ExternalStateCase do
 
     source =
       Generator.render(Repo,
-        maintenance_role: maintainer,
+        maintenance_role: Migration.role_config(maintainer),
         hash_partitions: context[:hash_partitions]
       )
       |> String.replace(

@@ -89,7 +89,7 @@ defmodule AshOnetime.Store.RollForwardTest do
   defp run_drain!(prefix) do
     target = Postgres.for_repo(Repo, prefix)
     assert {:ok, _} = Store.roll_partitions(target, 1)
-    assert {:ok, _} = Store.cleanup(target, 100, 0)
+    assert {:ok, _} = Store.cleanup(target, 100, 1)
   end
 
   # Seed a complete claim whose payload is stranded in _default. retain_until is set far in the

@@ -8,6 +8,7 @@ for partitioning <- [nil, 2, 4] do
               "Claims#{partitioning || "Plain"}"
             ) do
     use AshOnetime.Test.ExternalStateCase, async: false
+    alias AshOnetime.Test.Migration
     alias AshOnetime.Test.ShippedMigrations
     alias Mix.Tasks.AshOnetime.Gen.Migrations, as: Generator
     @moduletag hash_partitions: partitioning
@@ -41,7 +42,7 @@ for partitioning <- [nil, 2, 4] do
                migrate(
                  c,
                  14,
-                 Generator.render_maintenance_upgrade(Repo, maintenance_role: c.maintainer)
+                 Generator.render_maintenance_upgrade(Repo, maintenance_role: Migration.role_config(c.maintainer))
                )
 
       assert {:ok, %{rows: [[%{"checks" => %{"trust" => true}}]]}} =
@@ -60,7 +61,7 @@ for partitioning <- [nil, 2, 4] do
                migrate(
                  c,
                  14,
-                 Generator.render_maintenance_upgrade(Repo, maintenance_role: c.maintainer),
+                 Generator.render_maintenance_upgrade(Repo, maintenance_role: Migration.role_config(c.maintainer)),
                  :down
                )
 
@@ -92,7 +93,7 @@ for partitioning <- [nil, 2, 4] do
     test "#{partitioning || "plain"}: maintenance forced past the generator refuses missing external state",
          c do
       install_historical(c, unquote(partitioning))
-      source = Generator.render_maintenance_upgrade(Repo, maintenance_role: c.maintainer)
+      source = Generator.render_maintenance_upgrade(Repo, maintenance_role: Migration.role_config(c.maintainer))
 
       assert {:error,
               %Postgrex.Error{
@@ -116,7 +117,7 @@ for partitioning <- [nil, 2, 4] do
         install_historical(c, unquote(partitioning))
         assert {:ok, external} = render_external()
         assert :ok = migrate(c, 13, external)
-        maintenance = Generator.render_maintenance_upgrade(Repo, maintenance_role: c.maintainer)
+        maintenance = Generator.render_maintenance_upgrade(Repo, maintenance_role: Migration.role_config(c.maintainer))
         if c.forced_rollback == :maintenance, do: assert(:ok == migrate(c, 14, maintenance))
 
         SQL.query!(
@@ -167,7 +168,7 @@ for partitioning <- [nil, 2, 4] do
       install_historical(c, unquote(partitioning))
       assert {:ok, source} = render_external()
       assert :ok = migrate(c, 13, source)
-      maintenance = Generator.render_maintenance_upgrade(Repo, maintenance_role: c.maintainer)
+      maintenance = Generator.render_maintenance_upgrade(Repo, maintenance_role: Migration.role_config(c.maintainer))
       assert :ok = migrate(c, 14, maintenance)
 
       assert {:error,

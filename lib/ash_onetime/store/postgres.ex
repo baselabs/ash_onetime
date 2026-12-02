@@ -7,6 +7,8 @@ defmodule AshOnetime.Store.Postgres do
 
   @behaviour AshOnetime.Store
 
+  alias AshOnetime.Install
+  alias AshOnetime.Maintenance.Deadline
   alias AshOnetime.Recovery.Binding
   alias AshOnetime.Store.{Claim, Result}
   alias AshOnetime.Store.Claim.Request
@@ -33,11 +35,12 @@ defmodule AshOnetime.Store.Postgres do
   defmodule Target do
     @moduledoc false
 
-    @enforce_keys [:repo_module, :dynamic_repo, :logical_partition]
+    @enforce_keys [:repo_module, :dynamic_repo, :logical_partition, :install]
     defstruct [
       :repo_module,
       :dynamic_repo,
       :prefix,
+      :install,
       :logical_partition,
       context_multitenant?: false
     ]
@@ -46,6 +49,7 @@ defmodule AshOnetime.Store.Postgres do
             repo_module: Ecto.Repo.t(),
             dynamic_repo: atom() | pid(),
             prefix: binary() | nil,
+            install: module() | nil,
             logical_partition: binary(),
             context_multitenant?: boolean()
           }
@@ -63,8 +67,7 @@ defmodule AshOnetime.Store.Postgres do
   def for_repo(repo, prefix, options) when is_atom(repo) and is_list(options) do
     # mutation sentinel: for-repo-prefix-bound
     # target/2 already fails closed on an over-long context-tenant prefix. This is the parallel
-    # construction path — the shared entry every ops surface uses (reap/prune/cleanup tasks and
-    # the Oban workers) — so it enforces the same NAMEDATALEN bound here. Without it, a caller
+    # construction path — the shared entry used by maintenance — so it enforces the same NAMEDATALEN bound here. Without it, a caller
     # passing a >63-byte prefix would be silently truncated by PostgreSQL and routed to the wrong
     # tenant's physical schema (a cross-tenant isolation failure), so fail closed instead.
     # rule:for-repo-prefix-bound
@@ -85,7 +88,8 @@ defmodule AshOnetime.Store.Postgres do
     %Target{
       repo_module: repo,
       dynamic_repo: repo.get_dynamic_repo(),
-      prefix: prefix,
+      prefix: admission_prefix(prefix, options[:install]),
+      install: options[:install],
       logical_partition: logical_partition
     }
   end
@@ -111,7 +115,8 @@ defmodule AshOnetime.Store.Postgres do
        %Target{
          repo_module: repo,
          dynamic_repo: dynamic_repo,
-         prefix: prefix,
+         prefix: admission_prefix(prefix, AshOnetime.Resource.Info.install(resource)),
+         install: AshOnetime.Resource.Info.install(resource),
          logical_partition: logical_partition,
          context_multitenant?: context_multitenant?
        }}
@@ -121,6 +126,20 @@ defmodule AshOnetime.Store.Postgres do
     end
   rescue
     _exception -> Result.failure(:invalid_request, :not_started, :not_applicable)
+  end
+
+  defp admission_prefix(nil, install) when not is_nil(install), do: "public"
+  defp admission_prefix(prefix, _install), do: prefix
+
+  defp verify_install(target) do
+    if Install.enforced?() do
+      case Install.Server.admit(target) do
+        :ok -> :ok
+        {:error, reason} -> {:error, Result.failure(reason, :not_started, :not_applicable)}
+      end
+    else
+      :ok
+    end
   end
 
   # Native update and destroy use the tenant or configured schema for writes.
@@ -168,8 +187,11 @@ defmodule AshOnetime.Store.Postgres do
       end
     end
 
-    case validate_request(request) do
-      :ok -> with_checkout(target, callback)
+    with :ok <- verify_install(target),
+         :ok <- validate_request(request) do
+      with_checkout(target, callback)
+    else
+      {:error, %Result{} = result} -> result
       {:error, reason} -> Result.failure(reason, :not_started, :open)
     end
   end
@@ -190,7 +212,11 @@ defmodule AshOnetime.Store.Postgres do
     request =
       if request.strategy == :idempotency, do: %{request | effect_local: false}, else: request
 
-    commit_claim(target, request, lock_timeout_ms)
+    with :ok <- verify_install(target) do
+      commit_claim(target, request, lock_timeout_ms)
+    else
+      {:error, %Result{} = result} -> result
+    end
   rescue
     _exception -> Result.failure(:checkout_unavailable, :not_started, :not_applicable)
   catch
@@ -792,44 +818,32 @@ defmodule AshOnetime.Store.Postgres do
 
   @max_partition_drops 128
 
-  @spec cleanup(Target.t(), pos_integer(), non_neg_integer()) ::
+  @spec cleanup(Target.t(), pos_integer(), pos_integer()) ::
           {:ok, AshOnetime.Store.cleanup_counts()} | Result.t()
   def cleanup(%Target{} = target, batch_size, partition_limit)
       # rule:cleanup-partition-limit-guard
       when is_integer(batch_size) and batch_size > 0 and batch_size <= 10_000 and
-             is_integer(partition_limit) and partition_limit >= 0 and
+             is_integer(partition_limit) and partition_limit >= 1 and
              partition_limit <= @max_partition_drops do
-    lock_budget = Application.get_env(:ash_onetime, :partition_prune_lock_timeout_ms, 2_000)
-
-    with_dynamic_repo(target, fn ->
-      transaction = if target.repo_module.in_transaction?(), do: :open, else: :committed
-
-      cleanup_transaction(target, batch_size, partition_limit, lock_budget)
-      |> cleanup_result(transaction)
-    end)
-  rescue
-    _exception -> Result.failure(:checkout_unavailable, :not_started, :not_applicable)
-  catch
-    :exit, _reason -> Result.failure(:checkout_unavailable, :not_started, :not_applicable)
+    with {:ok, deadline} <- Deadline.new([]),
+         {:ok, counts, %{}} <-
+           maintenance_step(target, :cleanup, %{batch_size: batch_size}, deadline),
+         {:ok, prune, refused} <-
+           maintenance_step(target, :prune, %{partition_limit: partition_limit}, deadline) do
+      if Map.keys(refused) -- [:lock_unavailable] == [] do
+        {:ok, counts |> Map.merge(prune) |> Map.put(:payload_partitions_refused, refused)}
+      else
+        Result.failure(:prune_blocked, :sent, :committed)
+      end
+    else
+      %Result{} = result -> result
+      {:error, error} -> Result.failure(error.code, :not_started, :not_applicable)
+    end
   end
 
   def cleanup(_target, _batch_size, _partition_limit),
     do: Result.failure(:invalid_request, :not_started, :not_applicable)
 
-  defp cleanup_result({:ok, counts}, transaction) do
-    if Map.keys(counts.payload_partitions_refused) -- [:lock_unavailable] == [] do
-      {:ok, counts}
-    else
-      Result.failure(:prune_blocked, :sent, transaction)
-    end
-  end
-
-  defp cleanup_result({:error, %Result{} = result}, _transaction), do: result
-
-  # Hard safety floor (seconds) for the abandoned-processing reaper, mirroring the migration's
-  # @abandonment_floor_seconds (install.exs) and the worker/task floors. A sub-floor caller hits
-  # :invalid_request here (without a DB round-trip) rather than the migration's 22023 raise
-  # misclassified as :store_invariant by classify_query_error.
   @abandonment_floor_seconds 86_400
   @abandonment_ceiling_seconds 315_576_000_000
 
@@ -839,95 +853,99 @@ defmodule AshOnetime.Store.Postgres do
       when is_integer(batch_size) and batch_size > 0 and batch_size <= 10_000 and
              is_integer(abandonment_seconds) and abandonment_seconds >= @abandonment_floor_seconds and
              abandonment_seconds <= @abandonment_ceiling_seconds do
-    with_dynamic_repo(target, fn -> reap_transaction(target, batch_size, abandonment_seconds) end)
-    |> case do
-      {:ok, count} when is_integer(count) -> {:ok, count}
-      {:error, %Result{} = result} -> result
-      _other -> Result.failure(:dispatched_unknown, :unknown, :unknown)
+    settings = %{batch_size: batch_size, reap_after: abandonment_seconds}
+
+    with {:ok, deadline} <- Deadline.new([]),
+         {:ok, %{reaped: count}, %{}} <- maintenance_step(target, :reap, settings, deadline) do
+      {:ok, count}
+    else
+      %Result{} = result -> result
+      {:error, error} -> Result.failure(error.code, :not_started, :not_applicable)
     end
-  rescue
-    _exception -> Result.failure(:checkout_unavailable, :not_started, :not_applicable)
-  catch
-    :exit, _reason -> Result.failure(:checkout_unavailable, :not_started, :not_applicable)
   end
 
   def reap(_target, _batch_size, _abandonment_seconds),
     do: Result.failure(:invalid_request, :not_started, :not_applicable)
 
   @max_months_ahead 24
-  @doc """
-  Calls the installation's owner-owned roll function. It recovers historical months from
-  `_default` before ensuring the requested forward window, creating at most 24 months per call.
-  Recovery preserves payload columns and claim locators, copies policies and row-security flags,
-  and resets each new child's table and column ACLs to owner-only access.
 
-  A transaction-scoped advisory lock on the payload parent's OID serializes rolls. SQL enforces
-  READ COMMITTED and the 1..24 month bound. Returns `{:ok, %{partitions_created: n}}` or an
-  `AshOnetime.Store.Result` failure. Each call has a caller-armed statement deadline.
-  """
   @spec roll_partitions(Target.t(), pos_integer()) ::
           {:ok, %{partitions_created: non_neg_integer()}} | Result.t()
   def roll_partitions(%Target{} = target, months_ahead)
       when is_integer(months_ahead) and months_ahead >= 1 and months_ahead <= @max_months_ahead do
-    with_dynamic_repo(target, fn -> roll_partitions_transaction(target, months_ahead) end)
-    |> case do
-      {:ok, count} when is_integer(count) -> {:ok, %{partitions_created: count}}
-      {:error, %Result{} = result} -> result
-      _other -> Result.failure(:dispatched_unknown, :unknown, :unknown)
+    with {:ok, deadline} <- Deadline.new([]),
+         {:ok, counts, %{}} <-
+           maintenance_step(target, :roll, %{months_ahead: months_ahead}, deadline) do
+      {:ok, counts}
+    else
+      %Result{} = result -> result
+      {:error, error} -> Result.failure(error.code, :not_started, :not_applicable)
     end
-  rescue
-    _exception -> Result.failure(:checkout_unavailable, :not_started, :not_applicable)
-  catch
-    :exit, _reason -> Result.failure(:checkout_unavailable, :not_started, :not_applicable)
   end
 
   def roll_partitions(_target, _months_ahead),
     do: Result.failure(:invalid_request, :not_started, :not_applicable)
 
-  @doc false
-  @spec held_backlog(Target.t()) :: {:ok, AshOnetime.Store.held_backlog()} | Result.t()
-  def held_backlog(%Target{} = target) do
-    with_dynamic_repo(target, fn ->
-      sql = """
-      SELECT pg_catalog.count(*),
-             EXTRACT(EPOCH FROM (statement_timestamp() - pg_catalog.min(admitted_at)))::bigint
-      FROM #{relation(target, "ash_onetime_idempotency_claims")}
-      WHERE hold_reference IS NOT NULL
-      """
+  @spec held_backlog(Target.t(), keyword()) :: {:ok, AshOnetime.Store.held_backlog()} | Result.t()
+  def held_backlog(target, options \\ [])
 
-      case dispatched_query(target, sql, []) do
-        {:ok, %{rows: [[count, age]]}} when is_integer(count) and count >= 0 ->
-          {:ok, %{held_count: count, oldest_age_seconds: oldest_age(count, age)}}
-
-        {:ok, _result} ->
-          Result.failure(:store_invariant, :sent, :not_applicable)
-
-        {:error, %Result{} = result} ->
-          result
-      end
-    end)
-  rescue
-    _exception -> Result.failure(:checkout_unavailable, :not_started, :not_applicable)
-  catch
-    :exit, _reason -> Result.failure(:checkout_unavailable, :not_started, :not_applicable)
+  def held_backlog(%Target{} = target, options) do
+    with {:ok, deadline} <- Deadline.new(options) do
+      maintenance_read(target, deadline, &held_backlog_query(target, &1))
+    else
+      {:error, error} -> Result.failure(error.code, :not_started, :not_applicable)
+    end
   end
 
-  def held_backlog(_target), do: Result.failure(:invalid_request, :not_started, :not_applicable)
-
-  @spec processing_backlog(Target.t()) ::
-          {:ok,
-           %{processing_count: non_neg_integer(), oldest_age_seconds: non_neg_integer() | nil}}
-          | Result.t()
-  def processing_backlog(%Target{} = target) do
-    with_dynamic_repo(target, fn -> processing_backlog_query(target) end)
-  rescue
-    _exception -> Result.failure(:checkout_unavailable, :not_started, :not_applicable)
-  catch
-    :exit, _reason -> Result.failure(:checkout_unavailable, :not_started, :not_applicable)
-  end
-
-  def processing_backlog(_target),
+  def held_backlog(_target, _options),
     do: Result.failure(:invalid_request, :not_started, :not_applicable)
+
+  @doc false
+  def held_backlog_query(target, query) do
+    sql = """
+    SELECT pg_catalog.count(*),
+           EXTRACT(EPOCH FROM (statement_timestamp() - pg_catalog.min(admitted_at)))::bigint
+    FROM #{relation(target, "ash_onetime_idempotency_claims")}
+    WHERE hold_reference IS NOT NULL
+    """
+
+    backlog_result(query.(sql, []), :held_count)
+  end
+
+  @spec processing_backlog(Target.t(), keyword()) ::
+          {:ok, AshOnetime.Store.processing_backlog()} | Result.t()
+  def processing_backlog(target, options \\ [])
+
+  def processing_backlog(%Target{} = target, options) do
+    sql = """
+    SELECT pg_catalog.count(*),
+           EXTRACT(EPOCH FROM (statement_timestamp() - pg_catalog.min(inserted_at)))::bigint
+    FROM #{relation(target, "ash_onetime_idempotency_claims")}
+    WHERE state = 'processing'
+    """
+
+    backlog(target, sql, :processing_count, options)
+  end
+
+  def processing_backlog(_target, _options),
+    do: Result.failure(:invalid_request, :not_started, :not_applicable)
+
+  defp backlog(target, sql, count_key, options) do
+    with {:ok, deadline} <- Deadline.new(options) do
+      maintenance_read(target, deadline, &backlog_result(&1.(sql, []), count_key))
+    else
+      {:error, error} -> Result.failure(error.code, :not_started, :not_applicable)
+    end
+  end
+
+  defp backlog_result({:ok, %{rows: [[count, age]]}}, count_key)
+       when is_integer(count) and count >= 0,
+       do: {:ok, %{count_key => count, oldest_age_seconds: oldest_age(count, age)}}
+
+  defp backlog_result({:ok, _}, _count_key),
+    do: {:error, Result.failure(:store_invariant, :sent, :rolled_back)}
+
+  defp backlog_result({:error, _} = error, _count_key), do: error
 
   @spec nonce_retention_deadline(Target.t(), binary(), binary(), binary()) ::
           {:ok, DateTime.t()} | :not_found | Result.t()
@@ -979,78 +997,9 @@ defmodule AshOnetime.Store.Postgres do
     end
   end
 
-  defp processing_backlog_query(target) do
-    sql = """
-    SELECT pg_catalog.count(*),
-           EXTRACT(EPOCH FROM (transaction_timestamp() - pg_catalog.min(inserted_at)))::bigint
-    FROM #{relation(target, "ash_onetime_idempotency_claims")}
-    WHERE state = 'processing'
-    """
-
-    case dispatched_query(target, sql, []) do
-      {:ok, %{rows: [[count, age]]}} when is_integer(count) and count >= 0 ->
-        {:ok, %{processing_count: count, oldest_age_seconds: oldest_age(count, age)}}
-
-      {:ok, _result} ->
-        Result.failure(:store_invariant, :sent, :not_applicable)
-
-      {:error, %Result{} = result} ->
-        result
-    end
-  end
-
   defp oldest_age(0, _age), do: nil
   defp oldest_age(_count, age) when is_integer(age), do: max(age, 0)
   defp oldest_age(_count, _age), do: 0
-
-  defp reap_transaction(target, batch_size, abandonment_seconds) do
-    reap_count(target, batch_size, abandonment_seconds)
-  end
-
-  defp reap_count(target, batch_size, abandonment_seconds) do
-    case maintenance_query(
-           target,
-           "SELECT #{routine_relation("ash_onetime_reap_idempotency")}($1::integer, $2::bigint)",
-           [batch_size, abandonment_seconds]
-         ) do
-      {:ok, %{rows: [[count]]}} when is_integer(count) and count >= 0 ->
-        {:ok, count}
-
-      {:ok, _result} ->
-        {:error, Result.failure(:store_invariant, :sent, :rolled_back)}
-
-      {:error, %Result{} = result} ->
-        {:error, result}
-    end
-  end
-
-  defp cleanup_transaction(target, batch_size, partition_limit, lock_budget)
-       when is_integer(lock_budget) and lock_budget > 0 and lock_budget <= 5_000 do
-    cleanup_counts(target, batch_size, partition_limit, lock_budget)
-  end
-
-  defp cleanup_transaction(_target, _batch_size, _partition_limit, _lock_budget),
-    do: {:error, Result.failure(:invalid_request, :not_started, :not_applicable)}
-
-  defp cleanup_counts(target, batch_size, partition_limit, lock_budget) do
-    with {:ok, responses_expired} <- expire_responses(target, batch_size),
-         {:ok, idempotency} <- cleanup_strategy(target, :idempotency, batch_size),
-         {:ok, nonce} <- cleanup_strategy(target, :nonce, batch_size),
-         {:ok, payload_partitions, payload_partitions_kept, refused} <-
-           prune_payload_partitions(target, partition_limit, lock_budget) do
-      {:ok,
-       %{
-         responses_expired: responses_expired,
-         idempotency: idempotency,
-         nonce: nonce,
-         payload_partitions: payload_partitions,
-         payload_partitions_kept: payload_partitions_kept,
-         payload_partitions_refused: refused
-       }}
-    else
-      {:error, %Result{} = result} -> {:error, result}
-    end
-  end
 
   defp claim_attempt(target, %Request{strategy: :one_time_nonce} = request, attempt) do
     with {:ok, aggregate} <- validate_nonce(request),
@@ -1735,50 +1684,72 @@ defmodule AshOnetime.Store.Postgres do
     end
   end
 
-  defp expire_responses(target, batch_size) do
-    case maintenance_query(
-           target,
-           "SELECT #{routine_relation("ash_onetime_expire_responses")}($1::integer)",
-           [batch_size]
-         ) do
-      {:ok, %{rows: [[count]]}} when is_integer(count) and count >= 0 -> {:ok, count}
-      {:ok, _result} -> {:error, Result.failure(:store_invariant, :sent, :rolled_back)}
-      {:error, %Result{} = result} -> {:error, result}
+  @doc false
+  def maintenance_step(target, step, settings, deadline) do
+    maintenance_transaction(target, deadline, fn query ->
+      # Every step enters through this transaction boundary.
+      run_maintenance_step(query, step, settings)
+    end)
+  end
+
+  defp run_maintenance_step(query, :roll, settings) do
+    with {:ok, count} <-
+           maintenance_count(query, "ash_onetime_roll_payload_partitions", "$1::integer", [
+             settings.months_ahead
+           ]) do
+      {:ok, %{partitions_created: count}, %{}}
     end
   end
 
-  defp cleanup_strategy(target, strategy, batch_size) do
-    function =
-      case strategy do
-        :idempotency -> "ash_onetime_cleanup_idempotency"
-        :nonce -> "ash_onetime_cleanup_nonce"
+  defp run_maintenance_step(query, :cleanup, settings) do
+    with {:ok, expired} <-
+           maintenance_count(query, "ash_onetime_expire_responses", "$1::integer", [
+             settings.batch_size
+           ]),
+         {:ok, idempotency} <-
+           maintenance_count(query, "ash_onetime_cleanup_idempotency", "$1::integer", [
+             settings.batch_size
+           ]),
+         {:ok, nonce} <-
+           maintenance_count(query, "ash_onetime_cleanup_nonce", "$1::integer", [
+             settings.batch_size
+           ]) do
+      {:ok, %{responses_expired: expired, idempotency: idempotency, nonce: nonce}, %{}}
+    end
+  end
+
+  defp run_maintenance_step(query, :reap, settings) do
+    with {:ok, count} <-
+           maintenance_count(query, "ash_onetime_reap_idempotency", "$1::integer, $2::bigint", [
+             settings.batch_size,
+             settings.reap_after
+           ]) do
+      {:ok, %{reaped: count}, %{}}
+    end
+  end
+
+  defp run_maintenance_step(query, :prune, settings) do
+    lock_budget = Application.get_env(:ash_onetime, :partition_prune_lock_timeout_ms, 2_000)
+
+    if is_integer(lock_budget) and lock_budget in 1..5_000 do
+      sql =
+        "SELECT #{routine_relation("ash_onetime_prune_payload_partitions")}($1::integer, $2::integer)"
+
+      case query.(sql, [settings.partition_limit, lock_budget]) do
+        {:ok, %{rows: [[report]]}} -> decode_prune_report(report)
+        {:ok, _} -> {:error, Result.failure(:store_invariant, :sent, :rolled_back)}
+        {:error, _} = error -> error
       end
-
-    case maintenance_query(target, "SELECT #{routine_relation(function)}($1::integer)", [
-           batch_size
-         ]) do
-      {:ok, %{rows: [[count]]}} when is_integer(count) and count >= 0 -> {:ok, count}
-      {:ok, _result} -> {:error, Result.failure(:store_invariant, :sent, :rolled_back)}
-      {:error, %Result{} = result} -> {:error, result}
+    else
+      {:error, Result.failure(:invalid_request, :not_started, :not_applicable)}
     end
   end
 
-  defp prune_payload_partitions(_target, 0, _lock_budget), do: {:ok, 0, 0, %{}}
-
-  defp prune_payload_partitions(target, limit, lock_budget) do
-    case maintenance_query(
-           target,
-           "SELECT #{routine_relation("ash_onetime_prune_payload_partitions")}($1::integer, $2::integer)",
-           [limit, lock_budget]
-         ) do
-      {:ok, %{rows: [[report]]}} ->
-        decode_prune_report(report)
-
-      {:error, %Result{} = result} ->
-        {:error, result}
-
-      _other ->
-        {:error, Result.failure(:store_invariant, :sent, :rolled_back)}
+  defp maintenance_count(query, function, signature, arguments) do
+    case query.("SELECT #{routine_relation(function)}(#{signature})", arguments) do
+      {:ok, %{rows: [[count]]}} when is_integer(count) and count >= 0 -> {:ok, count}
+      {:ok, _} -> {:error, Result.failure(:store_invariant, :sent, :rolled_back)}
+      {:error, _} = error -> error
     end
   end
 
@@ -1797,7 +1768,7 @@ defmodule AshOnetime.Store.Postgres do
     if Enum.all?(refusals, fn {key, count} ->
          Map.has_key?(@prune_refusal_reasons, key) and is_integer(count) and count > 0
        end) do
-      {:ok, dropped, kept,
+      {:ok, %{payload_partitions: dropped, payload_partitions_kept: kept},
        Map.new(refusals, fn {key, count} -> {Map.fetch!(@prune_refusal_reasons, key), count} end)}
     else
       {:error, Result.failure(:store_invariant, :sent, :rolled_back)}
@@ -1807,84 +1778,166 @@ defmodule AshOnetime.Store.Postgres do
   defp decode_prune_report(_report),
     do: {:error, Result.failure(:store_invariant, :sent, :rolled_back)}
 
-  defp roll_partitions_transaction(target, months_ahead) do
-    case maintenance_query(
-           target,
-           "SELECT #{routine_relation("ash_onetime_roll_payload_partitions")}($1::integer)",
-           [months_ahead]
-         ) do
-      {:ok, %{rows: [[count]]}} when is_integer(count) and count >= 0 -> {:ok, count}
-      {:error, %Result{} = result} -> {:error, result}
-      _other -> {:error, Result.failure(:store_invariant, :sent, :rolled_back)}
-    end
+  @doc false
+  def maintenance_status(target, deadline, reap_after, roles) do
+    maintenance_transaction(target, deadline, fn query ->
+      sql = """
+      SELECT (#{routine_relation("ash_onetime_maintenance_status")}() ||
+                pg_catalog.jsonb_build_object('observed_at', pg_catalog.statement_timestamp()))
+      """
+
+      with :ok <- maintenance_privileges(query, target.prefix, roles),
+           {:ok, _} <-
+             query.("SELECT pg_catalog.set_config('ash_onetime.reap_after', $1::text, true)", [
+               Integer.to_string(reap_after)
+             ]),
+           {:ok, %{rows: [[facts]]}} when is_map(facts) <- query.(sql, []) do
+        {:ok, facts}
+      else
+        {:error, _} = error -> error
+        _other -> {:error, Result.failure(:store_invariant, :sent, :rolled_back)}
+      end
+    end)
   end
 
-  defp maintenance_query(target, sql, arguments) do
-    bound = Application.get_env(:ash_onetime, :maintenance_statement_timeout_ms, 60_000)
-    maintenance_query(target, sql, arguments, bound)
-  end
+  defp maintenance_privileges(query, prefix, {maintainer, readers}) do
+    schema = routine_schema(prefix)
+    identities = [
+      "ash_onetime_expire_responses(integer)",
+      "ash_onetime_cleanup_idempotency(integer)",
+      "ash_onetime_cleanup_nonce(integer)",
+      "ash_onetime_reap_idempotency(integer,bigint)",
+      "ash_onetime_prune_payload_partitions(integer,integer)",
+      "ash_onetime_roll_payload_partitions(integer)"
+    ]
 
-  defp maintenance_query(target, sql, arguments, bound)
-       when is_integer(bound) and bound > 0 and bound <= 2_147_483_647 do
-    # rule:maintenance-transaction
-    if target.repo_module.in_transaction?() do
-      {:error, Result.failure(:in_transaction, :not_started, :open)}
-    else
-      maintenance_transaction(target, sql, arguments, bound)
-    end
-  end
-
-  defp maintenance_query(_target, _sql, _arguments, _bound),
-    do: {:error, Result.failure(:invalid_request, :not_started, :not_applicable)}
-
-  # The caller bounds the integer timeout. Maintenance statements quote the routine schema
-  # and pass arguments separately.
-  # sobelow_skip ["SQL.Query"]
-  defp maintenance_transaction(target, sql, arguments, bound) do
-    target.repo_module.transaction(
-      fn ->
-        Process.put(@phase_key, :sent)
-        # Arm the server timer in a separate top-level statement.
-        # rule:maintenance-caller-timeout
-        with {:ok, _} <-
-               SQL.query(target.dynamic_repo, "SET LOCAL statement_timeout = #{bound}", []),
-             {:ok, sql} <- maintenance_sql(target, sql),
-             {:ok, result} <-
-               SQL.query(target.dynamic_repo, sql, arguments, timeout: bound + 5_000) do
-          result
-        else
-          {:error, error} -> target.repo_module.rollback(classify_maintenance_error(error))
-        end
-      end,
-      timeout: bound + 5_000
+    sql = """
+    WITH maintainer AS (
+      SELECT oid FROM pg_catalog.pg_roles WHERE rolname = $1
+    ), readers AS (
+      SELECT r.oid FROM pg_catalog.unnest($2::text[]) declared
+      LEFT JOIN pg_catalog.pg_roles r ON r.rolname = declared
+    ), status AS (
+      SELECT pg_catalog.to_regprocedure(pg_catalog.format('%I.ash_onetime_maintenance_status()', $3::text)) AS oid
     )
+    SELECT EXISTS (
+             SELECT FROM maintainer, status
+             WHERE pg_catalog.has_schema_privilege(maintainer.oid, $3::text, 'USAGE')
+               AND pg_catalog.has_function_privilege(maintainer.oid, status.oid, 'EXECUTE')
+               AND NOT EXISTS (
+                 SELECT FROM pg_catalog.unnest($4::text[]) step
+                 WHERE pg_catalog.has_function_privilege(maintainer.oid,
+                   pg_catalog.to_regprocedure(pg_catalog.format('%I.%s', $3::text, step)),
+                   'EXECUTE') IS DISTINCT FROM true
+               )
+               AND (pg_catalog.pg_has_role(current_user, maintainer.oid, 'USAGE')
+                 OR EXISTS (SELECT FROM readers WHERE pg_catalog.pg_has_role(current_user, readers.oid, 'USAGE')))
+           )
+           AND NOT EXISTS (
+             SELECT FROM readers, status WHERE readers.oid IS NULL
+                OR pg_catalog.has_schema_privilege(readers.oid, $3::text, 'USAGE') IS DISTINCT FROM true
+                OR pg_catalog.has_function_privilege(readers.oid, status.oid, 'EXECUTE') IS DISTINCT FROM true
+           )
+           AND (SELECT pg_catalog.has_function_privilege(current_user, oid, 'EXECUTE') FROM status)
+    """
+
+    maintenance_privilege_result(query.(sql, [maintainer, readers, schema, identities]))
+  end
+
+  defp maintenance_privilege_result({:ok, %{rows: [[true]]}}), do: :ok
+
+  defp maintenance_privilege_result({:ok, _}),
+    do: {:error, Result.failure(:maintenance_not_permitted, :sent, :rolled_back)}
+
+  defp maintenance_privilege_result({:error, _} = error), do: error
+
+  @doc false
+  def maintenance_read(target, deadline, callback),
+    do: maintenance_transaction(target, deadline, callback)
+
+  defp maintenance_transaction(target, deadline, callback) do
+    with_dynamic_repo(target, fn ->
+      # rule:maintenance-transaction
+      if target.repo_module.in_transaction?() do
+        {:error, Result.failure(:in_transaction, :not_started, :open)}
+      else
+        with {:ok, remaining, _bound} <- Deadline.remaining(deadline) do
+          target.repo_module.transaction(
+            fn ->
+              query = &maintenance_query(target, deadline, &1, &2)
+
+              case callback.(query) do
+                {:error, error} -> target.repo_module.rollback(classify_maintenance_error(error))
+                value -> value
+              end
+            end,
+            timeout: remaining
+          )
+        end
+      end
+    end)
+    |> case do
+      {:ok, value} -> value
+      {:error, error} -> classify_maintenance_error(error)
+    end
   rescue
-    _exception -> {:error, Result.failure(:dispatched_unknown, :unknown, :unknown)}
+    _exception -> Result.failure(:dispatched_unknown, :unknown, :unknown)
   catch
-    :exit, _reason -> {:error, Result.failure(:disconnected, :unknown, :unknown)}
+    :exit, _reason -> Result.failure(:disconnected, :unknown, :unknown)
+  end
+
+  # The only interpolation is an integer bound and schema-qualified package routines.
+  # sobelow_skip ["SQL.Query"]
+  defp maintenance_query(target, deadline, sql, arguments) do
+    with {:ok, sql} <- maintenance_sql(target, deadline, sql),
+         {:ok, remaining, bound} <- Deadline.remaining(deadline),
+         # rule:maintenance-caller-timeout
+         {:ok, _} <-
+           SQL.query(target.dynamic_repo, "SET LOCAL statement_timeout = #{bound}", [],
+             timeout: remaining
+           ),
+         {:ok, remaining, _bound} <- Deadline.remaining(deadline),
+         true <- remaining > bound do
+      SQL.query(target.dynamic_repo, sql, arguments, timeout: remaining)
+    else
+      false -> {:error, Result.failure(:maintenance_timeout, :not_started, :not_applicable)}
+      {:error, _} = error -> error
+    end
   end
 
   defp routine_relation(name), do: @routine_schema_placeholder <> "." <> quote_identifier(name)
 
-  defp maintenance_sql(target, sql) do
-    case SQL.query(
-           target.dynamic_repo,
-           "SELECT n.nspname FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE c.oid=pg_catalog.to_regclass($1::text)",
-           [relation(target, "ash_onetime_response_payloads")]
-         ) do
-      {:ok, %{rows: [[table_schema]]}} ->
+  defp maintenance_sql(target, deadline, sql) do
+    if String.contains?(sql, @routine_schema_placeholder) do
+      with {:ok, schema} <- maintenance_schema(target, deadline) do
         {:ok,
          String.replace(
            sql,
            @routine_schema_placeholder,
-           quote_identifier(routine_schema(table_schema))
+           quote_identifier(routine_schema(schema))
          )}
+      end
+    else
+      {:ok, sql}
+    end
+  end
 
-      {:ok, _} ->
-        {:error, Result.failure(:store_invariant, :sent, :rolled_back)}
+  defp maintenance_schema(%Target{prefix: prefix}, _deadline) when is_binary(prefix),
+    do: {:ok, prefix}
 
-      {:error, error} ->
-        {:error, error}
+  defp maintenance_schema(target, deadline) do
+    sql = """
+    SELECT n.nspname FROM pg_catalog.pg_class c
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    WHERE c.oid = pg_catalog.to_regclass($1::text)
+    """
+
+    parameters = [relation(target, "ash_onetime_response_payloads")]
+
+    case maintenance_query(target, deadline, sql, parameters) do
+      {:ok, %{rows: [[schema]]}} -> {:ok, schema}
+      {:ok, _} -> {:error, Result.failure(:store_invariant, :sent, :rolled_back)}
+      {:error, _} = error -> error
     end
   end
 
@@ -2353,7 +2406,7 @@ defmodule AshOnetime.Store.Postgres do
 
   # PostgreSQL silently truncates identifiers at 63 bytes (NAMEDATALEN), so two context
   # tenants sharing a 63-byte prefix would route to the same physical schema. Fail closed
-  # on an over-long prefix, matching the cleanup-side bound (cleanup_worker.ex, prune task).
+  # on an over-long prefix, matching the maintenance entry point.
   # rule:prefix-length-bound
   defp valid_prefix?(value) do
     is_binary(value) and byte_size(value) in 1..63 and String.valid?(value) and

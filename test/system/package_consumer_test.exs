@@ -50,7 +50,7 @@ defmodule AshOnetime.System.PackageConsumerTest do
       keys: %{{:sign, "old"} => material(old_key)}
     }
 
-    assert {:ok, encoded_old} = Token.sign(old_token, Local, signing)
+    assert {:ok, encoded_old} = Token.sign(old_token, Local, custody_context: signing)
 
     rotated = %{
       material: AshOnetime.Test.KeyMaterial,
@@ -71,7 +71,7 @@ defmodule AshOnetime.System.PackageConsumerTest do
                issued_at: issued_at
              )
 
-    assert {:ok, encoded_new} = Token.sign(new_token, Local, rotated)
+    assert {:ok, encoded_new} = Token.sign(new_token, Local, custody_context: rotated)
     assert {:ok, ^new_token} = Token.verify(encoded_new, Local, verify_options(rotated))
 
     without_old = update_in(rotated.keys, &Map.delete(&1, {:verify, "old"}))

@@ -47,14 +47,14 @@ Update any direct Postgrex constraint to `~> 0.22 and >= 0.22.4` and run
 
 Existing installations apply the operation-hold migration, then the external-state migration,
 then the optional maintenance migration. A single operation-hold generator request writes
-both mandatory migrations in timestamp order. Adding `--maintenance --maintenance-role ROLE`
+both mandatory migrations in timestamp order. Adding `--maintenance --role-config OTP_APP:KEY`
 writes all three. New installs already contain the state and guards.
 
 ```sh
 mix ash_onetime.gen.migrations --repo MyApp.Repo --operation-hold
-mix ash_onetime.gen.migrations --repo MyApp.Repo --maintenance --maintenance-role store_maintenance
+mix ash_onetime.gen.migrations --repo MyApp.Repo --maintenance --role-config my_app:maintenance_role
 mix ecto.migrate
-mix ash_onetime.doctor --repo MyApp.Repo --live
+mix ash_onetime.doctor --live --install MyApp.Onetime
 ```
 
 Run migrations as the installation owner. Schema-based installations also use `--tenants`
@@ -387,20 +387,6 @@ cross-partition payload uniqueness.
 ## v0.5.1 — Internal helpers
 
 `Cache.key/1` and `Resource.Verifier.verify_required_shape/2` are internal test seams, not supported consumer APIs.
-- **CONSUMER-VISIBLE — PartitionWorker moved to a dedicated `:ash_onetime_partitions` Oban
-  queue (L4).** Forward partition creation previously shared `:ash_onetime_cleanup` with
-  cleanup. **Add the queue to your Oban config** or `PartitionWorker` jobs sit unscheduled and
-  payloads past the install window route to `_default` (deleted at retention by claim cleanup,
-  never reclaimed as a table; corrected in v1.9.1):
-
-  ```elixir
-  config :my_app, Oban,
-    queues: [ash_onetime_cleanup: 1, ash_onetime_reap: 1, ash_onetime_partitions: 1]
-  ```
-
-  The discard-alert SQL and the partition-discard triage in `operations.md` now name the new
-  queue.
-
 - **CONSUMER-VISIBLE — protected resources declaring a reserved-named attribute now fail to
   compile (M2).** A protected resource that declares an attribute named `:key`, `:issued_at`,
   `:expires_at`, `:verification_state`, or `:algorithm` — even with no `accept` on any action —
@@ -421,13 +407,6 @@ cross-partition payload uniqueness.
   ```
 
   (set BEFORE compiling `ash_onetime` — the gate is read at build time).
-
-- **CONSUMER-VISIBLE — Oban worker error tuples now carry the inner reason (L5).**
-  `{:error, :reap_failed}` became `{:error, {:reap_failed, reason}}` (and likewise for
-  `:roll_partitions_failed`, `:cleanup_failed`). Oban serializes the tuple into `job.errors`;
-  the distinguishable store cause (`:lock_timeout` / `:disconnected` / `:store_invariant` / …)
-  now survives exhaustion. If you pattern-match the old bare atom, update to the 2-tuple
-  inner shape. Retry/discard semantics are unchanged.
 
 ## v0.4.0 — Operational surfaces
 
@@ -467,7 +446,7 @@ See [ADR 0004](https://github.com/baselabs/ash_onetime/blob/main/docs/adr/0004-s
 The replacement for forward-migration generation is one maintenance upgrade per schema:
 
 ```sh
-mix ash_onetime.gen.migrations --repo MyApp.Repo --prefix store --maintenance --maintenance-role store_maintenance
+mix ash_onetime.gen.migrations --repo MyApp.Repo --prefix store --maintenance --role-config my_app:maintenance_role
 mix ecto.migrate
 ```
 
@@ -529,9 +508,18 @@ the payload owner alone cannot authorize acting as a different grantor. Without 
 capability, PostgreSQL returns `42501` and the entire downgrade rolls back; it does not
 silently attribute grants to the owner. Grant the needed SET membership before downgrading.
 
-After upgrading, call `mix ash_onetime.roll_partitions` to recover missed past and forward
-months from `_default`. Recovery replaces the removed `ash_onetime.gen.roll_forward` task.
-The roll does not delete retained or held claims. See [Operations](operations.md#forward-response-partitions).
+Set `--role-config OTP_APP:KEY` and, for read-only roles, `--status-role-config OTP_APP:KEY`.
+The generated migration reads those keys when it runs. Supply a single maintenance role
+name and a list of status role names through application configuration. Use the same
+references in the application's install declaration.
+
+After the migrations, deploy the supervised install and schedule it as described in
+[Operations](operations.md#install-and-schedule-maintenance). Replace the former cleanup,
+reap, and partition workers and Mix tasks with `AshOnetime.Oban.MaintenanceWorker` or
+`mix ash_onetime.maintain --install MyApp.Onetime`. Run the live doctor to confirm readiness.
+
+For token signing, pass the third argument to `AshOnetime.Token.sign/3` as
+`custody_context: context`. Verification uses the same keyword.
 
 ## DPoP replay fence (`commit: :independent`)
 

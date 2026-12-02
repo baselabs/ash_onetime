@@ -25,6 +25,17 @@ defmodule AshOnetime.TokenTest do
     on_exit(&Clock.reset/0)
   end
 
+  test "signing accepts custody context as a keyword option" do
+    assert {:ok, token} =
+             Token.mint("key", algorithm: :hmac_sha256, key_id: "k1", namespace: "payments")
+
+    assert {:error, %Error{code: :invalid_options}} =
+             Token.sign(token, Local, %{})
+
+    assert {:error, %Error{code: :invalid_options}} =
+             Token.sign(token, Local, unknown: true)
+  end
+
   test "an existing-format token signed before custody still verifies" do
     wire =
       "ash_onetime.BgAAAPgAAAACAwAAAARib2R5BgAAALMAAAAGAwAAAANrZXkDAAAACW5vbmNlLTEyMwMAAAAGa2V5X2lkAwAAAAlobWFjLW1haW4DAAAACWFsZ29yaXRobQMAAAALaG1hYy1zaGEyNTYDAAAACWlzc3VlZF9hdAIAAAAQMTc4NTg0NDgwMDAwMDAwMAMAAAAJbmFtZXNwYWNlAwAAAAhwYXltZW50cwMAAAAKZXhwaXJlc19hdAIAAAAQMTc4NTg0NDg2MDAwMDAwMAMAAAAJc2lnbmF0dXJlAwAAACBzSywzNOIyqSCDpHjjfl1f95XlbMk0hB8fV0dMMUSDkg"
@@ -35,7 +46,7 @@ defmodule AshOnetime.TokenTest do
 
   test "mints, signs, and verifies an exact canonical base64url envelope" do
     assert {:ok, token} = mint_hmac()
-    assert {:ok, encoded} = Token.sign(token, Local, custody_context())
+    assert {:ok, encoded} = Token.sign(token, Local, custody_context: custody_context())
     assert String.starts_with?(encoded, "ash_onetime.")
     assert byte_size(encoded) <= 8_192
     assert {:ok, ^token} = Token.verify(encoded, Local, verify_options())
@@ -56,7 +67,7 @@ defmodule AshOnetime.TokenTest do
   @tag :signature_mutation
   test "signature binds the exact canonical body bytes" do
     assert {:ok, token} = mint_hmac()
-    assert {:ok, encoded} = Token.sign(token, Local, custody_context())
+    assert {:ok, encoded} = Token.sign(token, Local, custody_context: custody_context())
     assert {:ok, ^token} = Token.verify(encoded, Local, verify_options())
   end
 
@@ -84,7 +95,7 @@ defmodule AshOnetime.TokenTest do
       # freeze evaluation to issuance so the acceptance window always admits the fresh token
       Clock.freeze(issued_at)
 
-      assert {:ok, encoded} = Token.sign(token, Local, custody_context())
+      assert {:ok, encoded} = Token.sign(token, Local, custody_context: custody_context())
 
       assert {:ok, ^token} =
                Token.verify(
@@ -97,7 +108,7 @@ defmodule AshOnetime.TokenTest do
 
   property "any single-byte tamper of a valid signed token fails closed" do
     assert {:ok, token} = mint_hmac()
-    assert {:ok, encoded} = Token.sign(token, Local, custody_context())
+    assert {:ok, encoded} = Token.sign(token, Local, custody_context: custody_context())
     raw = decode_wire!(encoded)
 
     check all(
@@ -116,7 +127,7 @@ defmodule AshOnetime.TokenTest do
 
   test "verification requires and binds the expected algorithm and namespace" do
     assert {:ok, token} = mint_hmac()
-    assert {:ok, encoded} = Token.sign(token, Local, custody_context())
+    assert {:ok, encoded} = Token.sign(token, Local, custody_context: custody_context())
 
     assert {:error, %Error{code: :missing_option, details: %{option: :algorithm}}} =
              Token.verify(encoded, Local, Keyword.delete(verify_options(), :algorithm))
@@ -141,7 +152,7 @@ defmodule AshOnetime.TokenTest do
 
   test "issuance and expiry are checked at exact verification boundaries" do
     assert {:ok, token} = mint_hmac()
-    assert {:ok, encoded} = Token.sign(token, Local, custody_context())
+    assert {:ok, encoded} = Token.sign(token, Local, custody_context: custody_context())
 
     oldest_evaluation = DateTime.add(@issued_at, 65, :second)
     Clock.freeze(oldest_evaluation)
@@ -151,7 +162,7 @@ defmodule AshOnetime.TokenTest do
 
     Clock.freeze(DateTime.add(oldest_evaluation, 1, :microsecond))
 
-    assert {:error, %Error{code: :invalid_window}} =
+    assert {:error, %Error{code: :outside_window}} =
              Token.verify(encoded, Local, verify_options())
 
     expiry_edge = DateTime.add(@expires_at, 5, :second)
@@ -162,13 +173,13 @@ defmodule AshOnetime.TokenTest do
 
     Clock.freeze(DateTime.add(expiry_edge, 1, :microsecond))
 
-    assert {:error, %Error{code: :invalid_window}} =
+    assert {:error, %Error{code: :outside_window}} =
              Token.verify(encoded, Local, verify_options(max_age: 120))
   end
 
   test "meaningful signature and signed-body byte tampering fail closed" do
     assert {:ok, token} = mint_hmac()
-    assert {:ok, encoded} = Token.sign(token, Local, custody_context())
+    assert {:ok, encoded} = Token.sign(token, Local, custody_context: custody_context())
     assert {:ok, envelope} = Decoder.decode(decode_wire!(encoded))
 
     tampered_signature = flip_first_byte(envelope["signature"])
@@ -189,7 +200,7 @@ defmodule AshOnetime.TokenTest do
 
   test "wrong algorithm, key ID, and verification key fail closed" do
     assert {:ok, token} = mint_hmac()
-    assert {:ok, encoded} = Token.sign(token, Local, custody_context())
+    assert {:ok, encoded} = Token.sign(token, Local, custody_context: custody_context())
     assert {:ok, envelope} = Decoder.decode(decode_wire!(encoded))
 
     substituted = put_in(envelope, ["body", "algorithm"], "ed25519")
@@ -235,7 +246,7 @@ defmodule AshOnetime.TokenTest do
 
   test "noncanonical base64url, map order, duplicate fields, and inexact fields reject" do
     assert {:ok, token} = mint_hmac()
-    assert {:ok, encoded} = Token.sign(token, Local, custody_context())
+    assert {:ok, encoded} = Token.sign(token, Local, custody_context: custody_context())
     raw = decode_wire!(encoded)
     assert {:ok, envelope} = Decoder.decode(raw)
     assert {:ok, encoded_body} = Canonical.encode(envelope["body"])
@@ -278,10 +289,10 @@ defmodule AshOnetime.TokenTest do
         put_in(custody_context(), [:keys, {:sign, "hmac-main"}], material)
 
       assert {:error, %Error{code: :key_unusable}} =
-               Token.sign(token, Local, sign_context)
+               Token.sign(token, Local, custody_context: sign_context)
     end
 
-    assert {:ok, encoded} = Token.sign(token, Local, custody_context())
+    assert {:ok, encoded} = Token.sign(token, Local, custody_context: custody_context())
 
     for material <- [@hmac_key, %{key: @hmac_key}, %{key: @hmac_key, trust: :external}] do
       verify_context =
@@ -316,7 +327,7 @@ defmodule AshOnetime.TokenTest do
       keys: %{{:verify, "ed-current"} => public(@public_key)}
     }
 
-    assert {:ok, encoded} = Token.sign(token, Local, signing_context)
+    assert {:ok, encoded} = Token.sign(token, Local, custody_context: signing_context)
 
     assert {:ok, ^token} =
              Token.verify(
@@ -353,7 +364,7 @@ defmodule AshOnetime.TokenTest do
     ]
 
     for {token, code} <- invalid do
-      assert {:error, %Error{code: ^code}} = Token.sign(token, Local, custody_context())
+      assert {:error, %Error{code: ^code}} = Token.sign(token, Local, custody_context: custody_context())
     end
   end
 
@@ -441,21 +452,21 @@ defmodule AshOnetime.TokenTest do
     assert {:ok, token} = mint_hmac()
 
     assert {:error, %Error{code: :invalid_issued_at}} =
-             Token.sign(%{token | issued_at: malformed}, Local, custody_context())
+             Token.sign(%{token | issued_at: malformed}, Local, custody_context: custody_context())
 
     assert {:error, %Error{code: :invalid_expires_at}} =
-             Token.sign(%{token | expires_at: malformed}, Local, custody_context())
+             Token.sign(%{token | expires_at: malformed}, Local, custody_context: custody_context())
 
-    assert {:ok, encoded} = Token.sign(token, Local, custody_context())
+    assert {:ok, encoded} = Token.sign(token, Local, custody_context: custody_context())
     Clock.freeze(malformed)
 
-    assert {:error, %Error{code: :invalid_evaluated_at}} =
+    assert {:error, %Error{code: :clock_fault}} =
              Token.verify(encoded, Local, verify_options())
   end
 
   test "verification duration magnitudes fail closed before DateTime arithmetic" do
     assert {:ok, token} = mint_hmac()
-    assert {:ok, encoded} = Token.sign(token, Local, custody_context())
+    assert {:ok, encoded} = Token.sign(token, Local, custody_context: custody_context())
     excess = 2_147_483_648
 
     assert {:error, %Error{code: :invalid_window}} =
@@ -467,7 +478,7 @@ defmodule AshOnetime.TokenTest do
 
   test "verification rejects a caller-supplied evaluation instant" do
     assert {:ok, token} = mint_hmac()
-    assert {:ok, encoded} = Token.sign(token, Local, custody_context())
+    assert {:ok, encoded} = Token.sign(token, Local, custody_context: custody_context())
 
     assert {:error, %Error{code: :invalid_options}} =
              Token.verify(
@@ -501,7 +512,7 @@ defmodule AshOnetime.TokenTest do
         expires_at: DateTime.add(issued_at, 60, :second)
       )
 
-    {:ok, encoded} = AshOnetime.Token.sign(token, AshOnetime.KeyCustody.Local, %{material: ReviewMaterial, key: secret})
+    {:ok, encoded} = AshOnetime.Token.sign(token, AshOnetime.KeyCustody.Local, custody_context: %{material: ReviewMaterial, key: secret})
 
     result =
       AshOnetime.Token.verify(encoded, AshOnetime.KeyCustody.Local,

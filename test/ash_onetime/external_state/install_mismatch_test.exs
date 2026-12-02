@@ -15,6 +15,7 @@ for partitioning <- [nil, 2] do
     test "#{partitioning || "plain"}: maintenance upgrade authenticates the current relation shape",
          c do
       options = if c[:hash_partitions], do: [hash_partitions: c.hash_partitions], else: []
+      alias AshOnetime.Test.Migration
       alias AshOnetime.Test.{SchemaFixture, ShippedMigrations}
       alias Mix.Tasks.AshOnetime.Gen.Migrations, as: Generator
 
@@ -53,7 +54,7 @@ for partitioning <- [nil, 2] do
         assert_raise Postgrex.Error, fn ->
           SchemaFixture.migrate!(
             c,
-            Generator.render_maintenance_upgrade(Repo, maintenance_role: c.maintainer),
+            Generator.render_maintenance_upgrade(Repo, maintenance_role: Migration.role_config(c.maintainer)),
             20_261_116_000_002
           )
         end

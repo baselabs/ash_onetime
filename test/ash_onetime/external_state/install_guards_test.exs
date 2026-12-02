@@ -8,6 +8,7 @@ for partitioning <- [nil, 2] do
               "Claims#{partitioning || "Plain"}"
             ) do
     use AshOnetime.Test.ExternalStateCase, async: false
+    alias AshOnetime.Test.Migration
     alias AshOnetime.Test.{SchemaFixture, ShippedMigrations}
     alias Mix.Tasks.AshOnetime.Gen.Migrations, as: Generator
     @moduletag hash_partitions: partitioning
@@ -127,7 +128,7 @@ for partitioning <- [nil, 2] do
           try do
             SchemaFixture.migrate!(
               migration_context,
-              Generator.render_maintenance_upgrade(Repo, maintenance_role: maintenance_role),
+              Generator.render_maintenance_upgrade(Repo, maintenance_role: Migration.role_config(maintenance_role)),
               14
             )
           rescue

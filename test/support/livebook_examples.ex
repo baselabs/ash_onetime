@@ -60,7 +60,7 @@ defmodule AshOnetime.Test.LivebookExamples do
 
     @impl true
     def run(_input, _opts, _context),
-      do: {:error, AshOnetime.Error.new(:downstream_failed, "the action body failed")}
+      do: {:error, %AshOnetime.Error{code: :downstream_failed, message: "the action body failed", details: %{}}}
   end
 
   defmodule Domain do

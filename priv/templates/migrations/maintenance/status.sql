@@ -7,6 +7,8 @@ DECLARE
   installed timestamptz;
   cleanup_age bigint;
   reap_age bigint;
+  reap_eligible_age bigint;
+  reap_after bigint := coalesce(nullif(current_setting('ash_onetime.reap_after',true),''),'86400')::bigint;
   external_backlog jsonb;
   held_count bigint;
   held_age bigint;
@@ -63,9 +65,13 @@ BEGIN
       UNION ALL
       SELECT retain_until FROM @schema@.ash_onetime_nonce_claims WHERE retain_until<transaction_timestamp()
     ) backlog;
-    SELECT extract(epoch FROM (transaction_timestamp()-min(inserted_at)))::bigint INTO reap_age
+    SELECT extract(epoch FROM (transaction_timestamp()-min(inserted_at)))::bigint,
+      extract(epoch FROM (transaction_timestamp()-min(greatest(
+        retain_until,inserted_at+make_interval(secs=>reap_after::double precision)))))::bigint
+    INTO reap_age,reap_eligible_age
     FROM @schema@.ash_onetime_idempotency_claims WHERE state='processing' AND effect_local
-      AND inserted_at<transaction_timestamp()-interval '86400 seconds' AND retain_until<transaction_timestamp();
+      AND inserted_at<transaction_timestamp()-make_interval(secs=>reap_after::double precision)
+      AND retain_until<transaction_timestamp();
     SELECT count(*),extract(epoch FROM (transaction_timestamp()-min(admitted_at)))::bigint INTO held_count,held_age
     FROM @schema@.ash_onetime_idempotency_claims WHERE hold_reference IS NOT NULL;
     SELECT jsonb_build_object('unresolved',count(*) FILTER (WHERE state='unresolved'),
@@ -102,7 +108,7 @@ BEGIN
   PERFORM set_config('ash_onetime.maintenance',coalesce(previous_setting,''),true);
   RETURN jsonb_build_object('table_schema',@schema_name@,'routine_schema',@routine_schema_name@,'installed_at',installed,'steps',steps,'checks',checks,
     'policy_error',policy_error,'trust_error',trust_error,'oldest_cleanup_age_seconds',cleanup_age,
-    'oldest_reapable_age_seconds',reap_age,'coverage_until',coverage_until,'default_has_rows',default_rows,
+    'oldest_reapable_age_seconds',reap_age,'oldest_reap_eligible_age_seconds',reap_eligible_age,'coverage_until',coverage_until,'default_has_rows',default_rows,
     'permanent_prune_refusals',coalesce(prune_refusals,'{}')-'lock_unavailable',
     'external_backlog',external_backlog,
     'held_backlog',jsonb_build_object('held_count',held_count,'oldest_age_seconds',held_age));

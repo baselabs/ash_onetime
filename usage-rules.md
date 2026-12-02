@@ -54,6 +54,9 @@ SPDX-License-Identifier: MIT
   seconds in `Transaction.nonce/2`. Read a transaction nonce's stored deadline with
   `Transaction.nonce_retention_deadline/2`, using the full authorized locator. Neither
   retention nor a deadline read grants admission outside the acceptance window.
+- Supervise one `AshOnetime.Install` per Repo and schema set. Name it in the resource's
+  `onetime` block and pass it as `install:` to Transaction admission. See
+  [Operations](documentation/operations.md#install-and-schedule-maintenance).
 - A protected action's failure carries a typed `:code` that survives the Ash pipeline. Read it
   with `AshOnetime.Error.code/1` to drive HTTP status; do not assume a blanket class→status
   mapping, because a family of server-fault and transport codes (e.g. `:store_invariant`,

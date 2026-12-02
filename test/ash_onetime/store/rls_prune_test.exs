@@ -14,6 +14,7 @@ defmodule AshOnetime.Store.RLSPruneTest do
 
   use ExUnit.Case, async: false
 
+  alias AshOnetime.Test.Migration
   alias AshOnetime.Test.StoreCase
 
   alias AshOnetime.Store.Postgres
@@ -1424,9 +1425,12 @@ defmodule AshOnetime.Store.RLSPruneTest do
     ]
 
     arguments =
-      if context[:app_role],
-        do: arguments ++ ["--maintenance-role", context.app_role],
-        else: arguments
+      if context[:app_role] do
+        {:config, app, key} = Migration.role_config(context.app_role)
+        arguments ++ ["--role-config", "#{app}:#{key}"]
+      else
+        arguments
+      end
 
     GenerateMigrations.run(arguments)
 

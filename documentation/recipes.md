@@ -103,6 +103,8 @@ defmodule MyApp.Charge do
   end
 
   onetime do
+    install MyApp.Onetime
+
     protect :charge do
       strategy :idempotency
       scope [{:attribute, :account_id}, {:static, "charge"}]
@@ -183,6 +185,8 @@ defmodule MyApp.WebhookEvent do
   end
 
   onetime do
+    install MyApp.Onetime
+
     protect :ingest do
       strategy :idempotency
       scope [{:attribute, :provider}, {:static, "webhook"}]
@@ -231,6 +235,8 @@ defmodule MyApp.Redemption do
   end
 
   onetime do
+    install MyApp.Onetime
+
     protect :redeem do
       strategy :one_time_nonce
       scope [{:static, "redemption"}]

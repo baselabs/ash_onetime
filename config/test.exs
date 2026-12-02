@@ -9,6 +9,8 @@ database_url = System.get_env("DATABASE_URL")
 config :ash, :disable_async?, true
 
 config :ash_onetime,
+  enforce_maintenance: false,
+  strict_error_catalog: true,
   ecto_repos: [AshOnetime.Test.Repo],
   allow_clock_override: true,
   allow_admission_override: true

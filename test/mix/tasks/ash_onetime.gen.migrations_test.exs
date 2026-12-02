@@ -65,7 +65,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.MigrationsTest do
     end
   end
 
-  test "maintenance generation requires operation holds and bakes the declared schema and role",
+  test "maintenance generation requires its predecessors and carries role references",
        %{temporary: path} do
     arguments = [
       "--repo",
@@ -75,8 +75,10 @@ defmodule Mix.Tasks.AshOnetime.Gen.MigrationsTest do
       "--prefix",
       "store",
       "--maintenance",
-      "--maintenance-role",
-      "store_maintenance",
+      "--role-config",
+      "ash_onetime:test_maintainer",
+      "--status-role-config",
+      "ash_onetime:test_status_roles",
       "--timestamp",
       "20261113000000"
     ]
@@ -103,12 +105,20 @@ defmodule Mix.Tasks.AshOnetime.Gen.MigrationsTest do
     assert File.read!(generated) ==
              GenerateMigrations.render_maintenance_upgrade(Repo,
                prefix: "store",
-               maintenance_role: "store_maintenance"
+               maintenance_role: {:config, :ash_onetime, :test_maintainer},
+               status_roles: {:config, :ash_onetime, :test_status_roles}
              )
+
+    assert File.read!(generated) =~ "Application.fetch_env!"
+    refute File.read!(generated) =~ "store_maintenance"
+
+    assert_raise ArgumentError, ~r/config reference/, fn ->
+      GenerateMigrations.render(Repo, maintenance_role: "literal")
+    end
 
     assert_raise Mix.Error, ~r/already exists/, fn -> GenerateMigrations.run(arguments) end
 
-    assert_raise Mix.Error, ~r/requires --maintenance-role/, fn ->
+    assert_raise Mix.Error, ~r/requires --role-config/, fn ->
       GenerateMigrations.run(["--repo", inspect(Repo), "--maintenance"])
     end
   end
