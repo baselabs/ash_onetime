@@ -334,17 +334,14 @@ defmodule AshOnetime.MaintenanceTest do
     end
   end
 
-  test "the two-int lock preserves the full unsigned parent OID" do
-    assert {:ok, [[true, true]]} =
-             Repo.transaction(fn ->
-               Ecto.Adapters.SQL.query!(
-                 Repo,
-                 """
-                 SELECT 4294967295::oid::integer = -1,
-                        pg_try_advisory_xact_lock(1095717452, 4294967295::oid::integer)
-                 """,
-                 []
-               ).rows
-             end)
+  @tag :maintenance_parent_oid_cast_mutation
+  test "the maintenance lock cast preserves high unsigned parent OIDs", %{repo: repo} do
+    sql = """
+    SELECT #{Postgres.maintenance_parent_oid_cast()}
+    FROM (VALUES (1, 4294967295::oid), (2, 2147483648::oid)) AS parent(ordinal, oid)
+    ORDER BY parent.ordinal
+    """
+
+    assert {:ok, %{rows: [[-1], [-2_147_483_648]]}} = Ecto.Adapters.SQL.query(repo, sql, [])
   end
 end

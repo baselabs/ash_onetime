@@ -4146,8 +4146,8 @@ defmodule AshOnetime.MutationCheck do
     },
     "boundary-lock-noop" => %{
       path: "lib/ash_onetime/boundary.ex",
-      original: "SELECT pg_catalog.pg_advisory_xact_lock(",
-      mutated: "SELECT pg_catalog.int8send(",
+      original: "Enum.reduce_while(tags, :ok, fn tag, :ok ->",
+      mutated: "Enum.reduce_while(Enum.take(tags, 0), :ok, fn tag, :ok ->",
       test: "test/ash_onetime/boundary_contention_test.exs",
       tag: "boundary_check_mutation",
       test_name: "overlapping contexts admit exactly one append per read epoch",
@@ -4155,14 +4155,22 @@ defmodule AshOnetime.MutationCheck do
     },
     "boundary-lock-two-int" => %{
       path: "lib/ash_onetime/boundary.ex",
-      original:
-        "               (pg_catalog.hashtext($1::text)::bigint << 32) |\n" <>
-          "               (pg_catalog.hashtext($2::text)::bigint & 4294967295)",
-      mutated: "               pg_catalog.hashtext($1::text), pg_catalog.hashtext($2::text)",
+      original: "SELECT pg_catalog.pg_advisory_xact_lock(\n",
+      mutated: "SELECT pg_catalog.int8send(\n",
       test: "test/ash_onetime/boundary_contention_test.exs",
       tag: "boundary_key_space_mutation",
-      test_name: "boundary appends hold only the packed bigint key",
-      assertion: "assert %{rows: [[true, true, 1]]}"
+      test_name: "boundary appends hold the pair and packed bigint keys",
+      assertion: "assert %{rows: [[true, true, 1], [true, true, 2]]}"
+    },
+    "boundary-lock-no-legacy" => %{
+      path: "lib/ash_onetime/boundary.ex",
+      original:
+        "SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext($1::text), pg_catalog.hashtext($2::text))",
+      mutated: "SELECT 1",
+      test: "test/ash_onetime/boundary_contention_test.exs",
+      tag: "boundary_legacy_lock_mutation",
+      test_name: "an append waits for a legacy writer and sees its committed fact",
+      assertion: "assert await_legacy_wait(tenant, tag, task.pid, 250) == :waiting"
     },
     "maintenance-step-lock-duplicate-class" => %{
       path: "lib/ash_onetime/store/postgres.ex",
@@ -4175,12 +4183,22 @@ defmodule AshOnetime.MutationCheck do
     },
     "maintenance-step-lock-waits" => %{
       path: "lib/ash_onetime/store/postgres.ex",
-      original: "pg_catalog.pg_try_advisory_xact_lock($1::integer, parent.oid::integer)",
-      mutated: "pg_catalog.pg_advisory_xact_lock($1::integer, parent.oid::integer) IS NOT NULL",
+      original: ~S|pg_try_advisory_xact_lock($1::integer, #{maintenance_parent_oid_cast()})|,
+      mutated:
+        ~S|pg_advisory_xact_lock($1::integer, #{maintenance_parent_oid_cast()}) IS NOT NULL|,
       test: "test/ash_onetime/maintenance_test.exs",
       tag: "maintenance_step_lock_mutation",
       test_name: "each maintenance lock skips only its step and schema while held",
       assertion: "assert {:ok, {:ok, %Report{schemas: [held, free]}}} = reply"
+    },
+    "maintenance-parent-oid-cast" => %{
+      path: "lib/ash_onetime/store/postgres.ex",
+      original: ~S|def maintenance_parent_oid_cast, do: "parent.oid::integer"|,
+      mutated: ~S|def maintenance_parent_oid_cast, do: "parent.oid::bigint::integer"|,
+      test: "test/ash_onetime/maintenance_test.exs",
+      tag: "maintenance_parent_oid_cast_mutation",
+      test_name: "the maintenance lock cast preserves high unsigned parent OIDs",
+      assertion: "assert {:ok, %{rows: [[-1], [-2_147_483_648]]}}"
     },
     "cleanup-boundary" => %{
       path: "priv/templates/migrations/maintenance/eligible.sql",

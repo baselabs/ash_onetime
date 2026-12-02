@@ -1723,12 +1723,15 @@ defmodule AshOnetime.Store.Postgres do
   }
 
   @doc false
+  def maintenance_parent_oid_cast, do: "parent.oid::integer"
+
+  @doc false
   def maintenance_step(target, step, settings, deadline) do
     class = Map.fetch!(@maintenance_lock_classes, step)
 
     # Resolve the physical parent without requiring privileges on its schema or table.
     lock_sql = """
-    SELECT pg_catalog.pg_try_advisory_xact_lock($1::integer, parent.oid::integer)
+    SELECT pg_catalog.pg_try_advisory_xact_lock($1::integer, #{maintenance_parent_oid_cast()})
     FROM pg_catalog.pg_class AS parent
     JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid = parent.relnamespace
     WHERE namespace.nspname = $2::text AND parent.relname = 'ash_onetime_response_payloads'

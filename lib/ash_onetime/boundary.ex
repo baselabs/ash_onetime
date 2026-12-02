@@ -21,17 +21,16 @@ defmodule AshOnetime.Boundary do
         tenant: tenant
       )
 
-  `append_if/5` runs inside the caller's open PostgreSQL transaction. It takes a
-  transaction-scoped advisory lock for every tag the query names and every tag the
-  appended facts carry — sorted, keyed by tenant and tag — then checks that no fact
-  matching the query has a `seq` above `cutoff`, and only then appends. A changed
+  `append_if/5` runs inside the caller's open PostgreSQL transaction. It locks the sorted
+  union of query and appended fact tags using transaction advisory locks keyed by tenant
+  and tag. It checks that no matching fact has a `seq` above `cutoff` before appending. A changed
   context answers `{:error, {:context_changed, max_seq}}`; the caller re-reads and
   decides again.
 
   Because every matching fact carries a named tag (queries are tag-anchored; see
   `AshOnetime.Boundary.Query`'s validation), writers of one context serialize on those
-  tags, their facts commit in `seq` order, and writers with no tag in common never
-  block each other.
+  tags and their facts commit in `seq` order. Writers with disjoint tags can proceed
+  independently, subject to advisory hash collisions.
 
   Every call requires `:tenant` and fails closed without one; lock keys include it.
   Use `AshOnetime.Boundary.Change` to place the same append on a create action, and see
@@ -112,12 +111,10 @@ defmodule AshOnetime.Boundary do
   @doc """
   Appends facts only when no fact matching the query changed the context past `cutoff`.
 
-  Runs inside the caller's open PostgreSQL `READ COMMITTED` transaction — it never
-  starts one. For every tag the query names and every tag the appended facts carry,
-  a transaction-scoped advisory lock is taken in sorted order (keyed by tenant and
-  tag), so concurrent writers of one context serialize while writers with no tag in
-  common proceed. When a matching fact has committed above the cutoff the append is
-  refused with `{:error, {:context_changed, max_seq}}` — re-read and decide again.
+  Runs inside the caller's open PostgreSQL `READ COMMITTED` transaction. It acquires
+  transaction advisory locks in sorted order for the union of query and fact tags,
+  keyed by tenant and tag. When a matching fact has committed above the cutoff the
+  append returns `{:error, {:context_changed, max_seq}}`. Re-read and decide again.
   On success returns the appended facts with their assigned `seq` values.
 
   `:tenant` is required and lock keys include it. An Ash changeset supplies the
@@ -265,15 +262,20 @@ defmodule AshOnetime.Boundary do
   end
 
   defp lock_tags(target, tenant, tags) do
+    # rule:boundary-lock-noop
     Enum.reduce_while(tags, :ok, fn tag, :ok ->
       case dispatched(
              target,
-             # rule:boundary-lock-noop
+             # Materialize the legacy acquisition before taking the bigint key for this tag.
              """
+             WITH legacy AS MATERIALIZED (
+               SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext($1::text), pg_catalog.hashtext($2::text))
+             )
              SELECT pg_catalog.pg_advisory_xact_lock(
                (pg_catalog.hashtext($1::text)::bigint << 32) |
                (pg_catalog.hashtext($2::text)::bigint & 4294967295)
              )
+             FROM legacy
              """,
              [
                tenant,
