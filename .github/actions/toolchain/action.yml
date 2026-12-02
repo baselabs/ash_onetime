@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 name: Read suite toolchains
 description: Validate and read the shared BEAM toolchains, declared Ash floor and service pins
 outputs:

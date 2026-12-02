@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.KeyCustody.Local.Material do
   @moduledoc """
   Purpose-specific material source for `AshOnetime.KeyCustody.Local`.

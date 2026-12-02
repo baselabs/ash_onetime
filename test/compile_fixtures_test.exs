@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 Code.require_file(Path.join(__DIR__, "compile_fixtures/support.exs"))
 
 defmodule AshOnetime.CompileFixturesTest do

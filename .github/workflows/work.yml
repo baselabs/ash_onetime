@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 name: Work
 
 # Every work head runs the qualification job definitions and shared actions, plus both
@@ -25,14 +29,14 @@ env:
 # Hosted parallelism: at most 30 runners per run. Toolchain and verdict each run
 # alone. Native and controls share 2 slots because controls waits for native.
 # Before proofs: 5 short gates + 1 test suite + 4 small-matrix cells + 2 = 12.
-# During proofs: 1 test suite + 4 small-matrix cells + 2 + 23 proofs = 30.
+# During proofs: 1 test suite + 4 small-matrix cells + 2 + 23 proof slots = 30.
 # Change a cap or dependency only together with this sum.
+# The 3 min cold allowance rounds up the 2 min 32 s deps/build in Work run 44838423147.
 jobs:
   toolchain:
     name: Refuse main and candidates; read toolchains
     runs-on: ubuntu-24.04
-    # Same steps as ci.yml's toolchain job, slowest green 7 s, run 44145457629. Five minutes is
-    # the floor for any job.
+    # Slowest green: 14 s, run 46350018069. Five minutes is the floor.
     timeout-minutes: 5
     outputs:
       elixir: ${{ steps.versions.outputs.elixir }}
@@ -79,8 +83,8 @@ jobs:
     name: Lock check
     needs: toolchain
     runs-on: ubuntu-24.04
-    # Slowest green: 2 min 49 s, run 44201990085; about twice that.
-    timeout-minutes: 6
+    # Slowest green: 2 min 25 s, run 46350018069. Five minutes is the floor.
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -108,11 +112,12 @@ jobs:
           done
 
   quality:
-    name: Compile, docs, format, types and precommit
+    name: Quality checks
     needs: toolchain
     runs-on: ubuntu-24.04
-    # Cold green: 9 min 35 s, Work 44838423147; about twice that.
-    timeout-minutes: 20
+    # Slowest green: 12 min 12 s warm, run 46532437502. Add 3 min cold and
+    # 2 min for Sobelow and REUSE. Twice 17 min 12 s rounds up to 35 min.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -128,35 +133,15 @@ jobs:
           elixir: ${{ needs.toolchain.outputs.elixir }}
           otp: ${{ needs.toolchain.outputs.otp }}
       - run: mix deps.get --check-locked
-      - name: Format check
-        id: format
-        run: mix format --check-formatted
-      - name: Export formatter changes on failure
-        if: failure() && steps.format.outcome == 'failure'
-        run: |
-          mix format
-          git diff --binary > "$RUNNER_TEMP/format.patch"
-      - name: Upload formatter changes
-        if: failure() && steps.format.outcome == 'failure'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: format-changes
-          path: ${{ runner.temp }}/format.patch
-          if-no-files-found: error
-          retention-days: 7
-      - run: mix compile --warnings-as-errors
-      - run: MIX_ENV='test' mix compile --warnings-as-errors
-      - run: mix docs --warnings-as-errors
-      - run: mix precommit
-      - run: mix dialyzer
-      - run: MIX_ENV='test' mix dialyzer
+      # The test suite job supplies the PostgreSQL fixtures for ExUnit.
+      - run: mix check --except ex_unit
 
   tests:
     name: Test suite
     needs: toolchain
     runs-on: ubuntu-24.04
-    # Slowest green: 20 min, run 44190116854, cold; about twice that.
-    timeout-minutes: 40
+    # Slowest green: 31 min 14 s warm, run 46350018069. Add 3 min cold.
+    timeout-minutes: 69
 
     env:
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-work-tests"
@@ -201,8 +186,13 @@ jobs:
     # The short gates release runner slots. Their individual results still gate the verdict.
     if: ${{ !cancelled() && needs.toolchain.result == 'success' }}
     runs-on: ubuntu-24.04
-    # Slowest green: 44 min (comparator batch 30, PostgreSQL 17), run 46304482910; about
-    # twice that. Batch 24 took 45 min there and was split.
+    # Comparator batch 15 took 55 min 48 s warm on PostgreSQL 17 in run 46329253514.
+    # Repacked batches have no green run yet: 90 until their first green run, then
+    # about twice the measured time. Modeled at most 34 min 42 s from selector maxima
+    # in runs 46304482910, 46329253514, 46350018069 and 46403540442.
+    # Mutation shard 12/24 took 45 min 56 s warm in run 46403540442 and was split.
+    # Shard 6/24 took 41 min 35 s warm in run 46350018069, within 25 s of the 45-minute
+    # split with cold build, and was split before the recovery mutations join it.
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -241,8 +231,9 @@ jobs:
     name: "Native connection prerequisites ${{ matrix.shard }} (PostgreSQL ${{ matrix.postgres.major }})"
     needs: toolchain
     runs-on: ubuntu-24.04
-    # Slowest cold partition: 34m06s on Work 46184381556.
-    timeout-minutes: 70
+    # Slowest green: 40 min 18 s warm (driver, PostgreSQL 18), run 46304482910.
+    # Add 3 min cold.
+    timeout-minutes: 87
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -271,9 +262,9 @@ jobs:
     name: "Comparator controls ${{ matrix.shard }} (PostgreSQL ${{ matrix.postgres.major }})"
     needs: [toolchain, comparator-native]
     runs-on: ubuntu-24.04
-    # Split observations after both majors exceeded 45 minutes on Work 46213097280.
-    # No green run of the new partitions yet.
-    timeout-minutes: 60
+    # Slowest green: 27 min 25 s warm (positive, PostgreSQL 18), run 46329253514.
+    # Add 3 min cold.
+    timeout-minutes: 61
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -302,10 +293,8 @@ jobs:
     name: Format check
     needs: toolchain
     runs-on: ubuntu-24.04
-    # First green: 81 s cached, Work 44856687648, job 136700490695,
-    # 72851b17c3a0cfec7079383b97fd95f89b499f0b. Allow 44 s cold formatter overhead
-    # measured in Work 44852145428, job 136685902792, 587776c0ae416a598b7882826ef7e976ca6e775a.
-    # Twice the estimated cold duration is below the five-minute floor; remeasure on the first cold green.
+    # Slowest green: 22 s warm, run 46329253514. Add 44 s cold from run 44852145428.
+    # Five minutes is the floor.
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -343,9 +332,8 @@ jobs:
     name: "PostgreSQL ${{ matrix.postgres.major }} compatibility"
     needs: toolchain
     runs-on: ubuntu-24.04
-    # Warm green: 31 min 12 s, Work 44895344941; add three minutes for a cold build
-    # (deps/build took 2 min 32 s in cold Work 44838423147). About twice that total.
-    timeout-minutes: 70
+    # Slowest green: 35 min 54 s warm (PostgreSQL 17), run 46304482910. Add 3 min cold.
+    timeout-minutes: 78
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -400,8 +388,8 @@ jobs:
     name: "Ash ${{ matrix.ash }}"
     needs: toolchain
     runs-on: ubuntu-24.04
-    # Slowest green: 32 min (Ash latest), run 44190160838, cold; about twice that.
-    timeout-minutes: 65
+    # Slowest green: 39 min 41 s warm (Ash latest), run 46304482910. Add 3 min cold.
+    timeout-minutes: 86
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -433,11 +421,8 @@ jobs:
     name: "Release gates"
     needs: toolchain
     runs-on: ubuntu-24.04
-    # Slowest green: 14 min 23 s, run 44212940459, which restored a cache. A cold start adds
-    # about 3 min: the dev compile took 86 s cold in run 44190160838 and the test compile
-    # about as long. The docs build these gates now add has no run of its own here; allow
-    # about 2 min. About twice 19 1/2 min; measured again on its first cold green run.
-    timeout-minutes: 40
+    # Slowest green: 14 min 43 s warm, run 46350018069. Add 3 min cold.
+    timeout-minutes: 36
 
     env:
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-release"
@@ -458,8 +443,9 @@ jobs:
     name: Compatibility (${{ matrix.elixir && format('Elixir {0}, OTP {1}', matrix.elixir, matrix.otp) || 'no second toolchain declared' }})
     needs: toolchain
     runs-on: ubuntu-24.04
-    # Slowest green: 19 min, run 44190160838, cold; about twice that.
-    timeout-minutes: 40
+    # Slowest green: 30 min 58 s warm, run 46304482910. The job timed out at 40 min
+    # 16 s in run 46403540442 after all steps passed. Size from that runtime plus 3 min cold.
+    timeout-minutes: 87
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -491,7 +477,7 @@ jobs:
     name: "Security"
     needs: toolchain
     runs-on: ubuntu-24.04
-    # Slowest green: 2 min 9 s, run 44190160838 (three locks scanned). Five minutes is the floor for any job.
+    # Slowest green: 2 min 13 s, run 46329253514. Five minutes is the floor.
     timeout-minutes: 5
 
     steps:
@@ -510,7 +496,7 @@ jobs:
     if: always()
     needs: [toolchain, lock, quality, tests, postgres-compatibility, compat, release-checks, compatibility, security, comparator-native, proofs, comparator-controls, format]
     runs-on: ubuntu-24.04
-    # Slowest green: 6 s, run 44145457629. Five minutes is the floor for any job.
+    # Slowest green: 4 s, run 46304482910. Five minutes is the floor.
     timeout-minutes: 5
     steps:
       - name: Require every work-head job to succeed

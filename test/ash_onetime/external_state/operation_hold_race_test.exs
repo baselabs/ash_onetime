@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 for partitioning <- [nil, 2] do
   defmodule Module.concat(
               AshOnetime.ExternalState.OperationHoldRaceTest,

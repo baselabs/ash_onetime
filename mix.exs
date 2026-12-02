@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.MixProject do
   use Mix.Project
 
@@ -21,23 +25,7 @@ defmodule AshOnetime.MixProject do
       docs: docs(),
       dialyzer: [plt_add_apps: [:ecto_sql, :ex_unit, :mix, :oban, :plug, :igniter]],
       test_paths: ["test"],
-      test_ignore_filters: [&String.starts_with?(&1, "test/compile_fixtures/")],
-      aliases: aliases()
-    ]
-  end
-
-  def cli, do: [preferred_envs: [precommit: :test]]
-
-  defp aliases do
-    [
-      precommit: [
-        "hex.audit",
-        "format --check-formatted",
-        "compile --warnings-as-errors",
-        "credo --strict",
-        "spark.cheat_sheets --check --extensions AshOnetime.Resource",
-        "deps.audit"
-      ]
+      test_ignore_filters: [&String.starts_with?(&1, "test/compile_fixtures/")]
     ]
   end
 
@@ -89,7 +77,9 @@ defmodule AshOnetime.MixProject do
       {:ex_doc, "~> 0.40", only: :dev, runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
+      {:ex_check, "~> 0.17", only: [:dev, :test], runtime: false},
       {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false},
+      {:sobelow, "~> 0.19", only: [:dev, :test], runtime: false},
       {:simple_sat, "~> 0.1 and >= 0.1.1", only: :test, runtime: false},
       {:stream_data, "~> 1.4", runtime: false}
     ]

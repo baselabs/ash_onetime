@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.ArchitectureTest do
   use ExUnit.Case, async: true
 
@@ -484,6 +488,7 @@ defmodule AshOnetime.ArchitectureTest do
                :db_connection,
                :dialyxir,
                :ecto_sql,
+               :ex_check,
                :ex_doc,
                :igniter,
                :jason,
@@ -492,6 +497,7 @@ defmodule AshOnetime.ArchitectureTest do
                :oban,
                :plug,
                :postgrex,
+               :sobelow,
                :spark,
                :simple_sat,
                :stream_data,

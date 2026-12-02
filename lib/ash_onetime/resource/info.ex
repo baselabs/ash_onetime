@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Resource.Info do
   @moduledoc """
   Read-only introspection for the normalized per-action protections a resource declares under

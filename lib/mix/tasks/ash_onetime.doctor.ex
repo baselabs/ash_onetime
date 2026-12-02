@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule Mix.Tasks.AshOnetime.Doctor do
   @moduledoc """
   Checks the install health of `ash_onetime`: the Ash security floor, Oban queue configuration,
@@ -574,6 +578,8 @@ defmodule Mix.Tasks.AshOnetime.Doctor do
     end
   end
 
+  # The live doctor supplies SQL module constants and binds every input as a parameter.
+  # sobelow_skip ["SQL.Query"]
   defp query(repo, sql, params) do
     case SQL.query(repo.get_dynamic_repo(), sql, params) do
       {:ok, result} -> {:ok, result}

@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+
+SPDX-License-Identifier: MIT
+-->
+
 # FAQ
 
 Common pitfalls and design questions, with the underlying contract for each. See the linked

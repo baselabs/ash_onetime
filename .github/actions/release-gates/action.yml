@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 name: Release gates
 description: >-
   Run the release gates for qualification, work and upstream drift; the mutation battery is its own

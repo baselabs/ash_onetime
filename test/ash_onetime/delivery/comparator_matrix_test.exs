@@ -1,9 +1,16 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Delivery.ComparatorMatrixTest do
   use AshOnetime.Test.ExitBoundary.ComparatorCase, async: false
+  alias AshOnetime.Cache
+  alias AshOnetime.Test.ExitBoundary
   alias AshOnetime.Test.Repo
 
   alias AshOnetime.Test.ExitBoundary.{
     Analysis,
+    Codec,
     Comparator,
     Diagnostics,
     Origins,
@@ -92,6 +99,88 @@ defmodule AshOnetime.Delivery.ComparatorMatrixTest do
   @partition_file Path.expand("../../../.github/test-shards.json", __DIR__)
   @external_resource @partition_file
   @partitions @partition_file |> File.read!() |> Jason.decode!() |> Map.fetch!("matrix_routes")
+
+  @tag :full_matrix
+  @tag matrix_route: "retire_def"
+  test "C-pos: codec-decode priors compare the completed cache write", context do
+    pair = observe(context, row!(:retire, :failure, :codec_decode), Values.set()[:vf])
+
+    for side <- [pair.run, pair.twin] do
+      prior = side.prior.run
+      caller = prior.snapshot.root
+
+      cache_writes =
+        for %{event: {^caller, :call, {Cache, :invoke, [config, :put, _]}}} <- prior.events,
+            do: config
+
+      assert [%Cache.Config{module: Cache.Ets, timeout: timeout}] = cache_writes
+      assert timeout > ExitBoundary.deadline()
+
+      assert Enum.any?(prior.events, fn event ->
+               match?(%{event: {^caller, :return_from, {Cache, :invoke, 3}, {:ok, :ok}}}, event)
+             end)
+
+      assert Enum.any?(side.run.events, fn event ->
+               match?(
+                 %{event: {_, :return_from, {Codec, :decode, 4}, {:error, %AshOnetime.Error{}}}},
+                 event
+               )
+             end)
+    end
+
+    assert Diagnostics.safe(Comparator.compare(pair).errors) == []
+  end
+
+  @tag :full_matrix
+  @tag matrix_route: "retire_def"
+  test "C-pos: producer-contract checkout replies can arrive during send", context do
+    row = row!(:retire, :producer_failure, :producer_contract)
+    pair = observe(context, row, Values.set()[:ve])
+
+    pair = %{
+      pair
+      | run: place_checkout_reply(pair.run, :early),
+        twin: place_checkout_reply(pair.twin, :late)
+    }
+
+    assert Diagnostics.safe(Comparator.compare(pair).errors) == []
+  end
+
+  defp place_checkout_reply(side, arrival) do
+    caller = side.run.snapshot.root
+    pool = side.historical.repo_metadata.pid
+    events = side.run.events
+
+    %{event: {^caller, :send, {:db_connection, {^caller, lock}, _} = request, ^pool}} =
+      Enum.find(events, fn event ->
+        match?(
+          %{event: {^caller, :send, {:db_connection, {^caller, _}, {:checkout, _, _, _}}, ^pool}},
+          event
+        )
+      end)
+
+    [receipt] =
+      Enum.filter(events, fn event ->
+        match?(%{event: {^caller, :receive, {:"ETS-TRANSFER", _, ^pool, {^lock, _, _}}}}, event)
+      end)
+
+    {before, [returned | rest]} =
+      events
+      |> List.delete(receipt)
+      |> Enum.split_while(fn event ->
+        event.event !== {caller, :return_from, {:erlang, :send, 2}, request}
+      end)
+
+    # Replay the two native arrivals using the actual request, table, and lock.
+    # Only the receipt crosses the caller's return from sending the request.
+    reordered =
+      case arrival do
+        :early -> [%{receipt | stack: returned.stack}, returned | rest]
+        :late -> [returned, %{receipt | stack: tl(returned.stack)} | rest]
+      end
+
+    put_in(side.run.events, before ++ reordered)
+  end
 
   for partition <- @partitions do
     action = String.to_atom(partition["action"])
@@ -249,6 +338,10 @@ defmodule AshOnetime.Delivery.ComparatorMatrixTest do
   defp signal_kind({:result, _, _, :post_drain}), do: :observer_result
   defp signal_kind({:control_timer, _}), do: :control_timer
   defp signal_kind({:DOWN, _, :process, _, _}), do: :monitor_down
+  defp signal_kind({:"ETS-TRANSFER", _, _, _}), do: :ets_transfer
+  defp signal_kind({:timeout, _, _}), do: :timer_expiration
+  defp signal_kind({[:alias | ref], _}) when is_reference(ref), do: :alias_reply
+  defp signal_kind({ref, _}) when is_reference(ref), do: :reference_reply
   defp signal_kind(_message), do: :other
 
   defp rule3_errors(side) do

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 """Read the hosted test partitions and run the selected comparator proofs."""
 
 from fractions import Fraction

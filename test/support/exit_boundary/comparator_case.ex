@@ -1,7 +1,12 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Test.ExitBoundary.ComparatorCase do
   @moduledoc false
   use ExUnit.CaseTemplate
 
+  alias AshOnetime.Test.ExitBoundary
   alias AshOnetime.Test.ExitBoundary.References
   alias AshOnetime.Test.ExitBoundary.Returned
   alias AshOnetime.Test.ExitBoundary.Scenarios
@@ -22,14 +27,23 @@ defmodule AshOnetime.Test.ExitBoundary.ComparatorCase do
 
   setup_all do
     start_supervised!({AshOnetime.Cache.Ets, max_entries: 10_000})
-    previous = Application.fetch_env(:ash_onetime, :cache)
-    Application.put_env(:ash_onetime, :cache, AshOnetime.Cache.Ets)
+
+    # Keep cache task shutdown outside the observation window. A scheduler delay
+    # must fail capture before it puts only one side through Task.shutdown/2.
+    settings = [cache: AshOnetime.Cache.Ets, cache_timeout: 2 * ExitBoundary.deadline()]
+
+    previous =
+      for {key, value} <- settings do
+        previous = Application.fetch_env(:ash_onetime, key)
+        Application.put_env(:ash_onetime, key, value)
+        {key, previous}
+      end
 
     on_exit(fn ->
-      case previous do
-        {:ok, cache} -> Application.put_env(:ash_onetime, :cache, cache)
-        :error -> Application.delete_env(:ash_onetime, :cache)
-      end
+      Enum.each(previous, fn
+        {key, {:ok, value}} -> Application.put_env(:ash_onetime, key, value)
+        {key, :error} -> Application.delete_env(:ash_onetime, key)
+      end)
     end)
 
     installation = install_store!()

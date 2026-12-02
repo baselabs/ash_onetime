@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Fingerprint do
   @moduledoc """
   Computes SHA-256 fingerprints over exact canonical bytes.

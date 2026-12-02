@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.KeyCustody.ConformanceTest do
   use ExUnit.Case, async: true
   alias AshOnetime.KeyCustody.{Conformance, Local}

@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+
+SPDX-License-Identifier: MIT
+-->
+
 # ADR 0004: Security-driven dependency floors
 
 Published consumer requirements enforce patched minimums, independently of the development lock:

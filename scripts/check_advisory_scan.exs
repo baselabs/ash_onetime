@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 # Proves an osv-scanner run covered the whole lock: the number of packages in its JSON report
 # (`--all-packages --format json`) must equal the lock's `:hex` and `:git` entries, the two
 # kinds the scanner reads from mix.lock. A smaller count means locked packages went unscanned;

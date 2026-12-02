@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Test.ExitBoundary.PathFrames do
   alias AshOnetime.Delivery
   alias AshOnetime.Test.ExitBoundary.Hooks

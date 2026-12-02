@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 name: Upstream drift
 
 # Reports upstream drift ahead of the locks, on the default branch's code, weekly or when

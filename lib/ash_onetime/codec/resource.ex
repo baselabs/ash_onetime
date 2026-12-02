@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Codec.Resource do
   @moduledoc """
   JSON codec for allowlisted fields of Ash resource action results.

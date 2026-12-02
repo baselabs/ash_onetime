@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 Code.require_file("../../../scripts/delivery_comparator_controls.exs", __DIR__)
 
 defmodule AshOnetime.Delivery.ComparatorPositiveControlsTest do

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Delivery.RouteRefusalTest do
   # Route refusals before arming (§2.7.4, decision 1). Each refused call returns its code
   # before anything runs: no key pair is generated, no entry is written, no consumer hook

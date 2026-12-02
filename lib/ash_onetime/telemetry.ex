@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Telemetry do
   @moduledoc """
   Emits the closed, value-free telemetry surface for keyed-effect admission.

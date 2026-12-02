@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+
+SPDX-License-Identifier: MIT
+-->
+
 # Upgrading
 
 Version-to-version migration notes. `ash_onetime` follows semantic versioning: from 1.0.0,

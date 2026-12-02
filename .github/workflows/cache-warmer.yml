@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 name: Cache warmer
 
 # The one writer of the Mix caches that qualification (ci.yml) and work runs restore; the

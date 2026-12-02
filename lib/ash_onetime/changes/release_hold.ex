@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Changes.ReleaseHold do
   @moduledoc """
   Releases operation holds inside an Ash settling action's transaction.

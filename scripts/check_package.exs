@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 Code.require_file("package_entries.exs", __DIR__)
 Code.require_file("reference_projects.exs", __DIR__)
 

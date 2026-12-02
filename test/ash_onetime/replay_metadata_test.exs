@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.ReplayMetadataTest do
   @moduledoc """
   Caller-visible replay metadata is tri-state after the Ash action returns:

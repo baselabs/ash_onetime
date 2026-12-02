@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Signer.Ed25519 do
   @moduledoc """
   Ed25519 signing with private material and verification with public material.

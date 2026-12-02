@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Cache.Entry do
   @moduledoc """
   A completed-response cache entry bound to an authoritative PostgreSQL claim.

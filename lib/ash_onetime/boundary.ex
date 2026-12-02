@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Boundary do
   @moduledoc """
   Conditional append over a context: admit only if nothing relevant changed since read.
@@ -399,6 +403,8 @@ defmodule AshOnetime.Boundary do
     _exception -> invalid_request()
   end
 
+  # Calls originate in this module, with quoted identifiers and bound data values.
+  # sobelow_skip ["SQL.Query"]
   defp dispatched(target, sql, params) do
     case SQL.query(target.dynamic_repo, sql, params) do
       {:ok, %{rows: rows}} when is_list(rows) -> {:ok, rows}

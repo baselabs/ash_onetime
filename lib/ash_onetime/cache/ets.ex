@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Cache.Ets do
   @moduledoc """
   Bounded, TTL-aware ETS cache for completed responses.

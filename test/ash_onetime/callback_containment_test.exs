@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.CallbackContainmentTest do
   use ExUnit.Case, async: false
   alias AshOnetime.{Admission, Canonical, Error, Token}

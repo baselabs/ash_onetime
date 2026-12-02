@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 name: BEAM compatibility lane
 description: Run the beam compatibility lane battery for qualification and upstream drift
 inputs:

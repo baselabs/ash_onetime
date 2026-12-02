@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Delivery.TaskRouteTest do
   # F12: the Task route. Ash runs a CRUD action's hooks in a Task, away from the caller's
   # process dictionary, exactly when the action runs outside a transaction with a finite

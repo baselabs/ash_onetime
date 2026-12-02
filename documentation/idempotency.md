@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+
+SPDX-License-Identifier: MIT
+-->
+
 # Idempotency
 
 Idempotency means once-per-key execution with stored-result replay. It is for safe retries,

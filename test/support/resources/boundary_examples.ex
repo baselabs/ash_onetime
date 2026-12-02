@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Test.Support.BoundaryDomain do
   @moduledoc false
   use Ash.Domain, validate_config_inclusion?: false

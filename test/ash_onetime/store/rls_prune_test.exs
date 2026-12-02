@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Store.RLSPruneTest do
   @moduledoc """
   Payload pruning decides DROP as the table owner inside a per-child savepoint.

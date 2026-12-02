@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+
+SPDX-License-Identifier: MIT
+-->
+
 # External effects and recovery
 
 An external peer cannot share the local PostgreSQL transaction. Protected external effects

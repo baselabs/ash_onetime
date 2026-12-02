@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.MutationFailures do
   @moduledoc false
   @prefix "ASH_ONETIME_TEST_FAILURE="

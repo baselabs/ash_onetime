@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Store.Postgres do
   @moduledoc false
 
@@ -271,6 +275,8 @@ defmodule AshOnetime.Store.Postgres do
     end)
   end
 
+  # The table identifier is quoted, the column variants are fixed, and values use parameters.
+  # sobelow_skip ["SQL.Query"]
   defp insert_outcome(target, claim, outcome, lock_timeout_ms) do
     # rule:outcome-worker-timeout
     with :ok <- arm_claim_lock_timeout(target, lock_timeout_ms),
@@ -955,6 +961,8 @@ defmodule AshOnetime.Store.Postgres do
     end
   end
 
+  # The sole caller supplies the nonce deadline statement with a quoted table and bound values.
+  # sobelow_skip ["SQL.Query"]
   defp nonce_deadline_query(target, sql, parameters) do
     # A failed observation must not abort the host's earlier writes. Postgrex
     # savepoint mode requires an existing transaction; outside one use a normal read.
@@ -1829,6 +1837,9 @@ defmodule AshOnetime.Store.Postgres do
   defp maintenance_query(_target, _sql, _arguments, _bound),
     do: {:error, Result.failure(:invalid_request, :not_started, :not_applicable)}
 
+  # The caller bounds the integer timeout. Maintenance statements quote the routine schema
+  # and pass arguments separately.
+  # sobelow_skip ["SQL.Query"]
   defp maintenance_transaction(target, sql, arguments, bound) do
     target.repo_module.transaction(
       fn ->
@@ -2119,6 +2130,8 @@ defmodule AshOnetime.Store.Postgres do
     end
   end
 
+  # Callers build statements in this module with quoted identifiers and bound values.
+  # sobelow_skip ["SQL.Query"]
   defp dispatched_query(target, sql, parameters) do
     Process.put(@phase_key, :sent)
 

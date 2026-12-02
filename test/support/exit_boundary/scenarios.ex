@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Test.ExitBoundary.Scenarios do
   alias AshOnetime.Cache.Ets
   alias AshOnetime.Resource.Info, as: OnetimeInfo

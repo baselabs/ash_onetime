@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Test.ExitBoundary.Capture do
   alias AshOnetime.Test.ExitBoundary.Classifier
   alias AshOnetime.Test.ExitBoundary.FailureTwins

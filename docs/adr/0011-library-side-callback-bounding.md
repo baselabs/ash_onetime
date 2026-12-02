@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+
+SPDX-License-Identifier: MIT
+-->
+
 # ADR 0011: External-effect callbacks retain the caller transaction
 
 `execute/3` and `recover/3` run synchronously inside the caller's open PostgreSQL transaction.

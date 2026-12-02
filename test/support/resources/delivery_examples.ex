@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshOnetime.Test.DeliveryExamples.Producer do
   @moduledoc false
   @behaviour AshOnetime.Producer

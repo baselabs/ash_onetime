@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 defmodule Mix.Tasks.AshOnetime.RollPartitions do
   @moduledoc """
   Creates the next batch of monthly `ash_onetime_response_payloads` range partitions.

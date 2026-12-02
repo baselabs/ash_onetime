@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
 name: Mix cache
 description: >-
   The one definition of each Mix cache's key and paths. Qualification and work runs restore;

@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+
+SPDX-License-Identifier: MIT
+-->
+
 # ADR 0005: Oban worker backoff and discard alerts
 
 Maintenance workers use three attempts with linear jittered retry delay:
