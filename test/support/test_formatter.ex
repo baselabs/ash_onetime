@@ -25,9 +25,12 @@ defmodule AshOnetime.Test.TestFormatter do
     {:ok, %{passed: 0, failed: 0, excluded: 0, skipped: 0}}
   end
 
+  # One line per finished test, so a job's log shows how far the suite got and where the time
+  # went. The line names only the test's source location and duration; failures print their
+  # own records below.
   @impl true
-  def handle_cast({:test_finished, %{state: nil}}, state) do
-    IO.write(".")
+  def handle_cast({:test_finished, %{state: nil} = test}, state) do
+    IO.puts(progress("passed", test))
     {:noreply, Map.update!(state, :passed, &(&1 + 1))}
   end
 
@@ -42,8 +45,10 @@ defmodule AshOnetime.Test.TestFormatter do
   def handle_cast({:test_finished, %{state: {:excluded, _}}}, state),
     do: {:noreply, Map.update!(state, :excluded, &(&1 + 1))}
 
-  def handle_cast({:test_finished, %{state: {:skipped, _}}}, state),
-    do: {:noreply, Map.update!(state, :skipped, &(&1 + 1))}
+  def handle_cast({:test_finished, %{state: {:skipped, _}} = test}, state) do
+    IO.puts(progress("skipped", test))
+    {:noreply, Map.update!(state, :skipped, &(&1 + 1))}
+  end
 
   def handle_cast({:module_finished, %{state: {:failed, failures}} = module}, state) do
     print_failure(module, failures)
@@ -65,6 +70,11 @@ defmodule AshOnetime.Test.TestFormatter do
 
   @impl true
   def format_status(status), do: Diagnostics.status(status)
+
+  defp progress(result, %ExUnit.Test{tags: tags, time: time}) do
+    file = tags |> Map.get(:file, "") |> Path.relative_to_cwd()
+    "#{result} #{file}:#{Map.get(tags, :line, 0)} #{div(time, 1000)} ms"
+  end
 
   # ExUnit's failure terms remain intact in its runner. Never invoke an exception's
   # message/1 or a default Inspect implementation on those terms, or on test logs.
