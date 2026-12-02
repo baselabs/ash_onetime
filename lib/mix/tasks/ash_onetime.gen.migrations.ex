@@ -162,7 +162,9 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
 
     files =
       if predecessor_files(path, "external_state", []) == [] do
-        external = Path.join(path, "#{next_timestamp(timestamp)}_add_ash_onetime_external_state.exs")
+        external =
+          Path.join(path, "#{next_timestamp(timestamp)}_add_ash_onetime_external_state.exs")
+
         [hold, {external, render_external_state_upgrade(repo, Keyword.take(options, [:prefix]))}]
       else
         [hold]
@@ -174,7 +176,9 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
         |> Keyword.delete(:operation_hold)
         |> Keyword.put(:timestamp, timestamp |> next_timestamp() |> next_timestamp())
 
-      {maintenance, planned} = maintenance_files(repo, options, roles, Enum.map(files, &elem(&1, 0)))
+      {maintenance, planned} =
+        maintenance_files(repo, options, roles, Enum.map(files, &elem(&1, 0)))
+
       {maintenance, files ++ planned}
     else
       {file, files}
@@ -347,7 +351,9 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
     end
   else
     defp generate_with_status_roles(_repo, _options) do
-      Mix.raise("--status-role requires Igniter. Use --status-role-config with an existing setting")
+      Mix.raise(
+        "--status-role requires Igniter. Use --status-role-config with an existing setting"
+      )
     end
   end
 
@@ -373,6 +379,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
 
   defp role_ref!(nil), do: nil
   defp role_ref!({:config, app, key} = ref) when is_atom(app) and is_atom(key), do: ref
+
   defp role_ref!(_ref),
     do: raise(ArgumentError, "roles require a {:config, otp_app, key} config reference")
 

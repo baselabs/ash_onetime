@@ -94,6 +94,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.MigrationsTest do
     refute source =~ "first_status"
     refute source =~ "second_status"
     assert source =~ "@status_roles_config {:config, :example, :status_roles}"
+
     assert Config.Reader.read!(Path.join(path, "config/config.exs"))[:example][:status_roles] ==
              ["first_status", "second_status"]
   end

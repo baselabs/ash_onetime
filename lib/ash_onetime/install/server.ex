@@ -44,13 +44,26 @@ defmodule AshOnetime.Install.Server do
     case Registry.lookup(@registry, {target.repo_module, identity, target.prefix}) do
       [{pid, {install, verdict}}] ->
         cond do
-          not Process.alive?(pid) -> {:error, :maintenance_undeclared}
-          install != target.install -> {:error, :install_mismatch}
-          not running_repo?(target.repo_module, identity) -> {:error, :maintenance_unverified}
-          verdict.expires_at <= System.monotonic_time(:millisecond) -> {:error, :maintenance_unverified}
-          :maintenance_unverified in verdict.reasons -> {:error, :maintenance_unverified}
-          verdict.refused? -> {:error, :maintenance_overdue}
-          true -> :ok
+          not Process.alive?(pid) ->
+            {:error, :maintenance_undeclared}
+
+          install != target.install ->
+            {:error, :install_mismatch}
+
+          not running_repo?(target.repo_module, identity) ->
+            {:error, :maintenance_unverified}
+
+          verdict.expires_at <= System.monotonic_time(:millisecond) ->
+            {:error, :maintenance_unverified}
+
+          :maintenance_unverified in verdict.reasons ->
+            {:error, :maintenance_unverified}
+
+          verdict.refused? ->
+            {:error, :maintenance_overdue}
+
+          true ->
+            :ok
         end
 
       [] ->
@@ -184,7 +197,9 @@ defmodule AshOnetime.Install.Server do
 
   defp check_conflicts(prefixes, state) do
     if Enum.any?(prefixes, fn prefix ->
-         Enum.any?(Registry.lookup(@registry, key(state, prefix)), fn {pid, _} -> pid != self() and Process.alive?(pid) end)
+         Enum.any?(Registry.lookup(@registry, key(state, prefix)), fn {pid, _} ->
+           pid != self() and Process.alive?(pid)
+         end)
        end),
        do: mismatch(),
        else: :ok
@@ -247,14 +262,18 @@ defmodule AshOnetime.Install.Server do
   defp key(state, prefix), do: {state.repo, state.dynamic_repo, prefix}
 
   defp mismatch,
-    do: {:error, Error.new(:install_mismatch, "maintenance schema belongs to a different install")}
+    do:
+      {:error, Error.new(:install_mismatch, "maintenance schema belongs to a different install")}
 
   defp verify_runner(_install, :refresh), do: :ok
 
   defp verify_runner(install, :startup) do
     case Install.settings(install) do
-      %{runner: :external} -> :ok
-      %{runner: :oban, oban_instance: instance} -> AshOnetime.Oban.verify_running(install, instance)
+      %{runner: :external} ->
+        :ok
+
+      %{runner: :oban, oban_instance: instance} ->
+        AshOnetime.Oban.verify_running(install, instance)
     end
   end
 end

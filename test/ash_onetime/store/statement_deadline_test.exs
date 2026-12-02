@@ -116,7 +116,9 @@ defmodule AshOnetime.Store.StatementDeadlineTest do
     end)
 
     audit(:complete_external, trace, fn ->
-      Repo.transaction(fn -> Store.complete_external(target, granted, "test", digest, payload) end)
+      Repo.transaction(fn ->
+        Store.complete_external(target, granted, "test", digest, payload)
+      end)
     end)
 
     audit_maintenance(c, trace)
@@ -124,7 +126,11 @@ defmodule AshOnetime.Store.StatementDeadlineTest do
 
   test "PostgreSQL cancels a blocked non-maintenance statement within the Repo budget", c do
     repo =
-      StoreCase.start_unboxed_repo!(timeout: 6_000, telemetry_prefix: [:ash_onetime, :store_deadline])
+      StoreCase.start_unboxed_repo!(
+        timeout: 6_000,
+        telemetry_prefix: [:ash_onetime, :store_deadline]
+      )
+
     target = %{c.target | dynamic_repo: repo}
     trace = observe_sql()
     owner = self()
@@ -141,6 +147,7 @@ defmodule AshOnetime.Store.StatementDeadlineTest do
           )
 
           send(owner, :locked)
+
           receive do
             :release -> :ok
           end
@@ -168,7 +175,11 @@ defmodule AshOnetime.Store.StatementDeadlineTest do
 
   test "invalid Repo and query budgets are refused before Store SQL", c do
     repo =
-      StoreCase.start_unboxed_repo!(timeout: 5_000, telemetry_prefix: [:ash_onetime, :store_deadline])
+      StoreCase.start_unboxed_repo!(
+        timeout: 5_000,
+        telemetry_prefix: [:ash_onetime, :store_deadline]
+      )
+
     trace = observe_sql()
     request = StoreCase.idempotency_request("budget-floor")
     target = %{c.target | dynamic_repo: repo}
@@ -210,7 +221,10 @@ defmodule AshOnetime.Store.StatementDeadlineTest do
     audit(:reap, trace, fn -> assert {:ok, _} = Store.reap(c.target, 10, 86_400) end)
     audit(:roll_partitions, trace, fn -> assert {:ok, _} = Store.roll_partitions(c.target, 1) end)
     audit(:held_backlog, trace, fn -> assert {:ok, _} = Store.held_backlog(c.target) end)
-    audit(:processing_backlog, trace, fn -> assert {:ok, _} = Store.processing_backlog(c.target) end)
+
+    audit(:processing_backlog, trace, fn ->
+      assert {:ok, _} = Store.processing_backlog(c.target)
+    end)
 
     audit(:maintenance_status, trace, fn ->
       assert {:ok, _} = Postgres.maintenance_status(c.target, deadline, 86_400, {role, []})
@@ -244,7 +258,9 @@ defmodule AshOnetime.Store.StatementDeadlineTest do
 
     query = to_string(metadata.query)
     # Keep only the numeric parameter for the timeout statement in the test mailbox.
-    bound = if String.starts_with?(query, "WITH previous AS MATERIALIZED"), do: hd(metadata.params)
+    bound =
+      if String.starts_with?(query, "WITH previous AS MATERIALIZED"), do: hd(metadata.params)
+
     send(owner, {trace, query, bound, sqlstate})
   end
 
@@ -267,7 +283,8 @@ defmodule AshOnetime.Store.StatementDeadlineTest do
           "SELECT pg_catalog.set_config('statement_timeout', $1::text, true)" ->
             {armed?, count}
 
-          transaction when transaction in ["begin", "commit", "rollback", "BEGIN", "COMMIT", "ROLLBACK"] ->
+          transaction
+          when transaction in ["begin", "commit", "rollback", "BEGIN", "COMMIT", "ROLLBACK"] ->
             {false, count}
 
           work ->
@@ -296,7 +313,9 @@ defmodule AshOnetime.Store.StatementDeadlineTest do
     {_, gateways} =
       Macro.prewalk(source, [], fn
         {kind, _, [{name, _, _}, [do: body]]} = function, gateways when kind in [:def, :defp] ->
-          if has_native_query?(body), do: {function, [name | gateways]}, else: {function, gateways}
+          if has_native_query?(body),
+            do: {function, [name | gateways]},
+            else: {function, gateways}
 
         node, gateways ->
           {node, gateways}

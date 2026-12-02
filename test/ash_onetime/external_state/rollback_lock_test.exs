@@ -81,7 +81,12 @@ for partitioning <- [nil, 2], migration <- [:install, :external_state, :maintena
       test "#{partitioning || "plain"}: B8 maintenance upgrade is bounded beside L3 and bounds queued callers",
            c do
         prepare(c, :external_state, unquote(partitioning))
-        source = Generator.render_maintenance_upgrade(Repo, maintenance_role: Migration.role_config(c.maintainer))
+
+        source =
+          Generator.render_maintenance_upgrade(Repo,
+            maintenance_role: Migration.role_config(c.maintainer)
+          )
+
         module = compile_migration(source)
 
         held_migration(c, fn ->
@@ -255,7 +260,9 @@ for partitioning <- [nil, 2], migration <- [:install, :external_state, :maintena
             migrate!(
               c,
               14,
-              Generator.render_maintenance_upgrade(Repo, maintenance_role: Migration.role_config(c.maintainer))
+              Generator.render_maintenance_upgrade(Repo,
+                maintenance_role: Migration.role_config(c.maintainer)
+              )
             )
 
           {14, maintenance, "REVOKE"}

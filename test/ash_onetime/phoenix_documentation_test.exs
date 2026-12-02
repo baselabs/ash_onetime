@@ -29,7 +29,8 @@ defmodule AshOnetime.PhoenixDocumentationTest do
 
     for {path, quoted} <- examples,
         code <- Map.keys(documented) ++ [:unknown_code] do
-      error = Ash.Error.to_ash_error([%Error{code: code, message: "internal diagnostic", details: %{}}])
+      error =
+        Ash.Error.to_ash_error([%Error{code: code, message: "internal diagnostic", details: %{}}])
 
       evaluated =
         try do

@@ -43,7 +43,11 @@ defmodule AshOnetime.Install.Dsl do
       batch_size: [type: :pos_integer, default: 500, doc: "Maximum rows per routine."],
       partition_limit: [type: :pos_integer, default: 8, doc: "Maximum partitions to prune."],
       reap_after: [type: @duration, default: {7, :day}, doc: "Minimum processing claim age."],
-      run_timeout_ms: [type: :pos_integer, default: 65_000, doc: "Run budget per schema in milliseconds."],
+      run_timeout_ms: [
+        type: :pos_integer,
+        default: 65_000,
+        doc: "Run budget per schema in milliseconds."
+      ],
       status_timeout_ms: [
         type: :pos_integer,
         default: 65_000,
