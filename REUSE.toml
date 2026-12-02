@@ -14,6 +14,7 @@ path = [
   "mix.lock",
   "priv/templates/**",
   "priv/vectors/*.json",
+  "scripts/covering_parity.py",
   "scripts/toolchain.sh",
   "test/compile_fixtures/**",
   "test/support/exit_boundary/*.tsv",

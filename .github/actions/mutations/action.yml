@@ -8,16 +8,16 @@ description: >-
   shard is its own job; together the shards run every registered mutation exactly once.
 inputs:
   elixir:
-    description: Exact Elixir build from the toolchain job
+    description: Exact Elixir build from the toolchain reader
     required: true
   otp:
-    description: Exact Erlang/OTP build from the toolchain job
+    description: Exact Erlang/OTP build from the toolchain reader
     required: true
   postgres-client:
-    description: PGDG PostgreSQL client package version from the toolchain job
+    description: PGDG PostgreSQL client package version from the toolchain reader
     required: true
   pgdg-key:
-    description: PGDG apt signing key fingerprint from the toolchain job
+    description: PGDG apt signing key fingerprint from the toolchain reader
     required: true
   cache:
     description: >-

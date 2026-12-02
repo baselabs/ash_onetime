@@ -6,10 +6,10 @@ name: BEAM toolchain
 description: Install the exact Erlang/OTP and Elixir builds from .tool-versions and refuse any other
 inputs:
   elixir:
-    description: Exact Elixir build from the toolchain job, such as 1.20.5-otp-29
+    description: Exact Elixir build from the toolchain reader, such as 1.20.5-otp-29
     required: true
   otp:
-    description: Exact Erlang/OTP build from the toolchain job, such as 29.1.2
+    description: Exact Erlang/OTP build from the toolchain reader, such as 29.1.2
     required: true
 runs:
   using: composite

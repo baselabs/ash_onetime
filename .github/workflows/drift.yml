@@ -365,7 +365,9 @@ jobs:
         with:
           ref: ${{ needs.toolchain.outputs.default_branch }}
           persist-credentials: false
-      - uses: ./.github/actions/security
+      - uses: ./.github/actions/beam
         with:
           elixir: ${{ needs.toolchain.outputs.elixir }}
           otp: ${{ needs.toolchain.outputs.otp }}
+      - run: mix deps.get --check-locked
+      - uses: ./.github/actions/security
