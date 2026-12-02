@@ -20,10 +20,10 @@ inputs:
       mutation battery, PostgreSQL compatibility and work runs
     required: true
   elixir:
-    description: Exact Elixir build from the toolchain job
+    description: Exact Elixir build from the toolchain reader
     required: true
   otp:
-    description: Exact Erlang/OTP build from the toolchain job
+    description: Exact Erlang/OTP build from the toolchain reader
     required: true
 outputs:
   hit:

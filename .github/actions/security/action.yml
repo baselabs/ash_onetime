@@ -6,10 +6,10 @@ name: Security
 description: Run the security battery for qualification and upstream drift
 inputs:
   elixir:
-    description: Exact Elixir build from the toolchain job
+    description: Exact Elixir build from the toolchain reader
     required: true
   otp:
-    description: Exact Erlang/OTP build from the toolchain job
+    description: Exact Erlang/OTP build from the toolchain reader
     required: true
 
 # Supply-chain advisories on the committed lock, failing closed. osv-scanner (one pinned 2.x
@@ -69,8 +69,8 @@ runs:
         done
 
     # Both audits here read the root mix.lock. Hex checks retirements and Hex advisories,
-    # and deps.audit checks its advisory database. Compatibility cells run both through
-    # mix check on the selected lock, including locks/ash-floor/mix.lock for the floor.
+    # and deps.audit checks its advisory database. The gate job audits
+    # locks/ash-floor/mix.lock in its floor-cell lock step.
     - shell: bash
       run: mix hex.audit
     - shell: bash

@@ -6,10 +6,10 @@ name: Ash compatibility
 description: Run the ash compatibility battery for qualification and upstream drift
 inputs:
   elixir:
-    description: Exact Elixir build from the toolchain job
+    description: Exact Elixir build from the toolchain reader
     required: true
   otp:
-    description: Exact Erlang/OTP build from the toolchain job
+    description: Exact Erlang/OTP build from the toolchain reader
     required: true
   ash:
     description: Ash floor or latest matrix cell
@@ -20,10 +20,10 @@ inputs:
       (drift: every dependency resolved fresh, no cache)
     required: true
   postgres-client:
-    description: PGDG PostgreSQL client package version from the toolchain job
+    description: PGDG PostgreSQL client package version from the toolchain reader
     required: true
   pgdg-key:
-    description: PGDG apt signing key fingerprint from the toolchain job
+    description: PGDG apt signing key fingerprint from the toolchain reader
     required: true
 runs:
   using: composite
@@ -69,6 +69,7 @@ runs:
     # Drift only: it reports what the newest upstream releases do before any lock admits them.
     # It qualifies nothing, and with no cache step nothing it resolves reaches a cache.
     - name: Resolve every dependency fresh from upstream
+      id: resolve
       if: inputs.resolution == 'upstream'
       shell: bash
       run: |
@@ -81,6 +82,20 @@ runs:
         ASH_ONETIME_RLS_PRUNE_TESTS: "1"
     - shell: bash
       run: mix hex.build
+
+    # Drift only: qualification runs the edit checks and audits once, in its gate job, on the
+    # committed locks. Here they report what the newest tools and releases say.
+    - if: ${{ !cancelled() && steps.resolve.outcome == 'success' }}
+      uses: ./.github/actions/edit-checks
+      with:
+        format-diff-artifact: format-diff-ash-${{ inputs.ash }}
+    - name: Audit the fresh resolution
+      if: ${{ !cancelled() && steps.resolve.outcome == 'success' }}
+      shell: bash
+      run: |
+        mix hex.audit
+        lock_dir=$(mix run --no-start --no-compile --no-deps-check -e 'IO.write(Path.dirname(Mix.Project.config()[:lockfile]))')
+        mix deps.audit --path "$lock_dir"
 
     - uses: ./.github/actions/postgres
       if: always()

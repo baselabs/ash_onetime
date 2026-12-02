@@ -4,9 +4,9 @@
 
 name: Work
 
-# Every work head runs the qualification job definitions and shared actions, plus both
-# committed-lock checks and the explicit quality/test jobs. Its verdict reports the work
-# head; only ci.yml on kci/ can move main. Work refuses main and candidate refs and saves no cache.
+# Every work head runs the qualification job definitions and shared actions, including the
+# same gate, plus the explicit quality and test-suite jobs. Its verdict reports the work head;
+# only ci.yml on kci/ can move main. Work refuses main and candidate refs and saves no cache.
 on:
   push:
     branches-ignore: [main, 'kci/**']
@@ -26,18 +26,27 @@ env:
   DATABASE_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
   ASH_ONETIME_SUPERUSER_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
 
-# Hosted parallelism: at most 30 runners per run. Toolchain and verdict each run
+# Hosted parallelism: at most 30 runners per run. The gate and the verdict each run
 # alone. Native and controls share 2 slots because controls waits for native.
-# Before proofs: 5 short gates + 1 test suite + 4 small-matrix cells + 2 = 12.
+# Before proofs: quality + release gates + 1 test suite + 4 small-matrix cells + 2 = 9.
 # During proofs: 1 test suite + 4 small-matrix cells + 2 + 23 proof slots = 30.
 # Change a cap or dependency only together with this sum.
 # The 3 min cold allowance rounds up the 2 min 32 s deps/build in Work run 44838423147.
 jobs:
-  toolchain:
-    name: Refuse main and candidates; read toolchains
+  # The gate holds every check whose result follows from the edit alone: the ref refusal,
+  # the toolchain and partition declarations, both committed locks, the advisory scan and
+  # audits, and the edit checks. It compiles no project code and starts no database. Every
+  # other job needs it, so an edit error goes red here before any expensive job starts. Its
+  # steps after the refusal are ci.yml's gate steps.
+  gate:
+    name: Gate
     runs-on: ubuntu-24.04
-    # Slowest green: 14 s, run 46350018069. Five minutes is the floor.
-    timeout-minutes: 5
+    # No green run yet. Its parts' slowest greens: refusal and toolchain 14 s, run
+    # 46350018069; Lock check 2 min 57 s, run 46746430011; Format check 1 min 1 s, run
+    # 46689301657; Security 2 min 15 s, run 46786478527; Credo 33 s, Sobelow 5 s, REUSE 8 s
+    # and unused deps 1 s inside Quality checks, run 46746430011. Sum 7 min 14 s; add 3 min
+    # cold; about twice 10 min 14 s. Measure again on its first green run.
+    timeout-minutes: 21
     outputs:
       elixir: ${{ steps.versions.outputs.elixir }}
       otp: ${{ steps.versions.outputs.otp }}
@@ -78,67 +87,82 @@ jobs:
         env:
           POSTGRES_LANES: ${{ steps.versions.outputs.postgres_all_lanes }}
         run: python3 scripts/ci_test_shards.py --qualification-outputs
-
-  lock:
-    name: Lock check
-    needs: toolchain
-    runs-on: ubuntu-24.04
-    # Slowest green: 2 min 25 s, run 46350018069. Five minutes is the floor.
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: beam
+        uses: ./.github/actions/beam
         with:
-          persist-credentials: false
-      - uses: ./.github/actions/beam
-        with:
-          elixir: ${{ needs.toolchain.outputs.elixir }}
-          otp: ${{ needs.toolchain.outputs.otp }}
-      # Each cell is fetched and then audited before the next, because Mix checks deps/
-      # against the cell's lock. deps.audit reads <path>/mix.lock, so it is pointed at each
-      # cell's lock directory.
-      - name: Check and audit both cells' committed locks
-        env:
-          ASH_FLOOR: ${{ needs.toolchain.outputs.ash_floor }}
-        run: |
-          for cell in latest "$ASH_FLOOR"; do
-            export ASH_ONETIME_ASH_VERSION="$cell"
-            if ! mix deps.get --check-locked; then
-              echo "::error::the lock for Ash $cell is not current; resolve it with mix deps.get (ASH_ONETIME_ASH_VERSION=$cell) where mix.exs changed and commit it with that change"
-              exit 1
-            fi
-            mix hex.audit
-            lock_dir=$(mix run --no-start --no-compile --no-deps-check -e 'IO.write(Path.dirname(Mix.Project.config()[:lockfile]))')
-            mix deps.audit --path "$lock_dir"
-          done
-
-  quality:
-    name: Quality checks
-    needs: toolchain
-    runs-on: ubuntu-24.04
-    # Slowest green: 12 min 12 s warm, run 46532437502. Add 3 min cold and
-    # 2 min for Sobelow and REUSE. Twice 17 min 12 s rounds up to 35 min.
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/beam
-        with:
-          elixir: ${{ needs.toolchain.outputs.elixir }}
-          otp: ${{ needs.toolchain.outputs.otp }}
+          elixir: ${{ steps.versions.outputs.elixir }}
+          otp: ${{ steps.versions.outputs.otp }}
+      # Restore only; the cache warmer on the default branch writes the release cache. It holds
+      # the dependency builds the formatter plugin, Credo and Sobelow load.
       - uses: ./.github/actions/mix-cache
         with:
           mode: restore
           cell: release
-          elixir: ${{ needs.toolchain.outputs.elixir }}
-          otp: ${{ needs.toolchain.outputs.otp }}
+          elixir: ${{ steps.versions.outputs.elixir }}
+          otp: ${{ steps.versions.outputs.otp }}
+      - name: Check the release cell's committed lock
+        id: deps
+        run: |
+          if ! mix deps.get --check-locked; then
+            echo "::error::mix.lock is not current; resolve it with mix deps.get where mix.exs changed and commit it with that change"
+            exit 1
+          fi
+      # The offline advisory scan of every committed lock, and both audits of mix.lock.
+      - if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        uses: ./.github/actions/security
+        with:
+          elixir: ${{ steps.versions.outputs.elixir }}
+          otp: ${{ steps.versions.outputs.otp }}
+      # The floor cell fetches into its own directory, so the release cell's deps stay as
+      # restored. Its deps.audit reads the floor lock through the release cell's mix_audit build.
+      - name: Check and audit the Ash floor cell's committed lock
+        if: ${{ !cancelled() && steps.beam.outcome == 'success' }}
+        env:
+          ASH_ONETIME_ASH_VERSION: ${{ steps.versions.outputs.ash_floor }}
+          MIX_DEPS_PATH: ${{ runner.temp }}/ash-floor-deps
+        run: |
+          if ! mix deps.get --check-locked; then
+            echo "::error::the lock for Ash $ASH_ONETIME_ASH_VERSION is not current; resolve it with mix deps.get (ASH_ONETIME_ASH_VERSION=$ASH_ONETIME_ASH_VERSION) where mix.exs changed and commit it with that change"
+            exit 1
+          fi
+          mix deps.unlock --check-unused
+          mix hex.audit
+          lock_dir=$(mix run --no-start --no-compile --no-deps-check -e 'IO.write(Path.dirname(Mix.Project.config()[:lockfile]))')
+          env -u ASH_ONETIME_ASH_VERSION -u MIX_DEPS_PATH mix deps.audit --path "$lock_dir"
+      - if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        uses: ./.github/actions/edit-checks
+        with:
+          format-diff-artifact: format-diff
+
+  quality:
+    name: Quality checks
+    needs: gate
+    runs-on: ubuntu-24.04
+    # Slowest green: 8 min 6 s warm, run 46746430011, whose Dialyzer PLTs build cold (the
+    # release cache holds none). Add 3 min cold; about twice 11 min 6 s.
+    timeout-minutes: 23
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/beam
+        with:
+          elixir: ${{ needs.gate.outputs.elixir }}
+          otp: ${{ needs.gate.outputs.otp }}
+      - uses: ./.github/actions/mix-cache
+        with:
+          mode: restore
+          cell: release
+          elixir: ${{ needs.gate.outputs.elixir }}
+          otp: ${{ needs.gate.outputs.otp }}
       - run: mix deps.get --check-locked
-      # The test suite job supplies the PostgreSQL fixtures for ExUnit.
+      # The test suite job supplies the PostgreSQL fixtures for ExUnit. The gate runs the
+      # edit checks, which .check.exs leaves out.
       - run: mix check --except ex_unit
 
   tests:
     name: Test suite
-    needs: toolchain
+    needs: gate
     runs-on: ubuntu-24.04
     # Slowest green: 31 min 14 s warm, run 46350018069. Add 3 min cold.
     timeout-minutes: 69
@@ -156,19 +180,19 @@ jobs:
           logical: true
       - uses: ./.github/actions/postgres-client
         with:
-          version: ${{ needs.toolchain.outputs.postgres_client }}
-          pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
+          version: ${{ needs.gate.outputs.postgres_client }}
+          pgdg-key: ${{ needs.gate.outputs.pgdg_key }}
       - uses: ./.github/actions/beam
         with:
-          elixir: ${{ needs.toolchain.outputs.elixir }}
-          otp: ${{ needs.toolchain.outputs.otp }}
+          elixir: ${{ needs.gate.outputs.elixir }}
+          otp: ${{ needs.gate.outputs.otp }}
       # Restore only; the cache warmer on the default branch writes the release cache.
       - uses: ./.github/actions/mix-cache
         with:
           mode: restore
           cell: release
-          elixir: ${{ needs.toolchain.outputs.elixir }}
-          otp: ${{ needs.toolchain.outputs.otp }}
+          elixir: ${{ needs.gate.outputs.elixir }}
+          otp: ${{ needs.gate.outputs.otp }}
       - run: mix deps.get --check-locked
       - run: mix compile --warnings-as-errors
       - run: MIX_ENV='test' mix compile --warnings-as-errors
@@ -182,22 +206,23 @@ jobs:
 
   proofs:
     name: ${{ matrix.name }}
-    needs: [toolchain, lock, quality, format, release-checks, security]
-    # The short gates release runner slots. Their individual results still gate the verdict.
-    if: ${{ !cancelled() && needs.toolchain.result == 'success' }}
+    # Proofs wait for quality and the release gates to free their runner slots; their
+    # results still gate the verdict.
+    needs: [gate, quality, release-checks]
+    if: ${{ !cancelled() && needs.gate.result == 'success' }}
     runs-on: ubuntu-24.04
-    # About twice the slowest job of the first green repacked run, 46746430011:
-    # mutation shard 24/24 took 41 min 13 s; the slowest comparator batch, 38 on
-    # PostgreSQL 18, took 38 min 25 s.
+    # Slowest green of the current shards (since run 46532437502): mutation shard 2/24,
+    # 41 min 57 s warm, run 46689301657; comparator batch 46 on PostgreSQL 18, 38 min 25 s,
+    # run 46786478527. Add 3 min cold; about twice 44 min 57 s.
     # Mutation shard 12/24 took 45 min 56 s warm in run 46403540442 and was split.
     # Shard 6/24 took 41 min 35 s warm in run 46350018069, within 25 s of the 45-minute
     # split with cold build, and was split before the recovery mutations join it.
-    timeout-minutes: 85
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       max-parallel: 23
       matrix:
-        include: ${{ fromJSON(needs.toolchain.outputs.qualification_shards) }}
+        include: ${{ fromJSON(needs.gate.outputs.qualification_shards) }}
     env:
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-proofs-${{ strategy.job-index }}"
     steps:
@@ -207,38 +232,38 @@ jobs:
       - if: matrix.kind == 'comparator'
         uses: ./.github/actions/comparator
         with:
-          elixir: ${{ needs.toolchain.outputs.elixir }}
-          otp: ${{ needs.toolchain.outputs.otp }}
+          elixir: ${{ needs.gate.outputs.elixir }}
+          otp: ${{ needs.gate.outputs.otp }}
           postgres-client: ${{ matrix.postgres.client }}
           postgres-image: ${{ matrix.postgres.image }}
           postgres-major: ${{ matrix.postgres.major }}
-          libpq-version: ${{ needs.toolchain.outputs.postgres_client }}
-          pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
+          libpq-version: ${{ needs.gate.outputs.postgres_client }}
+          pgdg-key: ${{ needs.gate.outputs.pgdg_key }}
           lane: batch
           selector: ${{ matrix.selector }}
       - if: matrix.kind == 'mutation'
         uses: ./.github/actions/mutations
         with:
           cache: restore
-          elixir: ${{ needs.toolchain.outputs.elixir }}
-          otp: ${{ needs.toolchain.outputs.otp }}
-          postgres-client: ${{ needs.toolchain.outputs.postgres_client }}
-          pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
+          elixir: ${{ needs.gate.outputs.elixir }}
+          otp: ${{ needs.gate.outputs.otp }}
+          postgres-client: ${{ needs.gate.outputs.postgres_client }}
+          pgdg-key: ${{ needs.gate.outputs.pgdg_key }}
           shard: ${{ matrix.selector }}
 
   comparator-native:
     name: "Native connection prerequisites ${{ matrix.shard }} (PostgreSQL ${{ matrix.postgres.major }})"
-    needs: toolchain
+    needs: gate
     runs-on: ubuntu-24.04
-    # Slowest green: 40 min 18 s warm (driver, PostgreSQL 18), run 46304482910.
+    # Slowest green: 40 min 48 s warm (driver, PostgreSQL 17), run 46689301657.
     # Add 3 min cold.
-    timeout-minutes: 87
+    timeout-minutes: 88
     strategy:
       fail-fast: false
       max-parallel: 2
       matrix:
-        postgres: ${{ fromJSON(needs.toolchain.outputs.postgres_all_lanes) }}
-        shard: ${{ fromJSON(needs.toolchain.outputs.native_shards) }}
+        postgres: ${{ fromJSON(needs.gate.outputs.postgres_all_lanes) }}
+        shard: ${{ fromJSON(needs.gate.outputs.native_shards) }}
     env:
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-comparator-native-${{ strategy.job-index }}"
     steps:
@@ -247,29 +272,29 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/comparator
         with:
-          elixir: ${{ needs.toolchain.outputs.elixir }}
-          otp: ${{ needs.toolchain.outputs.otp }}
+          elixir: ${{ needs.gate.outputs.elixir }}
+          otp: ${{ needs.gate.outputs.otp }}
           postgres-client: ${{ matrix.postgres.client }}
           postgres-image: ${{ matrix.postgres.image }}
           postgres-major: ${{ matrix.postgres.major }}
-          libpq-version: ${{ needs.toolchain.outputs.postgres_client }}
-          pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
+          libpq-version: ${{ needs.gate.outputs.postgres_client }}
+          pgdg-key: ${{ needs.gate.outputs.pgdg_key }}
           lane: native
           selector: ${{ matrix.shard }}
 
   comparator-controls:
     name: "Comparator controls ${{ matrix.shard }} (PostgreSQL ${{ matrix.postgres.major }})"
-    needs: [toolchain, comparator-native]
+    needs: [gate, comparator-native]
     runs-on: ubuntu-24.04
-    # Slowest green: 27 min 25 s warm (positive, PostgreSQL 18), run 46329253514.
+    # Slowest green: 27 min 57 s warm (positive, PostgreSQL 18), run 46689301657.
     # Add 3 min cold.
-    timeout-minutes: 61
+    timeout-minutes: 62
     strategy:
       fail-fast: false
       max-parallel: 2
       matrix:
-        postgres: ${{ fromJSON(needs.toolchain.outputs.postgres_all_lanes) }}
-        shard: ${{ fromJSON(needs.toolchain.outputs.control_shards) }}
+        postgres: ${{ fromJSON(needs.gate.outputs.postgres_all_lanes) }}
+        shard: ${{ fromJSON(needs.gate.outputs.control_shards) }}
     env:
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-comparator-controls-${{ strategy.job-index }}"
     steps:
@@ -278,66 +303,27 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/comparator
         with:
-          elixir: ${{ needs.toolchain.outputs.elixir }}
-          otp: ${{ needs.toolchain.outputs.otp }}
+          elixir: ${{ needs.gate.outputs.elixir }}
+          otp: ${{ needs.gate.outputs.otp }}
           postgres-client: ${{ matrix.postgres.client }}
           postgres-image: ${{ matrix.postgres.image }}
           postgres-major: ${{ matrix.postgres.major }}
-          libpq-version: ${{ needs.toolchain.outputs.postgres_client }}
-          pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
+          libpq-version: ${{ needs.gate.outputs.postgres_client }}
+          pgdg-key: ${{ needs.gate.outputs.pgdg_key }}
           lane: controls
           selector: ${{ matrix.shard }}
 
-  format:
-    name: Format check
-    needs: toolchain
-    runs-on: ubuntu-24.04
-    # Slowest green: 22 s warm, run 46329253514. Add 44 s cold from run 44852145428.
-    # Five minutes is the floor.
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/beam
-        with:
-          elixir: ${{ needs.toolchain.outputs.elixir }}
-          otp: ${{ needs.toolchain.outputs.otp }}
-      - uses: ./.github/actions/mix-cache
-        with:
-          mode: restore
-          cell: release
-          elixir: ${{ needs.toolchain.outputs.elixir }}
-          otp: ${{ needs.toolchain.outputs.otp }}
-      - run: mix deps.get --check-locked
-      - name: Check formatting
-        id: format
-        run: mix format --check-formatted
-      - name: Capture the formatter's proposed diff
-        if: failure() && steps.format.outcome == 'failure'
-        run: |
-          mix format
-          git diff --binary > "$RUNNER_TEMP/format.patch"
-      - name: Upload the formatting diff
-        if: failure() && steps.format.outcome == 'failure'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: format-diff
-          path: ${{ runner.temp }}/format.patch
-          if-no-files-found: error
-          retention-days: 7
-
   postgres-compatibility:
     name: "PostgreSQL ${{ matrix.postgres.major }} compatibility"
-    needs: toolchain
+    needs: gate
     runs-on: ubuntu-24.04
-    # Slowest green: 35 min 54 s warm (PostgreSQL 17), run 46304482910. Add 3 min cold.
-    timeout-minutes: 78
+    # Slowest green: 40 min 39 s warm (PostgreSQL 17), run 46811787432. Add 3 min cold.
+    timeout-minutes: 88
     strategy:
       fail-fast: false
       max-parallel: 1
       matrix:
-        postgres: ${{ fromJSON(needs.toolchain.outputs.postgres_lanes) }}
+        postgres: ${{ fromJSON(needs.gate.outputs.postgres_lanes) }}
 
     env:
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-postgres-${{ strategy.job-index }}"
@@ -356,18 +342,18 @@ jobs:
       - uses: ./.github/actions/postgres-client
         with:
           version: ${{ matrix.postgres.client }}
-          libpq-version: ${{ needs.toolchain.outputs.postgres_client }}
-          pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
+          libpq-version: ${{ needs.gate.outputs.postgres_client }}
+          pgdg-key: ${{ needs.gate.outputs.pgdg_key }}
       - uses: ./.github/actions/beam
         with:
-          elixir: ${{ needs.toolchain.outputs.elixir }}
-          otp: ${{ needs.toolchain.outputs.otp }}
+          elixir: ${{ needs.gate.outputs.elixir }}
+          otp: ${{ needs.gate.outputs.otp }}
       - uses: ./.github/actions/mix-cache
         with:
           mode: restore
           cell: release
-          elixir: ${{ needs.toolchain.outputs.elixir }}
-          otp: ${{ needs.toolchain.outputs.otp }}
+          elixir: ${{ needs.gate.outputs.elixir }}
+          otp: ${{ needs.gate.outputs.otp }}
       - run: mix deps.get --check-locked
       - run: mix compile --warnings-as-errors
       - run: MIX_ENV='test' mix compile --warnings-as-errors
@@ -385,10 +371,12 @@ jobs:
 
   compat:
     name: "Ash ${{ matrix.ash }}"
-    needs: toolchain
+    needs: gate
     runs-on: ubuntu-24.04
-    # Slowest green: 39 min 41 s warm (Ash latest), run 46304482910. Add 3 min cold.
-    timeout-minutes: 86
+    # Slowest green: 44 min 27 s warm (Ash latest), Work run 46532437502. Add 3 min cold;
+    # twice 47 min 27 s is over the 90-minute cap, so the cap. The warm figure is 33 s under
+    # the 45-minute split: the next green over it splits the cell's checks from its suite.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -397,7 +385,7 @@ jobs:
         # locks/ash-floor/mix.lock.
         # Latest: the floating requirement, locked in mix.lock; the release gates' currency
         # check keeps that lock at the newest Ash 3.x.
-        ash: ${{ fromJSON(format('["{0}","latest"]', needs.toolchain.outputs.ash_floor)) }}
+        ash: ${{ fromJSON(format('["{0}","latest"]', needs.gate.outputs.ash_floor)) }}
 
     env:
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-compat-${{ strategy.job-index }}"
@@ -409,16 +397,16 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/compat
         with:
-          elixir: ${{ needs.toolchain.outputs.elixir }}
-          otp: ${{ needs.toolchain.outputs.otp }}
+          elixir: ${{ needs.gate.outputs.elixir }}
+          otp: ${{ needs.gate.outputs.otp }}
           ash: ${{ matrix.ash }}
           resolution: locked
-          postgres-client: ${{ needs.toolchain.outputs.postgres_client }}
-          pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
+          postgres-client: ${{ needs.gate.outputs.postgres_client }}
+          pgdg-key: ${{ needs.gate.outputs.pgdg_key }}
 
   release-checks:
     name: "Release gates"
-    needs: toolchain
+    needs: gate
     runs-on: ubuntu-24.04
     # Slowest green: 14 min 43 s warm, run 46350018069. Add 3 min cold.
     timeout-minutes: 36
@@ -433,17 +421,16 @@ jobs:
       - uses: ./.github/actions/release-gates
         with:
           cache: restore
-          elixir: ${{ needs.toolchain.outputs.elixir }}
-          otp: ${{ needs.toolchain.outputs.otp }}
-          postgres-client: ${{ needs.toolchain.outputs.postgres_client }}
-          pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
+          elixir: ${{ needs.gate.outputs.elixir }}
+          otp: ${{ needs.gate.outputs.otp }}
+          postgres-client: ${{ needs.gate.outputs.postgres_client }}
+          pgdg-key: ${{ needs.gate.outputs.pgdg_key }}
 
   compatibility:
     name: Compatibility (${{ matrix.elixir && format('Elixir {0}, OTP {1}', matrix.elixir, matrix.otp) || 'no second toolchain declared' }})
-    needs: toolchain
+    needs: gate
     runs-on: ubuntu-24.04
-    # Slowest green: 30 min 58 s warm, run 46304482910. The job timed out at 40 min
-    # 16 s in run 46403540442 after all steps passed. Size from that runtime plus 3 min cold.
+    # Slowest green: 40 min 16 s warm, run 46689301657. Add 3 min cold.
     timeout-minutes: 87
     strategy:
       fail-fast: false
@@ -451,7 +438,7 @@ jobs:
       matrix:
         # With no second toolchain in .tool-versions the job still runs, as one cell that
         # checks nothing and succeeds, so every result its verdict reads is a success.
-        include: ${{ fromJSON(needs.toolchain.outputs.beam_lanes != '[]' && needs.toolchain.outputs.beam_lanes || '[{"elixir":"","otp":""}]') }}
+        include: ${{ fromJSON(needs.gate.outputs.beam_lanes != '[]' && needs.gate.outputs.beam_lanes || '[{"elixir":"","otp":""}]') }}
 
     env:
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-lane-${{ strategy.job-index }}"
@@ -469,31 +456,15 @@ jobs:
           cache: restore
           elixir: ${{ matrix.elixir }}
           otp: ${{ matrix.otp }}
-          postgres-client: ${{ needs.toolchain.outputs.postgres_client }}
-          pgdg-key: ${{ needs.toolchain.outputs.pgdg_key }}
-
-  security:
-    name: "Security"
-    needs: toolchain
-    runs-on: ubuntu-24.04
-    # Slowest green: 2 min 13 s, run 46329253514. Five minutes is the floor.
-    timeout-minutes: 5
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/security
-        with:
-          elixir: ${{ needs.toolchain.outputs.elixir }}
-          otp: ${{ needs.toolchain.outputs.otp }}
+          postgres-client: ${{ needs.gate.outputs.postgres_client }}
+          pgdg-key: ${{ needs.gate.outputs.pgdg_key }}
 
   # Require every work-head job, including every declared PostgreSQL major and shard.
   # Not named `qualified`: that check is ci.yml's candidate verdict on kci/ refs.
   work-verdict:
     name: Work verdict
     if: always()
-    needs: [toolchain, lock, quality, tests, postgres-compatibility, compat, release-checks, compatibility, security, comparator-native, proofs, comparator-controls, format]
+    needs: [gate, quality, tests, postgres-compatibility, compat, release-checks, compatibility, comparator-native, proofs, comparator-controls]
     runs-on: ubuntu-24.04
     # Slowest green: 4 s, run 46304482910. Five minutes is the floor.
     timeout-minutes: 5

@@ -1,0 +1,59 @@
+# SPDX-FileCopyrightText: 2026 BaseLabs Holdings LLC
+#
+# SPDX-License-Identifier: MIT
+
+name: Edit checks
+description: >-
+  Run the static checks whose result follows from the checkout and its fetched lock alone:
+  formatting, unused lock entries, strict Credo, Sobelow and REUSE. None compiles this
+  project or needs a database. Qualification and work runs call it from their gate job; the
+  drift report calls it on its fresh upstream resolution.
+
+# The caller has installed the toolchain and fetched the current cell's dependencies. Mix
+# compiles only the dependencies these tools load (the Spark formatter plugin, Credo,
+# Sobelow); the gate job restores them from the cache warmer's release build. Every check runs
+# even when an earlier one failed, so one run reports every edit error.
+inputs:
+  format-diff-artifact:
+    description: Artifact name for the formatter's proposed diff when the format check fails
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Check formatting
+      id: format
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: mix format --check-formatted
+    - name: Check the lock for unused entries
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: mix deps.unlock --check-unused
+    - name: Credo
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: mix credo --strict
+    - name: Sobelow
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: mix sobelow --exit low --skip --router :none --include-mix-tasks
+    - name: REUSE
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: pipx run --spec 'reuse[charset-normalizer]==6.3.0' reuse lint -q
+
+    # Last, because it rewrites the checkout.
+    - name: Capture the formatter's proposed diff
+      if: ${{ !cancelled() && steps.format.outcome == 'failure' }}
+      shell: bash
+      run: |
+        mix format
+        git diff --binary > "$RUNNER_TEMP/format.patch"
+    - name: Upload the formatting diff
+      if: ${{ !cancelled() && steps.format.outcome == 'failure' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.format-diff-artifact }}
+        path: ${{ runner.temp }}/format.patch
+        if-no-files-found: error
+        retention-days: 7
