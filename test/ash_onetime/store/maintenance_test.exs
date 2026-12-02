@@ -129,6 +129,7 @@ defmodule AshOnetime.Store.MaintenanceTest do
     {:ok, owner_repo} = subject(owner, 2)
     {:ok, runtime_repo} = subject(runtime)
     {:ok, outsider_repo} = subject(outsider)
+    status_roles = if context[:status_reader], do: Migration.role_config([])
 
     source =
       if context[:legacy_install] do
@@ -141,7 +142,7 @@ defmodule AshOnetime.Store.MaintenanceTest do
       else
         Generator.render(Repo,
           maintenance_role: Migration.role_config(maintainer),
-          status_roles: if(context[:status_reader], do: [outsider]),
+          status_roles: status_roles,
           hash_partitions: context[:hash_partitions],
           prefix: if(context[:quoted_schema], do: schema, else: nil)
         )
@@ -164,6 +165,11 @@ defmodule AshOnetime.Store.MaintenanceTest do
     previous = Repo.put_dynamic_repo(owner_repo)
 
     try do
+      if status_roles do
+        {:config, app, key} = status_roles
+        Application.put_env(app, key, [outsider])
+      end
+
       :ok =
         Ecto.Migrator.up(Repo, 20_261_113_000_001, module, prefix: migration_schema, log: false)
 
