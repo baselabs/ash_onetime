@@ -298,8 +298,7 @@ defmodule AshOnetime.MutationCheck do
     },
     "recovery-foreign-repo" => %{
       path: "lib/ash_onetime/store/postgres.ex",
-      original:
-        "allowed_repo_name?(override, repo) and owner == {:ok, repo} -> {:ok, instance}",
+      original: "allowed_repo_name?(override, repo) and owner == {:ok, repo} -> {:ok, instance}",
       mutated:
         "(allowed_repo_name?(override, repo) and owner == {:ok, repo}; true) -> {:ok, instance}",
       test: "test/ash_onetime/external_state/claim_recovery_test.exs",
@@ -307,7 +306,8 @@ defmodule AshOnetime.MutationCheck do
       test_name: "foreign Repo module is refused before authorize or a claim read",
       assertion: "assert recovery_error",
       required_failures: [
-        {"foreign Repo module is refused before authorize or a claim read", "assert recovery_error"},
+        {"foreign Repo module is refused before authorize or a claim read",
+         "assert recovery_error"},
         {"foreign Repo instance is refused by PID, by name, and as the dynamic default",
          "assert {:error, %Ash.Error.Invalid{}}"}
       ]

@@ -1156,6 +1156,7 @@ defmodule AshOnetime.ActionTransactionTest do
     test "#{action} writes its ledger in Ash's physical tenant despite a schema override", ctx do
       table = "ash_onetime_action_examples"
       routed = relation(ctx.routed_prefix, table)
+
       SQL.query!(
         Repo,
         "CREATE TABLE #{routed} (LIKE #{relation(ctx.prefix, table)} INCLUDING ALL)",
@@ -1183,7 +1184,11 @@ defmodule AshOnetime.ActionTransactionTest do
   defp run_routed_mutation(:update, record, opts) do
     assert {:ok, %{amount: 20}} =
              record
-             |> Ash.Changeset.for_update(:adjust, %{amount: 20, request_key: "routed-update"}, opts)
+             |> Ash.Changeset.for_update(
+               :adjust,
+               %{amount: 20, request_key: "routed-update"},
+               opts
+             )
              |> Ash.update()
 
     assert %{rows: [[20]]} =

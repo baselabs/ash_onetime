@@ -72,6 +72,7 @@ defmodule AshOnetime.OperationHoldActionTest do
 
     assert held_count(routed, reference) == 1
     assert held_count(ctx.prefix, reference) == 0
+
     assert %{rows: [[1]]} =
              SQL.query!(Repo, ~s|SELECT count(*) FROM "#{routed}".hold_operations|, [])
 
