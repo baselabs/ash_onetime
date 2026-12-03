@@ -2668,11 +2668,12 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
   defp store_bound_copy(value, side, state, path) do
     database = elem(state.databases, if(side == :run, do: 0, else: 1))
     address = Capture.address(state.current[side])
-    {actual, expected} = DatabaseOrigins.bound_copy(value, address, database)
 
-    if actual === expected,
-      do: state,
-      else: error(state, :o4_bound_copy, path ++ [side], actual, expected)
+    case DatabaseOrigins.bound_copy(value, address, database) do
+      {actual, {:ok, actual}} -> state
+      {actual, {:ok, expected}} -> error(state, :o4_bound_copy, path ++ [side], actual, expected)
+      {actual, :error} -> error(state, :o4_bound_origin, path ++ [side], actual, :arm_bound)
+    end
   end
 
   defp response_slot(%{at: %{mfa: {AshOnetime.Admission, f, _}}}, [

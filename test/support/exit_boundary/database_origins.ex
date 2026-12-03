@@ -323,12 +323,14 @@ defmodule AshOnetime.Test.ExitBoundary.DatabaseOrigins do
 
   defp event_owner(%{event: event}), do: elem(event, 0)
 
-  defp arm_bound(s, address) do
+  # The bound of the arm instance carrying an event, or :error when that event has no
+  # open arm instance or the instance has no O3 bound. A missing origin is never a value.
+  defp arm_origin(s, address) do
     with {:ok, instance} <- Map.fetch(s.arm_instances, address),
          {:ok, {:ok, bound}} <- Map.fetch(s.arm_bounds, instance) do
-      bound
+      {:ok, bound}
     else
-      _ -> :no_arm_bound
+      _ -> :error
     end
   end
 
@@ -344,12 +346,13 @@ defmodule AshOnetime.Test.ExitBoundary.DatabaseOrigins do
   defp wire_date_bind(sql, binds, e, s) do
     case copy_statement(sql) do
       {:bound, position} ->
-        actual = binds |> Enum.at(position) |> elem(4) |> value()
-        expected = arm_bound(s, Capture.address(e))
-
-        if actual === expected,
-          do: s,
-          else: failure(s, e, :store_bound_bind, actual, expected)
+        with {:ok, expected} <- arm_origin(s, Capture.address(e)),
+             {:bind_column, _, _, _, raw} <- Enum.at(binds, position) do
+          actual = value(raw)
+          if actual === expected, do: s, else: failure(s, e, :store_bound_bind, actual, expected)
+        else
+          _ -> failure(s, e, :store_bound_bind, binds, :arm_bound)
+        end
 
       {:date, position, identity} ->
         id = binds |> Enum.at(identity) |> parameter_uuid()
@@ -528,12 +531,20 @@ defmodule AshOnetime.Test.ExitBoundary.DatabaseOrigins do
 
         check_parameter_copy(kind, encoded?, s, e, at, actual, expected)
 
+      {:missing, rule} ->
+        failure(s, e, {rule, path}, parameters, :arm_bound)
+
       :none ->
         s
     end
   end
 
-  defp copied_parameters(_, _, _, _, s), do: s
+  # Every declared parameter-list location of a call in an arm carries the arm's $1.
+  defp copied_parameters(parameters, path, sql, e, s) do
+    if match?({_, :call, _}, e.event) and match?({:bound, _}, copy_statement(sql)),
+      do: failure(s, e, {:store_bound_parameters, path}, parameters, :arm_bound),
+      else: s
+  end
 
   defp parameter_copy({:date, position, identity}, parameters, _e, s)
        when length(parameters) > position and length(parameters) > identity do
@@ -541,8 +552,15 @@ defmodule AshOnetime.Test.ExitBoundary.DatabaseOrigins do
     {:ok, :date, position, payload_date(s, id)}
   end
 
-  defp parameter_copy({:bound, position}, parameters, e, s) when length(parameters) > position,
-    do: {:ok, :bound, position, arm_bound(s, Capture.address(e))}
+  defp parameter_copy({:bound, position}, parameters, _e, _s) when length(parameters) <= position,
+    do: {:missing, :store_bound_parameter}
+
+  defp parameter_copy({:bound, position}, _parameters, e, s) do
+    case arm_origin(s, Capture.address(e)) do
+      {:ok, bound} -> {:ok, :bound, position, bound}
+      :error -> {:missing, :store_bound_origin}
+    end
+  end
 
   defp parameter_copy(_statement, _parameters, _e, _s), do: :none
 
@@ -659,8 +677,9 @@ defmodule AshOnetime.Test.ExitBoundary.DatabaseOrigins do
   end
 
   # The comparator's decoded handle_execute value: an int8 payload without its prefix.
-  def bound_copy(<<bound::signed-64>>, address, s), do: {bound, arm_bound(s, address)}
-  def bound_copy(value, address, s), do: {value, arm_bound(s, address)}
+  # Returns the decoded value and {:ok, bound} or :error for a missing origin.
+  def bound_copy(<<bound::signed-64>>, address, s), do: {bound, arm_origin(s, address)}
+  def bound_copy(value, address, s), do: {value, arm_origin(s, address)}
 
   defp at(value, []), do: value
   defp at(value, [key | path]) when is_tuple(value), do: at(elem(value, key), path)
