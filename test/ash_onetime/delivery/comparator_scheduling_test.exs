@@ -81,6 +81,8 @@ defmodule AshOnetime.Delivery.ComparatorSchedulingTest do
     {observe, pair} = :timer.tc(fn -> Scenarios.observe(row, values, context) end, :millisecond)
     {compare, result} = :timer.tc(fn -> Comparator.compare(pair) end, :millisecond)
     IO.puts("U9_OBSERVATION_MS: #{path} #{repetition} observe=#{observe} compare=#{compare}")
+    phases = Enum.map_join(Enum.sort(result.phases), " ", fn {phase, ms} -> "#{phase}=#{ms}" end)
+    IO.puts("U9_PHASE_MS: #{path} #{repetition} #{phases}")
     {pair, result}
   end
 

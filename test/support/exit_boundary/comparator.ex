@@ -26,19 +26,42 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
   alias AshOnetime.Test.ExitBoundary.Scheduling
   @moduledoc false
 
+  @phases {__MODULE__, :phases}
+
+  # The result carries each phase's duration in whole milliseconds under
+  # `phases`. Durations are measurements only; no comparison reads them.
   def compare(pair, options \\ []) do
+    previous = Process.put(@phases, %{})
+
+    try do
+      result = compare_phases(pair, options)
+      phases = Map.new(Process.get(@phases), fn {phase, time} -> {phase, div(time, 1000)} end)
+      Map.put(result, :phases, phases)
+    after
+      if previous, do: Process.put(@phases, previous), else: Process.delete(@phases)
+    end
+  end
+
+  defp compare_phases(pair, options) do
     reference? = Keyword.get(options, :readback_reference?, false)
 
     prepared = prepare_raw(pair, reference?)
 
-    case raw_failure(prepared) do
+    case timed(:raw, fn -> raw_failure(prepared) end) do
       nil ->
-        rendered = render_prepared(prepared)
-        raw_failure(rendered) || compare_prepared(rendered, reference?)
+        rendered = timed(:render, fn -> render_prepared(prepared) end)
+        timed(:raw, fn -> raw_failure(rendered) end) || compare_prepared(rendered, reference?)
 
       failure ->
         failure
     end
+  end
+
+  defp timed(phase, callback) do
+    {time, value} = :timer.tc(callback)
+    phases = Process.get(@phases, %{})
+    Process.put(@phases, Map.update(phases, phase, time, &(&1 + time)))
+    value
   end
 
   # OPEN selects logical intervals from histories that passed the main raw
@@ -65,7 +88,8 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
         prepare_raw(%{run: run.prior, twin: twin.prior, row: run.prior.row}, false)
       end
 
-    connections = {ConnectionHistory.build(run), ConnectionHistory.build(twin)}
+    connections =
+      timed(:history, fn -> {ConnectionHistory.build(run), ConnectionHistory.build(twin)} end)
 
     %{
       run: if(reference?, do: Map.delete(run, :readback_reference), else: prepare_reference(run)),
@@ -80,7 +104,7 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
   defp prepare_reference(side) do
     case Map.fetch(side, :readback_reference) do
       {:ok, reference} ->
-        proof = ConnectionHistory.build(reference)
+        proof = timed(:history, fn -> ConnectionHistory.build(reference) end)
         Map.put(side, :readback_reference, Map.put(reference, :connection_history, proof))
 
       :error ->
@@ -205,65 +229,73 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
     declarations =
       if reference?,
         do: %{errors: [], declarations: []},
-        else: Declarations.pair(run.resource, twin.resource)
+        else: timed(:declarations, fn -> Declarations.pair(run.resource, twin.resource) end)
 
-    ri = Origins.build(run)
-    ti = Origins.build(twin)
-    rs = Scheduling.build(ri, rc.native)
-    ts = Scheduling.build(ti, tc.native)
+    ri = timed(:origins, fn -> Origins.build(run) end)
+    ti = timed(:origins, fn -> Origins.build(twin) end)
+    rs = timed(:scheduling, fn -> Scheduling.build(ri, rc.native) end)
+    ts = timed(:scheduling, fn -> Scheduling.build(ti, tc.native) end)
     ri = %{ri | events: rs.events}
     ti = %{ti | events: ts.events}
 
     permitted =
       if reference?,
         do: %{bound: run.bound, claimed: MapSet.new(), errors: []},
-        else: PermittedTrace.match(run, ri)
+        else: timed(:permitted, fn -> PermittedTrace.match(run, ri) end)
 
-    run =
-      run
-      |> Map.put(:bound, permitted.bound)
-      |> Map.put(:operation_slots, References.operation_slots(ri.events, run.operation_reference))
-      |> Map.put(:operation_copies, References.locator_copies(ri.events))
+    {run, twin} =
+      timed(:references, fn ->
+        run =
+          run
+          |> Map.put(:bound, permitted.bound)
+          |> Map.put(
+            :operation_slots,
+            References.operation_slots(ri.events, run.operation_reference)
+          )
+          |> Map.put(:operation_copies, References.locator_copies(ri.events))
 
-    twin =
-      twin
-      |> Map.put(:bound, %{})
-      |> Map.put(
-        :operation_slots,
-        References.operation_slots(ti.events, twin.operation_reference)
-      )
-      |> Map.put(:operation_copies, References.locator_copies(ti.events))
+        twin =
+          twin
+          |> Map.put(:bound, %{})
+          |> Map.put(
+            :operation_slots,
+            References.operation_slots(ti.events, twin.operation_reference)
+          )
+          |> Map.put(:operation_copies, References.locator_copies(ti.events))
+
+        {run, twin}
+      end)
 
     rf =
       if reference?,
         do: %{claimed: MapSet.new(), errors: [], sources: %{}},
-        else: FailureTrace.check(run, ri)
+        else: timed(:failure_trace, fn -> FailureTrace.check(run, ri) end)
 
     tf =
       if reference?,
         do: %{claimed: MapSet.new(), errors: [], sources: %{}},
-        else: FailureTrace.check(twin, ti)
+        else: timed(:failure_trace, fn -> FailureTrace.check(twin, ti) end)
 
     run = Map.put(run, :failure, rf)
     twin = Map.put(twin, :failure, tf)
 
-    run_clocks = Registry.compute(:o3, [ri, run])
-    twin_clocks = Registry.compute(:o3, [ti, twin])
+    run_clocks = timed(:clocks, fn -> Registry.compute(:o3, [ri, run]) end)
+    twin_clocks = timed(:clocks, fn -> Registry.compute(:o3, [ti, twin]) end)
 
     readback =
       if reference?,
         do: %{claimed: MapSet.new(), errors: []},
-        else: Readback.check(run, ri, permitted.bound, run_clocks)
+        else: timed(:readback, fn -> Readback.check(run, ri, permitted.bound, run_clocks) end)
 
     checkpoint =
       if reference?,
         do: %{claimed: MapSet.new(), errors: []},
-        else: Registry.compute(:allocation_checkpoint, [twin, ti])
+        else: timed(:checkpoint, fn -> Registry.compute(:allocation_checkpoint, [twin, ti]) end)
 
     refusal =
       if reference?,
         do: %{claimed: MapSet.new(), errors: []},
-        else: Refusals.check(run, ri)
+        else: timed(:refusals, fn -> Refusals.check(run, ri) end)
 
     %{
       run: run,
@@ -321,18 +353,33 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
     # Earlier invocations already assigned these physical identities. Every
     # current role and origin must bind against that same bijection; a conflict
     # remains an error and cannot replace the earlier image.
-    pairing = Origins.pair(ri, ti, sources, prior && prior.pairing)
+    pairing = timed(:pairing, fn -> Origins.pair(ri, ti, sources, prior && prior.pairing) end)
 
     allocation =
-      if reference?,
-        do: %{pairing: pairing, errors: []},
-        else: Registry.compute(:o2_allocation, [pairing, run, twin, ri, ti])
+      timed(:allocation, fn ->
+        if reference?,
+          do: %{pairing: pairing, errors: []},
+          else: Registry.compute(:o2_allocation, [pairing, run, twin, ri, ti])
+      end)
 
     pairing = allocation.pairing
-    rq = QueryOrigins.build(ri, run)
-    tq = QueryOrigins.build(ti, twin)
-    rd = Registry.compute(:o2a_computations, [ri, run])
-    td = Registry.compute(:o2a_computations, [ti, twin])
+    rq = timed(:queries, fn -> QueryOrigins.build(ri, run) end)
+    tq = timed(:queries, fn -> QueryOrigins.build(ti, twin) end)
+    rd = timed(:derivations, fn -> Registry.compute(:o2a_computations, [ri, run]) end)
+    td = timed(:derivations, fn -> Registry.compute(:o2a_computations, [ti, twin]) end)
+
+    attribute_copies =
+      timed(:attributes, fn ->
+        {
+          Registry.compute(:attribute_copy, [ri, run.resource]),
+          Registry.compute(:attribute_copy, [ti, twin.resource])
+        }
+      end)
+
+    path_frames =
+      if reference?,
+        do: [],
+        else: timed(:path_frames, fn -> Registry.compute(:o5a, [row, run.hooks]) end)
 
     state = %{
       run: run,
@@ -340,10 +387,7 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
       row: row,
       pairing: pairing,
       query_contexts: %{},
-      attribute_copies: {
-        Registry.compute(:attribute_copy, [ri, run.resource]),
-        Registry.compute(:attribute_copy, [ti, twin.resource])
-      },
+      attribute_copies: attribute_copies,
       current: nil,
       errors: [],
       queries: {rq, tq},
@@ -351,7 +395,7 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
       derivations: {rd, td},
       at: nil,
       backtrace_depth: run.run.backtrace_depth,
-      path_frames: if(reference?, do: [], else: Registry.compute(:o5a, [row, run.hooks]))
+      path_frames: path_frames
     }
 
     state =
@@ -464,16 +508,18 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
 
     rw = ri.events
     tw = ti.events
-    rdb = Registry.compute(:o4, [rw, run, rc])
-    tdb = Registry.compute(:o4, [tw, twin, tc])
+    rdb = timed(:databases, fn -> Registry.compute(:o4, [rw, run, rc]) end)
+    tdb = timed(:databases, fn -> Registry.compute(:o4, [tw, twin, tc]) end)
+
+    contexts =
+      timed(:databases, fn ->
+        %{run: DatabaseOrigins.sql_contexts(rw), twin: DatabaseOrigins.sql_contexts(tw)}
+      end)
 
     state =
       state
       |> Map.put(:databases, {rdb, tdb})
-      |> Map.put(:query_contexts, %{
-        run: DatabaseOrigins.sql_contexts(rw),
-        twin: DatabaseOrigins.sql_contexts(tw)
-      })
+      |> Map.put(:query_contexts, contexts)
 
     # Each O4 error keeps the side whose event it names.
     state =
@@ -483,19 +529,7 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
         end)
       end)
 
-    left =
-      rw
-      |> Enum.map(fn e ->
-        %{
-          e
-          | event:
-              e.event
-              |> ClockExpressions.project(e.index, rc)
-              |> DatabaseOrigins.project(Capture.address(e), rdb)
-        }
-      end)
-      |> Enum.reject(&MapSet.member?(claimed, Capture.address(&1)))
-      |> Enum.group_by(& &1.role)
+    left = timed(:projection, fn -> project_side(rw, rc, rdb, claimed) end)
 
     twin_addresses =
       if reference?,
@@ -507,28 +541,18 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
           |> MapSet.to_list()
 
     twin_claimed = MapSet.new(twin_addresses)
+    right = timed(:projection, fn -> project_side(tw, tc, tdb, twin_claimed) end)
 
-    right =
-      tw
-      |> Enum.map(fn e ->
-        %{
-          e
-          | event:
-              e.event
-              |> ClockExpressions.project(e.index, tc)
-              |> DatabaseOrigins.project(Capture.address(e), tdb)
-        }
-      end)
-      |> Enum.reject(&MapSet.member?(twin_claimed, Capture.address(&1)))
-      |> Enum.group_by(& &1.role)
-
-    state = compare_boundaries(state, ri.events, ti.events, reference?)
+    state =
+      timed(:boundaries, fn -> compare_boundaries(state, ri.events, ti.events, reference?) end)
     state = Map.put(state, :wire_positions, {wire_positions(left), wire_positions(right)})
     roles = (Map.keys(left) ++ Map.keys(right)) |> Enum.uniq() |> Enum.sort()
 
     state =
-      Enum.reduce(roles, state, fn role, s ->
-        sequence(Map.get(left, role, []), Map.get(right, role, []), s)
+      timed(:sequence, fn ->
+        Enum.reduce(roles, state, fn role, s ->
+          sequence(Map.get(left, role, []), Map.get(right, role, []), s)
+        end)
       end)
 
     state = store(run.delta, twin.delta, %{state | at: :store})
@@ -548,12 +572,30 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
       clock_count: map_size(ri.reads),
       events: {length(ri.events), length(ti.events)},
       pairing: state.pairing,
-      readback_sources: Readback.whole_sources(readback, state.pairing, ti),
+      readback_sources:
+        timed(:readback, fn -> Readback.whole_sources(readback, state.pairing, ti) end),
       databases: state.databases,
       derivations: state.derivations,
       clocks: state.clocks,
       connections: {rconnections, tconnections}
     }
+  end
+
+  # Each event of a side carries its clock and database projections; claimed
+  # events leave the per-role comparison.
+  defp project_side(events, clocks, database, claimed) do
+    events
+    |> Enum.map(fn e ->
+      %{
+        e
+        | event:
+            e.event
+            |> ClockExpressions.project(e.index, clocks)
+            |> DatabaseOrigins.project(Capture.address(e), database)
+      }
+    end)
+    |> Enum.reject(&MapSet.member?(claimed, Capture.address(&1)))
+    |> Enum.group_by(& &1.role)
   end
 
   # OPEN and the checkpoint have different allocation programs. Count only
