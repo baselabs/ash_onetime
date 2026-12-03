@@ -4,8 +4,12 @@
 
 defmodule AshOnetime.Test.ExitBoundary.References do
   alias AshOnetime.Test.ExitBoundary
+  alias AshOnetime.Test.ExitBoundary.Capture
+  alias AshOnetime.Test.ExitBoundary.Codec
+  alias AshOnetime.Test.ExitBoundary.Collector
   alias AshOnetime.Test.ExitBoundary.Domain
   alias AshOnetime.Test.ExitBoundary.Registry
+  alias AshOnetime.Test.ExitBoundary.ResponseClassifier
   alias Ecto.Adapters.SQL
   @moduledoc false
 
@@ -84,19 +88,25 @@ defmodule AshOnetime.Test.ExitBoundary.References do
   defp collect_breadcrumbs({:error, error}), do: collect_breadcrumbs(error)
   defp collect_breadcrumbs(_), do: []
 
-  def capture(fun, target, setup \\ fn -> :ok end) do
-    run =
-      ExitBoundary.observe(setup, fn _ -> fun.() end, %{
-        host: [],
-        frames: [target],
-        callbacks: [
-          AshOnetime.Test.ExitBoundary.Codec,
-          AshOnetime.Test.ExitBoundary.ResponseClassifier
-        ]
-      })
+  @callbacks [Codec, ResponseClassifier]
 
+  def capture(fun, target, setup \\ fn -> :ok end, session \\ nil) do
+    spec = %{host: [], frames: [target], callbacks: @callbacks}
+    spec = if session, do: Map.put(spec, :session, session), else: spec
+    run = ExitBoundary.observe(setup, fn _ -> fun.() end, spec)
     run.events |> Enum.filter(fn e -> e.mfa == target or target in e.stack end)
   end
+
+  @doc false
+  # One trace session for a sequence of captures, opened with the frames a
+  # capture's fresh session sets for the host and callbacks; each capture adds
+  # and removes the rest of its own.
+  def open_session do
+    frames = Capture.frames([], @callbacks)
+    Collector.open(frames, ExitBoundary.deadline(), include_pure?: false)
+  end
+
+  def close_session(session), do: Collector.close(session)
 
   def query_name(id, metadata) do
     memo({:query_name, id, metadata.pid}, fn -> query_name_reference(id, metadata) end)

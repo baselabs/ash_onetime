@@ -94,10 +94,17 @@ defmodule AshOnetime.Test.ExitBoundary do
         end
 
       collector =
-        Collector.start(frames, @deadline,
-          include_pure?: Map.get(spec, :include_pure?, false),
-          services: services
-        )
+        case Map.get(spec, :session) do
+          nil ->
+            Collector.start(frames, @deadline,
+              include_pure?: Map.get(spec, :include_pure?, false),
+              services: services
+            )
+
+          # The shared session adds the frames it does not already trace.
+          session ->
+            Collector.start_run(session, frames, services: services)
+        end
 
       :ok = Collector.arm(collector, root, preexisting)
       {result, :post_drain} = await_result(root, monitor)

@@ -4,6 +4,7 @@
 
 defmodule AshOnetime.Test.ExitBoundary.Collector do
   alias AshOnetime.Test.ExitBoundary.Capture
+  alias AshOnetime.Test.ExitBoundary.Classifier
   alias AshOnetime.Test.ExitBoundary.NativeTransport
   @moduledoc false
 
@@ -107,55 +108,205 @@ defmodule AshOnetime.Test.ExitBoundary.Collector do
 
       receive do
         {:arm, ^test, root, preexisting} ->
-          pids = MapSet.new([root | preexisting])
-          services = service_bindings(Keyword.get(options, :services, %{}))
-
-          for pid <- Enum.uniq(MapSet.to_list(pids) ++ Map.keys(services)) do
-            1 = :trace.process(session, pid, true, @flags)
-          end
-
-          monitors = Map.new(pids, fn pid -> {pid, Process.monitor(pid)} end)
-          :trace.port(session, :new, true, [:ports | @port_flags])
-          :trace.port(session, :existing, true, @port_flags)
-          send(test, {:armed, self()})
-          unless Keyword.get(options, :passive?, false), do: send(root, {:go, self()})
-
-          state = %{
-            session: session,
-            test: test,
-            root: root,
-            events: [],
-            pids: pids,
-            monitors: monitors,
-            origins: Map.new(pids, fn pid -> {pid, :proc_lib.translate_initial_call(pid)} end),
-            down: MapSet.new(),
-            opened: MapSet.new(),
-            closed: MapSet.new(),
-            timers: %{},
-            pending_start: %{},
-            pending_cancel: %{},
-            services: services,
-            service_receipts: [],
-            service_pending: %{},
-            service_programs: MapSet.new(),
-            service_program_generation: 0,
-            service_program_attempt: nil,
-            stamp: nil,
-            returned?: false,
-            published?: false,
-            stopped?: Keyword.get(options, :passive?, false),
-            residue: nil,
-            fence_timeout: false,
-            untimed: 0,
-            deadline: System.monotonic_time(:millisecond) + deadline
-          }
-
+          state = armed(session, test, root, preexisting, deadline, options, nil)
           finish(test, collect(state), loaded_before)
       end
     after
       :trace.session_destroy(session)
     end
   end
+
+  # Trace the root and the declared services, then the ports, and release the
+  # root. A shared session's run passes the stamp taken before any of its flags
+  # were set; `record/2` ignores every event stamped earlier.
+  defp armed(session, test, root, preexisting, deadline, options, cut) do
+    pids = MapSet.new([root | preexisting])
+    services = service_bindings(Keyword.get(options, :services, %{}))
+
+    for pid <- Enum.uniq(MapSet.to_list(pids) ++ Map.keys(services)) do
+      1 = :trace.process(session, pid, true, @flags)
+    end
+
+    monitors = Map.new(pids, fn pid -> {pid, Process.monitor(pid)} end)
+    :trace.port(session, :new, true, [:ports | @port_flags])
+    :trace.port(session, :existing, true, @port_flags)
+    send(test, {:armed, self()})
+    unless Keyword.get(options, :passive?, false), do: send(root, {:go, self()})
+
+    %{
+      session: session,
+      test: test,
+      root: root,
+      events: [],
+      pids: pids,
+      monitors: monitors,
+      origins: Map.new(pids, fn pid -> {pid, :proc_lib.translate_initial_call(pid)} end),
+      down: MapSet.new(),
+      opened: MapSet.new(),
+      closed: MapSet.new(),
+      timers: %{},
+      pending_start: %{},
+      pending_cancel: %{},
+      services: services,
+      service_receipts: [],
+      service_pending: %{},
+      service_programs: MapSet.new(),
+      service_program_generation: 0,
+      service_program_attempt: nil,
+      stamp: nil,
+      cut: cut,
+      returned?: false,
+      published?: false,
+      stopped?: Keyword.get(options, :passive?, false),
+      residue: nil,
+      fence_timeout: false,
+      untimed: 0,
+      deadline: System.monotonic_time(:millisecond) + deadline
+    }
+  end
+
+  @doc """
+  Opens one trace session for a sequence of runs. `frames` and `options` are
+  the patterns every run shares, set once as `start/3` sets them. Each run
+  then starts with `start_run/3` and uses `arm/3` and `snapshot/2` as a fresh
+  collector's run does. `close/1` destroys the session.
+  """
+  def open(frames, deadline, options \\ []) do
+    test = self()
+    collector = spawn(fn -> shared_init(test, frames, deadline, options) end)
+
+    receive do
+      {:collector_ready, ^collector} -> %{collector: collector, deadline: deadline}
+    after
+      deadline -> raise "exit-boundary collector did not start"
+    end
+  end
+
+  @doc """
+  Starts one run in a shared session. `frames` are the run's complete frames;
+  those the session did not open with are set now and removed when the run
+  ends. `options` carries the run's services.
+  """
+  def start_run(%{collector: collector, deadline: deadline}, frames, options) do
+    send(collector, {:run, self(), frames, options})
+
+    receive do
+      {:collector_ready, ^collector} -> collector
+    after
+      deadline -> raise "exit-boundary collector did not start"
+    end
+  end
+
+  @doc "Destroys a shared session and waits until it is gone."
+  def close(%{collector: collector, deadline: deadline}) do
+    monitor = Process.monitor(collector)
+    send(collector, {:close, self()})
+
+    receive do
+      {:DOWN, ^monitor, :process, ^collector, _reason} -> :ok
+    after
+      deadline -> raise "exit-boundary collector did not close"
+    end
+  end
+
+  defp shared_init(test, frames, deadline, options) do
+    session = :trace.session_create(:ash_onetime_exit_boundary, self(), [])
+    monitor = Process.monitor(test)
+
+    try do
+      Capture.patterns(session, frames, options)
+      send(test, {:collector_ready, self()})
+
+      shared(%{
+        session: session,
+        test: test,
+        monitor: monitor,
+        frames: frames,
+        deadline: deadline,
+        options: options,
+        loaded: loaded()
+      })
+    after
+      :trace.session_destroy(session)
+    end
+  end
+
+  # Runs are sequential. Each one starts from the patterns a fresh session sets
+  # for its frames and its loaded modules, and leaves no flag, pattern, monitor
+  # or trace message behind it.
+  defp shared(%{session: session, test: test, monitor: monitor} = shared) do
+    receive do
+      {:run, ^test, frames, options} ->
+        shared = forget_loaded(shared)
+        loaded_before = shared.loaded
+        added = Enum.reject(frames, &(&1 in shared.frames))
+        Capture.frame_patterns(session, added)
+        send(test, {:collector_ready, self()})
+
+        receive do
+          {:arm, ^test, root, preexisting} ->
+            cut = {:erlang.monotonic_time(:nanosecond), :erlang.unique_integer([:monotonic])}
+            options = Keyword.merge(shared.options, options)
+            state = armed(session, test, root, preexisting, shared.deadline, options, cut)
+            result = collect(state)
+            finish(test, result, loaded_before)
+            release(session, elem(result, tuple_size(result) - 1))
+            Capture.clear_frame_patterns(session, added)
+            Capture.frame_patterns(session, shared.frames)
+
+            # A run consumes every monitor message, so the test's exit is
+            # checked directly before the next one.
+            if Process.alive?(test), do: shared |> forget_loaded() |> shared(), else: :ok
+
+          {:close, ^test} ->
+            :ok
+
+          {:DOWN, ^monitor, :process, ^test, _reason} ->
+            :ok
+        end
+
+      {:close, ^test} ->
+        :ok
+
+      {:DOWN, ^monitor, :process, ^test, _reason} ->
+        :ok
+    end
+  end
+
+  # Stop tracing every process and port, drop this run's monitors, and drain
+  # every trace message generated so far. `trace_delivered(:all)` replies only
+  # after each of them has reached this mailbox, so none can reach the next run.
+  defp release(session, state) do
+    :trace.process(session, :all, false, @flags)
+    :trace.port(session, :all, false, [:ports | @port_flags])
+    for {_pid, ref} <- state.monitors, do: Process.demonitor(ref, [:flush])
+    ref = :trace.delivered(session, :all)
+    discard(ref)
+  end
+
+  defp discard(ref) do
+    receive do
+      {:trace_delivered, :all, ^ref} -> :ok
+      message when elem(message, 0) in [:trace, :trace_ts] -> discard(ref)
+    end
+  end
+
+  # A module loaded since the last run is traced by `:on_load`, which a fresh
+  # session never applies to a module already loaded when it starts. Only the
+  # declared modules stay traced.
+  defp forget_loaded(shared) do
+    loaded = loaded()
+    declared = MapSet.new(Classifier.traced_modules())
+
+    for module <- MapSet.difference(loaded, shared.loaded),
+        not MapSet.member?(declared, module) do
+      :trace.function(shared.session, {module, :_, :_}, false, [:local])
+    end
+
+    %{shared | loaded: loaded}
+  end
+
+  defp loaded, do: MapSet.new(:code.all_loaded(), &elem(&1, 0))
 
   defp finish(test, {:ok, state}, loaded_before) do
     snapshot = %Snapshot{
@@ -418,6 +569,11 @@ defmodule AshOnetime.Test.ExitBoundary.Collector do
         state
     end
   end
+
+  defp record(message, %{cut: cut} = state)
+       when elem(message, 0) == :trace_ts and is_tuple(cut) and
+              elem(message, tuple_size(message) - 1) < cut,
+       do: state
 
   defp record(message, state) when elem(message, 0) == :trace_ts do
     [_trace | rest] = Tuple.to_list(message)

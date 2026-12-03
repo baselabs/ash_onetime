@@ -16,18 +16,32 @@ defmodule AshOnetime.Test.ExitBoundary.Derivations do
   # captured on every call.
   @fresh [{AshOnetime.Recovery.Binding, :capture, 4}]
 
+  # The side's captures share one trace session, which this build destroys
+  # however it ends.
   def build(indexed, side) do
     initial = %{active: %{}, slots: %{}, sources: prior_sources(side), errors: []}
-    memo = %{references: %{}, inputs: MapSet.new()}
+    session = if Enum.any?(indexed.events, &capturing_root?/1), do: References.open_session()
+    memo = %{references: %{}, inputs: MapSet.new(), session: session}
 
-    {state, memo} =
-      Enum.reduce(indexed.events, {initial, memo}, fn e, {state, memo} ->
-        event(e, state, side, memo)
-      end)
+    try do
+      {state, memo} =
+        Enum.reduce(indexed.events, {initial, memo}, fn e, {state, memo} ->
+          event(e, state, side, memo)
+        end)
 
-    Comparator.counted(:derivation_captures_distinct, MapSet.size(memo.inputs))
-    state
+      Comparator.counted(:derivation_captures_distinct, MapSet.size(memo.inputs))
+      state
+    after
+      if session, do: References.close_session(session)
+    end
   end
+
+  defp capturing_root?(%{event: {_pid, :call, {m, f, args}}}) do
+    root = {m, f, length(args)}
+    root != @contract and root in Registry.derivations()
+  end
+
+  defp capturing_root?(_event), do: false
 
   defp prior_sources(side) do
     case Map.get(side, :prior_derivations) do
@@ -101,7 +115,7 @@ defmodule AshOnetime.Test.ExitBoundary.Derivations do
         {reference, memo}
 
       _missing ->
-        reference = root |> capture(args, side) |> List.to_tuple()
+        reference = root |> capture(args, side, memo.session) |> List.to_tuple()
 
         references =
           if root in @fresh,
@@ -112,13 +126,14 @@ defmodule AshOnetime.Test.ExitBoundary.Derivations do
     end
   end
 
-  defp capture(root, args, side) do
+  defp capture(root, args, side, session) do
     setup = fn -> Faults.put(side.row.fault) end
+    invoke = fn -> apply(elem(root, 0), elem(root, 1), args) end
     Comparator.counted(:derivation_captures, 1)
 
     events =
       Comparator.timed(:derivation_capture, fn ->
-        References.capture(fn -> apply(elem(root, 0), elem(root, 1), args) end, root, setup)
+        References.capture(invoke, root, setup, session)
       end)
 
     References.index(events)

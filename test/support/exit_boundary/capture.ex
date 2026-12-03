@@ -47,13 +47,33 @@ defmodule AshOnetime.Test.ExitBoundary.Capture do
       :trace.function(session, {module, function, arity}, false, [:local])
     end
 
+    frame_patterns(session, frames)
+    :trace.function(session, :on_load, [{:_, [], [{:exception_trace}]}], [:local])
+  end
+
+  @doc false
+  # The window frames' patterns, as `patterns/3` sets them for a run.
+  def frame_patterns(session, frames) do
     for {module, function, arity} <- frames, Code.ensure_loaded?(module) do
       :trace.function(session, {module, function, arity}, [{:_, [], [{:exception_trace}]}], [
         :local
       ])
     end
 
-    :trace.function(session, :on_load, [{:_, [], [{:exception_trace}]}], [:local])
+    :ok
+  end
+
+  @doc false
+  # Removes a shared session's run frames. A declared module stays traced
+  # whole, as a fresh session traces it.
+  def clear_frame_patterns(session, frames) do
+    declared = MapSet.new(Classifier.traced_modules())
+
+    for {module, function, arity} <- frames, not MapSet.member?(declared, module) do
+      :trace.function(session, {module, function, arity}, false, [:local])
+    end
+
+    :ok
   end
 
   # A raw index locates evidence. Several logical messages can share that
