@@ -21,11 +21,6 @@ setup = [
 
 [[ci_only]]
 job = "gate"
-step = "Install the workflow parser on hosted runners when needed"
-reason = "Installs an Ubuntu system package on a hosted runner if its system Python lacks PyYAML."
-
-[[ci_only]]
-job = "gate"
 step = "Read defaults and compatibility lanes"
 reason = "Writes the toolchain versions to the runner's step outputs for the jobs that need the gate."
 
