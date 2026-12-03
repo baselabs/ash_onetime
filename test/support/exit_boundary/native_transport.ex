@@ -42,6 +42,7 @@ defmodule AshOnetime.Test.ExitBoundary.NativeTransport do
     initial = %{
       pairs: pairs,
       events: indexed.events,
+      receives: Enum.group_by(Enum.filter(indexed.events, &receive?/1), &elem(&1.event, 0)),
       event_index:
         if(Map.get(indexed, :linear_intervals?, false),
           do: indexed.events,
@@ -247,7 +248,7 @@ defmodule AshOnetime.Test.ExitBoundary.NativeTransport do
     expected = {pid, :receive, {:tcp, port, bytes}}
 
     received =
-      Enum.find(state.events, fn event ->
+      Enum.find(Map.get(state.receives, pid, []), fn event ->
         event.index > source.index and event.event === expected and
           not Map.has_key?(state.active_receives, event.index)
       end)
@@ -294,11 +295,16 @@ defmodule AshOnetime.Test.ExitBoundary.NativeTransport do
 
   defp port_owner(state, port), do: Map.get(state.port_owners, port)
 
+  # Receives by receiving process, in capture order. A delivery's expected
+  # receipt names its process, so its group holds every event the scan matched.
+  defp receive?(%{event: {_pid, :receive, _message}}), do: true
+  defp receive?(_event), do: false
+
   defp passive_delivery(state, %{event: {port, :send, message, pid}} = source) do
     case Map.get(state.passive_pending, port, []) do
       [%{owner: ^pid, origin: origin} | rest] when origin < source.index ->
         received =
-          Enum.find(state.events, fn received ->
+          Enum.find(Map.get(state.receives, pid, []), fn received ->
             received.index > source.index and received.event === {pid, :receive, message} and
               not MapSet.member?(state.passive_receives, received.index)
           end)
