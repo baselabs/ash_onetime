@@ -86,7 +86,7 @@ not under `/mnt/c`. CI runs on Linux.
 
 This project follows the [shared Ash contribution guide](https://github.com/ash-project/.github/blob/53ac085de07b1533c2bbc5ec96e87abb8e1084f4/CONTRIBUTING.md).
 Before submitting a change, run the edit checks and then `mix check`. The edit checks need no
-build and are the commands in [the edit-checks action](.github/actions/edit-checks/action.yml):
+build and are the commands in the edit-checks action, `.github/actions/edit-checks/action.yml`:
 formatting, unused lock entries, strict Credo, Sobelow, and REUSE through `pipx` with
 `reuse[charset-normalizer]==6.3.0`; CI's gate job runs them with the lock checks, both
 dependency audits and the offline advisory scan before any other job starts. `mix check`, with
