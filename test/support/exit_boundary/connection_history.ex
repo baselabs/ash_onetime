@@ -250,7 +250,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionHistory do
         is_binary(read.bytes) and byte_size(read.bytes) > 0 and
           complete_span?(spans, read.delivered.index, byte_size(read.bytes))
       end)
-      |> Enum.flat_map(&Map.get(&1, :indexes, []))
+      |> Enum.flat_map(& &1.indexes)
       |> MapSet.new()
 
     consumed = MapSet.union(consumed, decoder_transfers(proof, consumed))
@@ -259,7 +259,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionHistory do
     # instructions even if another validated native interval overlaps it.
     consumed =
       Enum.reduce(proof.native.writes, consumed, fn write, indexes ->
-        Enum.reduce(Map.get(write, :indexes, []), indexes, &MapSet.delete(&2, &1))
+        Enum.reduce(write.indexes, indexes, &MapSet.delete(&2, &1))
       end)
 
     bytes = frontend_spans(proof, spans) ++ backend_spans(proof, spans)
@@ -341,6 +341,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionHistory do
   # programs already established its exact branch, arguments and return.
   # A successful copy of the same receive belongs to the enclosing receive
   # only when every transport occurrence it used has a complete wire image.
+  # A TLS boundary read records no native occurrence, so it promotes no copy.
   defp decoder_transfers(proof, consumed) do
     programs = Map.new(proof.decoders.programs, &{&1.source.index, &1})
     leaves = Map.new(proof.decoders.instances, &{&1.source.index, &1})
@@ -392,7 +393,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionHistory do
 
     records != [] and
       Enum.all?(records, fn delivery ->
-        Enum.all?(delivery.indexes, &MapSet.member?(consumed, &1))
+        delivery.indexes != [] and Enum.all?(delivery.indexes, &MapSet.member?(consumed, &1))
       end)
   end
 

@@ -10291,7 +10291,8 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
           port: port,
           bytes: bytes,
           header_size: 0,
-          copies: [copy(source, [2, 2, 1], bytes)]
+          copies: [copy(source, [2, 2, 1], bytes)],
+          indexes: []
         }
 
         %{state | writes: [write | state.writes]}
@@ -10315,7 +10316,8 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTls do
           result: {:ok, bytes},
           bytes: bytes,
           provenance: source.index,
-          copies: [copy(returned, [3, 1], bytes)]
+          copies: [copy(returned, [3, 1], bytes)],
+          indexes: []
         }
 
         %{state | reads: [read | state.reads]}
