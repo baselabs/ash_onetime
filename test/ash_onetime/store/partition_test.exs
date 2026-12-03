@@ -164,6 +164,9 @@ defmodule AshOnetime.Store.PartitionTest do
 
       for {child, {id, operation_hash}} <- claims do
         assert routed_child(prefix, table, operation_hash, id) == child
+        # A nonce delete also needs the cleanup bound over the claim's deadline; raise it so
+        # the horizon alone decides.
+        if strategy == :nonce, do: raise_nonce_cleanup_bound!(prefix)
         assert_guarded_delete(prefix, table, operation_hash, id)
         expire_claim!(prefix, table, operation_hash, id)
 
@@ -520,15 +523,27 @@ defmodule AshOnetime.Store.PartitionTest do
              end)
   end
 
-  defp expire_claim!(prefix, table, operation_hash, id) do
+  # No package path updates a nonce claim; a test ages one through the trusted replica path a
+  # data-only restore uses.
+  defp expire_claim!(prefix, "ash_onetime_nonce_claims" = table, operation_hash, id),
+    do: restore_fixture!(Repo, expire_sql(prefix, table), [operation_hash, Ecto.UUID.dump!(id)])
+
+  defp expire_claim!(prefix, table, operation_hash, id),
+    do: SQL.query!(Repo, expire_sql(prefix, table), [operation_hash, Ecto.UUID.dump!(id)])
+
+  defp expire_sql(prefix, table) do
+    """
+    UPDATE #{relation(prefix, table)}
+    SET retain_until = transaction_timestamp() - interval '1 microsecond'
+    WHERE operation_hash = $1 AND id = $2::uuid
+    """
+  end
+
+  defp raise_nonce_cleanup_bound!(prefix) do
     SQL.query!(
       Repo,
-      """
-      UPDATE #{relation(prefix, table)}
-      SET retain_until = transaction_timestamp() - interval '1 microsecond'
-      WHERE operation_hash = $1 AND id = $2::uuid
-      """,
-      [operation_hash, Ecto.UUID.dump!(id)]
+      ~s|SELECT "#{Postgres.routine_schema(prefix)}".ash_onetime_raise_nonce_cleanup_bound(transaction_timestamp())|,
+      []
     )
   end
 
