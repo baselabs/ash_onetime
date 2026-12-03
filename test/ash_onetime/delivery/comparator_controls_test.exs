@@ -7479,6 +7479,19 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
           Diagnostics.emit("TLS_ARM_BOUND_DIFFERENCE", Map.take(error, [:at, :rule, :path]))
         end
 
+        if result.errors != [] do
+          {run_count, twin_count} = result.events
+          o3 = Enum.find(result.errors, &(&1.rule == :o3))
+
+          Diagnostics.emit("TLS_ARM_BOUND_SIDES", %{
+            run_count: run_count,
+            twin_count: twin_count,
+            first_o3: o3 && Map.take(o3, [:at, :path, :run, :twin]),
+            run_ports: binding_ports(pair.run),
+            twin_ports: binding_ports(pair.twin)
+          })
+        end
+
         assert locations == [], "comparator differences: #{Diagnostics.render(locations)}"
         {run_clocks, twin_clocks} = result.clocks
         bounds = Enum.map([run_clocks, twin_clocks], &Map.values(&1.arm_bounds))
@@ -8880,6 +8893,10 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
     assert locations == [], "comparator differences: #{Diagnostics.render(locations)}"
     :ok
   end
+
+  # A port prints only as its kind; its inspected name prints as a digest, so
+  # equal digests show that both sides bound the same connection.
+  defp binding_ports(side), do: Enum.map(side.run.tls_bindings, &inspect(&1.port))
 
   defp valid_bound?({:ok, bound}), do: is_integer(bound) and bound > 0
   defp valid_bound?(_bound), do: false
