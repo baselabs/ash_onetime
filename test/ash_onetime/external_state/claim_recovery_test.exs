@@ -62,15 +62,39 @@ defmodule AshOnetime.Test.ClaimRecovery do
 
   defmodule Codec do
     @moduledoc false
+    alias AshOnetime.Error
     alias AshOnetime.Test.Support.ResponseCodec
 
     defdelegate format_tag(), to: ResponseCodec
-    defdelegate encode(value, contract, opts), to: ResponseCodec
+
+    # A consumer codec that refuses a value outside the protected action's contract.
+    def encode(value, contract, opts) do
+      if contract_value?(value, contract) do
+        ResponseCodec.encode(value, contract, opts)
+      else
+        {:error, Error.new(:response_value_invalid, "response value is outside its contract")}
+      end
+    end
 
     def decode(tag, payload, contract, opts) do
       if observer = Process.get({__MODULE__, :decode_observer}), do: send(observer, :decoded)
       ResponseCodec.decode(tag, payload, contract, opts)
     end
+
+    defp contract_value?(value, %{result_mode: :ok}), do: value == :ok
+    defp contract_value?(nil, %{result_mode: {:typed, _, _, allow_nil?}}), do: allow_nil?
+
+    defp contract_value?(value, %{result_mode: {:typed, type, constraints, _allow_nil?}}) do
+      with {:ok, cast} <- Ash.Type.cast_input(type, value, constraints),
+           {:ok, constrained} <- Ash.Type.apply_constraints(type, cast, constraints) do
+        Ash.Type.equal?(type, constrained, value)
+      else
+        _other -> false
+      end
+    end
+
+    # The package normalizes a resource response against its field specs before encode.
+    defp contract_value?(_value, %{kind: :resource}), do: true
   end
 
   defmodule ForeignRepo do
@@ -985,7 +1009,7 @@ for partitions <- [nil, 2] do
     for {mode, code} <- [
           {:hold, :outcome_unknown},
           {:raise, :outcome_unknown},
-          {:encode, :response_value_invalid},
+          {:encode, :response_codec_failed},
           {{:reenter, "finalize"}, :request_in_progress}
         ] do
       @tag recovery_finalize_reentry: match?({:reenter, _}, mode)
