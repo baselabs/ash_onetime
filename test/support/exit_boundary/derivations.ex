@@ -4,12 +4,19 @@
 
 defmodule AshOnetime.Test.ExitBoundary.Derivations do
   @moduledoc false
-  alias AshOnetime.Test.ExitBoundary.{Faults, References, Registry}
+  alias AshOnetime.Test.ExitBoundary.{Comparator, Faults, References, Registry}
 
   @contract {AshOnetime.Response, :contract, 4}
   def build(indexed, side) do
     initial = %{active: %{}, slots: %{}, sources: prior_sources(side), errors: []}
-    Enum.reduce(indexed.events, initial, &event(&1, &2, side))
+
+    {state, captured} =
+      Enum.reduce(indexed.events, {initial, MapSet.new()}, fn e, {state, captured} ->
+        event(e, state, side, captured)
+      end)
+
+    Comparator.counted(:derivation_captures_distinct, MapSet.size(captured))
+    state
   end
 
   defp prior_sources(side) do
@@ -29,29 +36,39 @@ defmodule AshOnetime.Test.ExitBoundary.Derivations do
     {{root, -1}, value}
   end
 
-  defp event(%{event: {pid, :call, {m, f, args}}} = e, state, side) do
+  # Each root call outside an active frame captures its reference; the
+  # measurement counts the distinct root, argument and fault inputs captured.
+  defp event(%{event: {pid, :call, {m, f, args}}} = e, state, side, captured) do
     root = {m, f, length(args)}
 
     if root in Registry.derivations() and not Map.has_key?(state.active, pid) do
-      reference = reference(root, args, side)
+      reference = root |> reference(args, side) |> List.to_tuple()
       frame = %{root: root, reference: reference, position: 0, input: args, index: e.index}
       state = put_in(state.active[pid], frame)
+
+      captured =
+        if root == @contract,
+          do: captured,
+          else: MapSet.put(captured, :erlang.phash2({root, args, side.row.fault}))
+
       # Source inputs remain in the paired comparison.
-      advance(e, state, false)
+      {advance(e, state, false), captured}
     else
-      interior(e, state)
+      {interior(e, state), captured}
     end
   end
 
-  defp event(%{event: {pid, :return_from, root, _value}} = e, state, _) do
+  defp event(e, state, _side, captured), do: {event(e, state), captured}
+
+  defp event(%{event: {pid, :return_from, root, _value}} = e, state) do
     case Map.get(state.active, pid) do
       %{root: ^root, reference: reference, position: position} = frame ->
         state = advance(e, state, true)
 
         state =
-          if position + 1 == length(reference),
+          if position + 1 == tuple_size(reference),
             do: state,
-            else: fail(state, e, :derived_sequence_length, position + 1, length(reference))
+            else: fail(state, e, :derived_sequence_length, position + 1, tuple_size(reference))
 
         %{
           state
@@ -67,13 +84,19 @@ defmodule AshOnetime.Test.ExitBoundary.Derivations do
     end
   end
 
-  defp event(e, state, _), do: interior(e, state)
+  defp event(e, state), do: interior(e, state)
 
   defp reference(@contract, _args, side), do: side.contract_reference.events
 
   defp reference(root, args, side) do
     setup = fn -> Faults.put(side.row.fault) end
-    events = References.capture(fn -> apply(elem(root, 0), elem(root, 1), args) end, root, setup)
+    Comparator.counted(:derivation_captures, 1)
+
+    events =
+      Comparator.timed(:derivation_capture, fn ->
+        References.capture(fn -> apply(elem(root, 0), elem(root, 1), args) end, root, setup)
+      end)
+
     References.index(events)
   end
 
@@ -89,7 +112,7 @@ defmodule AshOnetime.Test.ExitBoundary.Derivations do
     payload = Tuple.delete_at(e.event, 0)
 
     expected =
-      case Enum.at(frame.reference, frame.position) do
+      case reference_at(frame.reference, frame.position) do
         {_key, _ordinal, expected} -> expected
         nil -> :undeclared_derived_event
       end
@@ -106,6 +129,11 @@ defmodule AshOnetime.Test.ExitBoundary.Derivations do
 
     put_in(state.active[e.pid], %{frame | position: frame.position + 1})
   end
+
+  defp reference_at(reference, position) when position < tuple_size(reference),
+    do: elem(reference, position)
+
+  defp reference_at(_reference, _position), do: nil
 
   defp fail(state, e, rule, actual, expected),
     do: %{

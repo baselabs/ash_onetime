@@ -28,14 +28,15 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
 
   @phases {__MODULE__, :phases}
 
-  # The result carries each phase's duration in whole milliseconds under
-  # `phases`. Durations are measurements only; no comparison reads them.
+  # The result carries each phase's duration in whole milliseconds, and each
+  # counted quantity, under `phases`. They are measurements only; no
+  # comparison reads them.
   def compare(pair, options \\ []) do
     previous = Process.put(@phases, %{})
 
     try do
       result = compare_phases(pair, options)
-      phases = Map.new(Process.get(@phases), fn {phase, time} -> {phase, div(time, 1000)} end)
+      phases = Map.new(Process.get(@phases), &reported_phase/1)
       Map.put(result, :phases, phases)
     after
       if previous, do: Process.put(@phases, previous), else: Process.delete(@phases)
@@ -57,12 +58,33 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
     end
   end
 
-  defp timed(phase, callback) do
+  defp reported_phase({phase, {:count, count}}), do: {phase, count}
+  defp reported_phase({phase, time}), do: {phase, div(time, 1000)}
+
+  @doc false
+  # Times a phase of the comparison in progress. Outside a comparison it only
+  # runs the callback.
+  def timed(phase, callback) do
     {time, value} = :timer.tc(callback)
-    phases = Process.get(@phases, %{})
-    Process.put(@phases, Map.update(phases, phase, time, &(&1 + time)))
+
+    with %{} = phases <- Process.get(@phases) do
+      Process.put(@phases, Map.update(phases, phase, time, &(&1 + time)))
+    end
+
     value
   end
+
+  @doc false
+  # Adds to a counted quantity of the comparison in progress.
+  def counted(phase, count) do
+    with %{} = phases <- Process.get(@phases) do
+      Process.put(@phases, Map.update(phases, phase, {:count, count}, &add_count(&1, count)))
+    end
+
+    :ok
+  end
+
+  defp add_count({:count, total}, count), do: {:count, total + count}
 
   # OPEN selects logical intervals from histories that passed the main raw
   # barrier. These complete proofs remain authoritative; an interval never
