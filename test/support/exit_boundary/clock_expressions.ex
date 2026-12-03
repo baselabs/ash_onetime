@@ -55,7 +55,10 @@ defmodule AshOnetime.Test.ExitBoundary.ClockExpressions do
     {Postgrex.Protocol, :handle_begin, 2} => 0,
     {Postgrex.Protocol, :handle_commit, 2} => 0,
     {Postgrex.Protocol, :handle_rollback, 2} => 0,
-    {Postgrex.Protocol, :handle_status, 2} => 0
+    {Postgrex.Protocol, :handle_status, 2} => 0,
+    {Postgrex.Protocol, :handle_prepare_execute, 4} => 2,
+    {Postgrex.Protocol, :notify, 1} => 0,
+    {Postgrex.Protocol, :mode, 1} => 0
   }
 
   # DBConnection's meter ({log, times}) holds Ecto's log closure: the argument holding it.
