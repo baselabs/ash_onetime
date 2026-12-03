@@ -625,8 +625,8 @@ for partitions <- [nil, 2] do
       declared = state(c, id)
       undeclared = AshOnetime.Recovery.state(c.resource, :missing, id, options(c, []))
 
-      assert {:error, %Ash.Error.Invalid{} = undeclared_error} = undeclared
-      assert {:error, %Ash.Error.Invalid{} = declared_error} = declared
+      assert {:error, %Ash.Error.Forbidden{} = undeclared_error} = undeclared
+      assert {:error, %Ash.Error.Forbidden{} = declared_error} = declared
       assert_error(undeclared, :claim_not_found)
       assert error_leaf(declared) == error_leaf(undeclared)
       assert Exception.message(declared_error) == Exception.message(undeclared_error)
@@ -1311,9 +1311,14 @@ for partitions <- [nil, 2] do
 
     defp claims(c), do: rel(c, "ash_onetime_idempotency_claims")
 
+    # Each code's documented Ash class (documentation/reference/errors.md) wraps it.
     defp assert_error(result, code) do
-      Ash.Test.assert_has_error(result, Ash.Error.Invalid, &match?(%Error{code: ^code}, &1), [])
+      Ash.Test.assert_has_error(result, ash_class(code), &match?(%Error{code: ^code}, &1), [])
     end
+
+    defp ash_class(:claim_not_found), do: Ash.Error.Forbidden
+    defp ash_class(:outcome_unknown), do: Ash.Error.Unknown
+    defp ash_class(_code), do: Ash.Error.Invalid
 
     defp recovery_error({:error, error}), do: Error.code(error)
     defp recovery_error(_success), do: nil
