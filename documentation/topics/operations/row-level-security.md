@@ -131,6 +131,8 @@ its DEFAULT partition. If the first sample has holders, PostgreSQL sleeps for ha
 lock budget and samples again. The same virtual transaction in both samples, or an error
 during sampling, keeps the candidate as `:lock_unavailable` and ends the pass. The gate runs
 once per pass after the [pruner advisory key](operations.md#advisory-lock-keys) is acquired.
+The lock budget starts at the gate, so the catalog audit and child probes before it never
+spend it. Roll's gate and its five-second lock budget start the same way.
 
 Configure `:partition_prune_lock_timeout_ms` from 1 to 5,000 ms. The default is 2,000 ms.
 A clear gate leaves at most half that budget for the drop path. An arriving holder can

@@ -1,5 +1,5 @@
 DECLARE
-  deadline timestamptz := clock_timestamp();
+  deadline timestamptz;
   candidate record;
   parent_oid oid := @payload@::regclass;
   default_oid oid;
@@ -35,7 +35,6 @@ BEGIN
   IF current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'unsupported_isolation: maintenance requires READ COMMITTED' USING ERRCODE='25001';
   END IF;
-  deadline := deadline + lock_budget_ms * interval '1 millisecond';
   -- Report an ownership refusal before the catalog audit rejects the changed
   -- shape. The refusal only reads catalogs and leaves the runs ledger alone.
   IF EXISTS (
@@ -59,7 +58,7 @@ BEGIN
     bounds := regexp_match(candidate.boundary, '^FOR VALUES FROM [(]''([0-9]{4}-[0-9]{2}-[0-9]{2})''[)] TO [(]''([0-9]{4}-[0-9]{2}-[0-9]{2})''[)]$');
     -- rule:payload-partition
     CONTINUE WHEN (transaction_timestamp() AT TIME ZONE 'UTC')::date <= bounds[2]::date;
-    EXIT WHEN dropped+kept >= partition_limit OR clock_timestamp() >= deadline;
+    EXIT WHEN dropped+kept >= partition_limit OR (gate_clear AND clock_timestamp() >= deadline);
     child_name := format('%I.%I',candidate.nspname,candidate.relname);
 
     FOR phase IN 1..2 LOOP
@@ -67,6 +66,11 @@ BEGIN
       probe_only := phase=1;
       IF NOT probe_only THEN
         IF NOT gate_clear THEN
+          -- The pass budget starts at the gate. The trust pass, the plan and the
+          -- NOWAIT probes above queue no parent lock request, so their time never
+          -- spends it.
+          -- rule:prune-lock-budget-start
+          deadline := clock_timestamp() + lock_budget_ms * interval '1 millisecond';
           -- rule:prune-long-holder
           IF @routines@.ash_onetime_maintenance_long_holder(parent_oid,observe_ms,deadline) THEN
             reason := 'lock_unavailable';
@@ -182,6 +186,8 @@ BEGIN
     EXIT WHEN halt;
   END LOOP;
   IF NOT guarded THEN
+    -- A pass that never reached the gate starts its budget at the ledger lock.
+    deadline := coalesce(deadline,clock_timestamp() + lock_budget_ms * interval '1 millisecond');
     PERFORM set_config('lock_timeout',
       greatest(1,floor(extract(epoch FROM (deadline-clock_timestamp()))*1000)::integer)::text,true);
     LOCK TABLE ONLY @schema@.ash_onetime_maintenance_runs IN SHARE UPDATE EXCLUSIVE MODE;

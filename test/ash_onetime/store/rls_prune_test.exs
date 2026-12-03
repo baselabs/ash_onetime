@@ -2058,4 +2058,112 @@ defmodule AshOnetime.Store.RLSPruneTest do
 
     release_reader!(holder)
   end
+
+  # A lock budget starts with its lock work. Holding the plan longer than the gate's
+  # observe window, then leaving a holder the gate sees and releasing it during that
+  # window, clears the gate. A budget charged with the plan would have less than one
+  # window left at the gate and refuse with no holder left.
+  @roll_observe_ms 2_500
+  @prune_budget_ms 5_000
+
+  @tag @rls_prune_tier
+  @tag roll_lock_budget_start_mutation: true
+  test "a slow roll plan leaves the whole lock budget for the gate" do
+    substrate = rls_substrate!()
+    %{prefix: prefix} = install_rls_store!(install_context(substrate))
+    current = payload_relation(prefix, current_month_child())
+    plan_holder = hold_exclusive!(substrate.owner_repo, current)
+
+    task =
+      start_maintenance!(substrate.owner_repo, fn ->
+        Postgres.roll_partitions(Postgres.for_repo(Repo, prefix), 24)
+      end)
+
+    assert await_relation_waiter(task, current) == :waiting
+    gate_holder = hold_reader!(substrate.owner_repo, prefix)
+    Process.sleep(@roll_observe_ms)
+    release_reader!(plan_holder)
+
+    assert observe_phase(prefix, task, "roll") == :sleeping
+    release_reader!(gate_holder)
+
+    assert {:ok, %{partitions_created: count}} = Task.await(task, :infinity)
+    assert count > 0
+  end
+
+  @tag @rls_prune_tier
+  @tag prune_lock_budget_start_mutation: true
+  test "a slow prune plan leaves the whole pass budget for the gate" do
+    substrate = rls_substrate!()
+    %{prefix: prefix} = install_rls_store!(install_context(substrate))
+    put_prune_budget(@prune_budget_ms)
+    current = payload_relation(prefix, current_month_child())
+    plan_holder = hold_exclusive!(substrate.owner_repo, current)
+
+    task =
+      start_maintenance!(substrate.owner_repo, fn ->
+        prune_counts!(Postgres.for_repo(Repo, prefix), 100, 1)
+      end)
+
+    assert await_relation_waiter(task, current) == :waiting
+    gate_holder = hold_reader!(substrate.owner_repo, prefix)
+    Process.sleep(div(@prune_budget_ms, 2))
+    release_reader!(plan_holder)
+
+    assert observe_phase(prefix, task, "prune") == :sleeping
+    release_reader!(gate_holder)
+
+    assert {:ok, %{payload_partitions: 1, payload_partitions_refused: %{}}} =
+             Task.await(task, :infinity)
+  end
+
+  defp current_month_child do
+    month = scalar!(Repo, "SELECT date_trunc('month', now() AT TIME ZONE 'UTC')::date", [])
+    partition_name(month)
+  end
+
+  defp hold_exclusive!(repo, relation) do
+    test = self()
+
+    task =
+      start_maintenance!(repo, fn ->
+        Repo.transaction(
+          fn ->
+            query!(repo, "LOCK TABLE ONLY #{relation} IN ACCESS EXCLUSIVE MODE")
+            send(test, {:reader_held, self()})
+
+            receive do
+              :release -> :ok
+            end
+          end,
+          timeout: :infinity
+        )
+      end)
+
+    on_exit(fn -> send(task.pid, :release) end)
+    pid = task.pid
+    assert_receive {:reader_held, ^pid}, 2_000
+    task
+  end
+
+  defp await_relation_waiter(task, relation) do
+    waiting? =
+      scalar!(
+        Repo,
+        "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE relation = $1::text::regclass AND NOT granted)",
+        [relation]
+      )
+
+    cond do
+      waiting? ->
+        :waiting
+
+      not Process.alive?(task.pid) ->
+        :finished
+
+      true ->
+        Process.sleep(5)
+        await_relation_waiter(task, relation)
+    end
+  end
 end

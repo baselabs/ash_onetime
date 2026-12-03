@@ -4165,6 +4165,26 @@ defmodule AshOnetime.MutationCheck do
       assertion: "assert observe_phase(prefix, task, \"roll\") == :sleeping",
       assertion_line: 958
     },
+    "roll-lock-budget-start" => %{
+      path: "priv/templates/migrations/maintenance/roll.sql",
+      original: "deadline := clock_timestamp() + interval '5 seconds';",
+      mutated: "deadline := statement_timestamp() + interval '5 seconds';",
+      test: "test/ash_onetime/store/rls_prune_test.exs",
+      tag: "roll_lock_budget_start_mutation",
+      test_name: "a slow roll plan leaves the whole lock budget for the gate",
+      assertion: "assert observe_phase(prefix, task, \"roll\") == :sleeping",
+      assertion_line: 2087
+    },
+    "prune-lock-budget-start" => %{
+      path: "priv/templates/migrations/maintenance/prune.sql",
+      original: "deadline := clock_timestamp() + lock_budget_ms * interval '1 millisecond';",
+      mutated: "deadline := statement_timestamp() + lock_budget_ms * interval '1 millisecond';",
+      test: "test/ash_onetime/store/rls_prune_test.exs",
+      tag: "prune_lock_budget_start_mutation",
+      test_name: "a slow prune plan leaves the whole pass budget for the gate",
+      assertion: "assert observe_phase(prefix, task, \"prune\") == :sleeping",
+      assertion_line: 2113
+    },
     "long-holder-transaction" => %{
       path: "priv/templates/migrations/maintenance/long_holder.sql",
       original: "array_agg(DISTINCT l.virtualtransaction)",
@@ -12100,8 +12120,10 @@ defmodule AshOnetime.MutationCheck do
       "prune-busy-probe-retry",
       "prune-empty-probe-rollback",
       "prune-long-holder",
+      "prune-lock-budget-start",
       "roll-default-probe-rollback",
       "roll-long-holder",
+      "roll-lock-budget-start",
       "long-holder-transaction",
       "long-holder-intersection",
       "long-holder-cancel"

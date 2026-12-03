@@ -24,7 +24,6 @@ BEGIN
   END IF;
   -- This two-int key is disjoint from prune's class and identifies the parent OID.
   PERFORM pg_advisory_xact_lock(1095717452,parent_oid::integer);
-  deadline := clock_timestamp() + interval '5 seconds';
   -- rule:roll-plan-isolation
   IF current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'unsupported_isolation: maintenance requires READ COMMITTED' USING ERRCODE='25001';
@@ -66,6 +65,10 @@ BEGIN
     END;
   END IF;
 
+  -- The 5 s lock budget starts with the lock work. The trust pass and plan above
+  -- queue no parent lock request, so their time never spends it.
+  -- rule:roll-lock-budget-start
+  deadline := clock_timestamp() + interval '5 seconds';
   IF work_needed THEN
     -- rule:roll-long-holder
     IF @routines@.ash_onetime_maintenance_long_holder(parent_oid,2500::numeric,deadline)
