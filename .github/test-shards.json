@@ -63,11 +63,81 @@
       ]
     },
     {
-      "name": "external_issue_abc_first",
+      "name": "external_issue_a_first",
       "action": "external_issue",
       "values": [
-        "va",
-        "vb",
+        "va"
+      ],
+      "path_indices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ]
+    },
+    {
+      "name": "external_issue_a_last",
+      "action": "external_issue",
+      "values": [
+        "va"
+      ],
+      "path_indices": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17
+      ]
+    },
+    {
+      "name": "external_issue_b_first",
+      "action": "external_issue",
+      "values": [
+        "vb"
+      ],
+      "path_indices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ]
+    },
+    {
+      "name": "external_issue_b_last",
+      "action": "external_issue",
+      "values": [
+        "vb"
+      ],
+      "path_indices": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17
+      ]
+    },
+    {
+      "name": "external_issue_c_first",
+      "action": "external_issue",
+      "values": [
         "vc"
       ],
       "path_indices": [
@@ -83,11 +153,9 @@
       ]
     },
     {
-      "name": "external_issue_abc_last",
+      "name": "external_issue_c_last",
       "action": "external_issue",
       "values": [
-        "va",
-        "vb",
         "vc"
       ],
       "path_indices": [
@@ -103,10 +171,45 @@
       ]
     },
     {
-      "name": "external_issue_df",
+      "name": "external_issue_d_first",
       "action": "external_issue",
       "values": [
-        "vd",
+        "vd"
+      ],
+      "path_indices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ]
+    },
+    {
+      "name": "external_issue_d_last",
+      "action": "external_issue",
+      "values": [
+        "vd"
+      ],
+      "path_indices": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17
+      ]
+    },
+    {
+      "name": "external_issue_f_first",
+      "action": "external_issue",
+      "values": [
         "vf"
       ],
       "path_indices": [
@@ -118,7 +221,16 @@
         5,
         6,
         7,
-        8,
+        8
+      ]
+    },
+    {
+      "name": "external_issue_f_last",
+      "action": "external_issue",
+      "values": [
+        "vf"
+      ],
+      "path_indices": [
         9,
         10,
         11,
@@ -223,11 +335,81 @@
       ]
     },
     {
-      "name": "external_rotate_abc_first",
+      "name": "external_rotate_a_first",
       "action": "external_rotate",
       "values": [
-        "va",
-        "vb",
+        "va"
+      ],
+      "path_indices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ]
+    },
+    {
+      "name": "external_rotate_a_last",
+      "action": "external_rotate",
+      "values": [
+        "va"
+      ],
+      "path_indices": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17
+      ]
+    },
+    {
+      "name": "external_rotate_b_first",
+      "action": "external_rotate",
+      "values": [
+        "vb"
+      ],
+      "path_indices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ]
+    },
+    {
+      "name": "external_rotate_b_last",
+      "action": "external_rotate",
+      "values": [
+        "vb"
+      ],
+      "path_indices": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17
+      ]
+    },
+    {
+      "name": "external_rotate_c_first",
+      "action": "external_rotate",
+      "values": [
         "vc"
       ],
       "path_indices": [
@@ -243,11 +425,9 @@
       ]
     },
     {
-      "name": "external_rotate_abc_last",
+      "name": "external_rotate_c_last",
       "action": "external_rotate",
       "values": [
-        "va",
-        "vb",
         "vc"
       ],
       "path_indices": [
@@ -263,10 +443,45 @@
       ]
     },
     {
-      "name": "external_rotate_df",
+      "name": "external_rotate_d_first",
       "action": "external_rotate",
       "values": [
-        "vd",
+        "vd"
+      ],
+      "path_indices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ]
+    },
+    {
+      "name": "external_rotate_d_last",
+      "action": "external_rotate",
+      "values": [
+        "vd"
+      ],
+      "path_indices": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17
+      ]
+    },
+    {
+      "name": "external_rotate_f_first",
+      "action": "external_rotate",
+      "values": [
         "vf"
       ],
       "path_indices": [
@@ -278,7 +493,16 @@
         5,
         6,
         7,
-        8,
+        8
+      ]
+    },
+    {
+      "name": "external_rotate_f_last",
+      "action": "external_rotate",
+      "values": [
+        "vf"
+      ],
+      "path_indices": [
         9,
         10,
         11,
@@ -405,11 +629,81 @@
       ]
     },
     {
-      "name": "external_revoke_abc_first",
+      "name": "external_revoke_a_first",
       "action": "external_revoke",
       "values": [
-        "va",
-        "vb",
+        "va"
+      ],
+      "path_indices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ]
+    },
+    {
+      "name": "external_revoke_a_last",
+      "action": "external_revoke",
+      "values": [
+        "va"
+      ],
+      "path_indices": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17
+      ]
+    },
+    {
+      "name": "external_revoke_b_first",
+      "action": "external_revoke",
+      "values": [
+        "vb"
+      ],
+      "path_indices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ]
+    },
+    {
+      "name": "external_revoke_b_last",
+      "action": "external_revoke",
+      "values": [
+        "vb"
+      ],
+      "path_indices": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17
+      ]
+    },
+    {
+      "name": "external_revoke_c_first",
+      "action": "external_revoke",
+      "values": [
         "vc"
       ],
       "path_indices": [
@@ -425,11 +719,9 @@
       ]
     },
     {
-      "name": "external_revoke_abc_last",
+      "name": "external_revoke_c_last",
       "action": "external_revoke",
       "values": [
-        "va",
-        "vb",
         "vc"
       ],
       "path_indices": [
@@ -445,10 +737,45 @@
       ]
     },
     {
-      "name": "external_revoke_df",
+      "name": "external_revoke_d_first",
       "action": "external_revoke",
       "values": [
-        "vd",
+        "vd"
+      ],
+      "path_indices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ]
+    },
+    {
+      "name": "external_revoke_d_last",
+      "action": "external_revoke",
+      "values": [
+        "vd"
+      ],
+      "path_indices": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17
+      ]
+    },
+    {
+      "name": "external_revoke_f_first",
+      "action": "external_revoke",
+      "values": [
         "vf"
       ],
       "path_indices": [
@@ -460,7 +787,16 @@
         5,
         6,
         7,
-        8,
+        8
+      ]
+    },
+    {
+      "name": "external_revoke_f_last",
+      "action": "external_revoke",
+      "values": [
+        "vf"
+      ],
+      "path_indices": [
         9,
         10,
         11,
@@ -565,11 +901,81 @@
       ]
     },
     {
-      "name": "external_retire_abc_first",
+      "name": "external_retire_a_first",
       "action": "external_retire",
       "values": [
-        "va",
-        "vb",
+        "va"
+      ],
+      "path_indices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ]
+    },
+    {
+      "name": "external_retire_a_last",
+      "action": "external_retire",
+      "values": [
+        "va"
+      ],
+      "path_indices": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17
+      ]
+    },
+    {
+      "name": "external_retire_b_first",
+      "action": "external_retire",
+      "values": [
+        "vb"
+      ],
+      "path_indices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ]
+    },
+    {
+      "name": "external_retire_b_last",
+      "action": "external_retire",
+      "values": [
+        "vb"
+      ],
+      "path_indices": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17
+      ]
+    },
+    {
+      "name": "external_retire_c_first",
+      "action": "external_retire",
+      "values": [
         "vc"
       ],
       "path_indices": [
@@ -585,11 +991,9 @@
       ]
     },
     {
-      "name": "external_retire_abc_last",
+      "name": "external_retire_c_last",
       "action": "external_retire",
       "values": [
-        "va",
-        "vb",
         "vc"
       ],
       "path_indices": [
@@ -605,10 +1009,45 @@
       ]
     },
     {
-      "name": "external_retire_df",
+      "name": "external_retire_d_first",
       "action": "external_retire",
       "values": [
-        "vd",
+        "vd"
+      ],
+      "path_indices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ]
+    },
+    {
+      "name": "external_retire_d_last",
+      "action": "external_retire",
+      "values": [
+        "vd"
+      ],
+      "path_indices": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17
+      ]
+    },
+    {
+      "name": "external_retire_f_first",
+      "action": "external_retire",
+      "values": [
         "vf"
       ],
       "path_indices": [
@@ -620,7 +1059,16 @@
         5,
         6,
         7,
-        8,
+        8
+      ]
+    },
+    {
+      "name": "external_retire_f_last",
+      "action": "external_retire",
+      "values": [
+        "vf"
+      ],
+      "path_indices": [
         9,
         10,
         11,
@@ -734,11 +1182,81 @@
       ]
     },
     {
-      "name": "external_mint_abc_first",
+      "name": "external_mint_a_first",
       "action": "external_mint",
       "values": [
-        "va",
-        "vb",
+        "va"
+      ],
+      "path_indices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ]
+    },
+    {
+      "name": "external_mint_a_last",
+      "action": "external_mint",
+      "values": [
+        "va"
+      ],
+      "path_indices": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17
+      ]
+    },
+    {
+      "name": "external_mint_b_first",
+      "action": "external_mint",
+      "values": [
+        "vb"
+      ],
+      "path_indices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ]
+    },
+    {
+      "name": "external_mint_b_last",
+      "action": "external_mint",
+      "values": [
+        "vb"
+      ],
+      "path_indices": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17
+      ]
+    },
+    {
+      "name": "external_mint_c_first",
+      "action": "external_mint",
+      "values": [
         "vc"
       ],
       "path_indices": [
@@ -754,11 +1272,9 @@
       ]
     },
     {
-      "name": "external_mint_abc_last",
+      "name": "external_mint_c_last",
       "action": "external_mint",
       "values": [
-        "va",
-        "vb",
         "vc"
       ],
       "path_indices": [
@@ -774,10 +1290,45 @@
       ]
     },
     {
-      "name": "external_mint_df",
+      "name": "external_mint_d_first",
       "action": "external_mint",
       "values": [
-        "vd",
+        "vd"
+      ],
+      "path_indices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ]
+    },
+    {
+      "name": "external_mint_d_last",
+      "action": "external_mint",
+      "values": [
+        "vd"
+      ],
+      "path_indices": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17
+      ]
+    },
+    {
+      "name": "external_mint_f_first",
+      "action": "external_mint",
+      "values": [
         "vf"
       ],
       "path_indices": [
@@ -789,7 +1340,16 @@
         5,
         6,
         7,
-        8,
+        8
+      ]
+    },
+    {
+      "name": "external_mint_f_last",
+      "action": "external_mint",
+      "values": [
+        "vf"
+      ],
+      "path_indices": [
         9,
         10,
         11,
