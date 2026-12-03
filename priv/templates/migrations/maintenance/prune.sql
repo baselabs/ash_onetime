@@ -11,6 +11,7 @@ DECLARE
   gate_clear boolean := false;
   guarded boolean := false;
   halt boolean := false;
+  budget_wait boolean;
   probe_only boolean;
   dropped integer := 0;
   kept integer := 0;
@@ -84,6 +85,9 @@ BEGIN
       END IF;
 
       reason := NULL;
+      -- The root locks and the parent lock wait within the pass budget. A wait
+      -- that ends without the parent lock spends that budget and ends the pass.
+      budget_wait := NOT probe_only;
       BEGIN
         IF NOT probe_only THEN
           IF NOT guarded THEN
@@ -96,6 +100,7 @@ BEGIN
             PERFORM set_config('lock_timeout',remaining::text,true);
             -- rule:rls-prune-parent-lock
             LOCK TABLE ONLY @schema@.ash_onetime_response_payloads IN ACCESS EXCLUSIVE MODE;
+            budget_wait := false;
           ELSE
             reason := 'lock_unavailable';
           END IF;
@@ -163,6 +168,7 @@ BEGIN
         -- rule:rls-error-to-kept
         WHEN OTHERS THEN reason := 'ddl_blocked';
       END;
+      IF budget_wait AND reason='lock_unavailable' THEN halt := true; END IF;
       EXIT WHEN reason NOT IN ('probe_empty','probe_busy') OR reason IS NULL;
     END LOOP;
 

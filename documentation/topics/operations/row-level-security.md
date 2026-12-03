@@ -134,9 +134,11 @@ once per pass after the [pruner advisory key](operations.md#advisory-lock-keys) 
 
 Configure `:partition_prune_lock_timeout_ms` from 1 to 5,000 ms. The default is 2,000 ms.
 A clear gate leaves at most half that budget for the drop path. An arriving holder can
-delay the parent lock within that remainder. Under the parent lock, the child and DEFAULT
-locks use `NOWAIT`. A busy child or DEFAULT keeps that candidate as `:lock_unavailable`
-and the pass can continue with the remaining budget. Prune counts only candidates assessed.
+delay the parent lock within that remainder. A root or parent lock not granted within it
+keeps the candidate as `:lock_unavailable` and ends the pass. Under the parent lock, the
+child and DEFAULT locks use `NOWAIT`. A busy child or DEFAULT keeps that candidate as
+`:lock_unavailable` and the pass can continue with the remaining budget. Prune counts only
+candidates assessed.
 
 After shortening retention, months written under the old horizon may still occupy the
 front of the oldest-first window. Occupied months count toward `partition_limit`.
