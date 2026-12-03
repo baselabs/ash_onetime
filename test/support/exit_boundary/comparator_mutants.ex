@@ -45,8 +45,8 @@ defmodule AshOnetime.Test.ExitBoundary.ComparatorMutants do
     [
       %{
         path: "test/support/exit_boundary/scheduling.ex",
-        original: "           Enum.find(events, &(&1.index == write.command.index)) do\n",
-        mutated: "           Enum.find(events, &(&1.index == hd(s.writes).command.index)) do\n"
+        original: "           Map.get(ix.positions, write.command.index) do\n",
+        mutated: "           Map.get(ix.positions, hd(s.writes).command.index) do\n"
       }
     ]
   end
