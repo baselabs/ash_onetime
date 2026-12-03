@@ -10070,15 +10070,15 @@ defmodule AshOnetime.MutationCheck do
                      test_name:
                        "plain: install-owner-set-role identifies its native install refusal",
                      assertion: "assert actual",
-                     assertion_line: 146
+                     assertion_line: 151
                    },
                    %{
                      test_name: "2: install-owner-set-role identifies its native install refusal",
                      assertion: "assert actual",
-                     assertion_line: 146
+                     assertion_line: 151
                    }
                  ],
-                 assertion_line: 146
+                 assertion_line: 151
                },
                "install-owner-schema-create" => %{
                  path: "priv/templates/migrations/maintenance_helpers.exs",
@@ -10095,16 +10095,16 @@ defmodule AshOnetime.MutationCheck do
                      test_name:
                        "plain: install-owner-schema-create identifies its native install refusal",
                      assertion: "assert actual",
-                     assertion_line: 146
+                     assertion_line: 151
                    },
                    %{
                      test_name:
                        "2: install-owner-schema-create identifies its native install refusal",
                      assertion: "assert actual",
-                     assertion_line: 146
+                     assertion_line: 151
                    }
                  ],
-                 assertion_line: 146
+                 assertion_line: 151
                },
                "install-function-ownership" => %{
                  path: "priv/templates/migrations/maintenance_helpers.exs",
@@ -10121,16 +10121,16 @@ defmodule AshOnetime.MutationCheck do
                      test_name:
                        "plain: install-function-ownership identifies its native install refusal",
                      assertion: "assert actual",
-                     assertion_line: 146
+                     assertion_line: 151
                    },
                    %{
                      test_name:
                        "2: install-function-ownership identifies its native install refusal",
                      assertion: "assert actual",
-                     assertion_line: 146
+                     assertion_line: 151
                    }
                  ],
-                 assertion_line: 146
+                 assertion_line: 151
                },
                "install-maintenance-role-exists" => %{
                  path: "priv/templates/migrations/maintenance_helpers.exs",
@@ -10147,16 +10147,42 @@ defmodule AshOnetime.MutationCheck do
                      test_name:
                        "plain: install-maintenance-role-exists identifies its native install refusal",
                      assertion: "assert actual",
-                     assertion_line: 146
+                     assertion_line: 151
                    },
                    %{
                      test_name:
                        "2: install-maintenance-role-exists identifies its native install refusal",
                      assertion: "assert actual",
-                     assertion_line: 146
+                     assertion_line: 151
                    }
                  ],
-                 assertion_line: 146
+                 assertion_line: 151
+               },
+               "install-status-role-exists" => %{
+                 path: "priv/templates/migrations/maintenance_helpers.exs",
+                 original:
+                   "RAISE EXCEPTION 'status_role_missing: declared status role does not exist';",
+                 mutated: "NULL;",
+                 test: "test/ash_onetime/external_state/install_guards_test.exs",
+                 tag: "enforcement_install_status_role_exists_mutation",
+                 test_name:
+                   "plain: install-status-role-exists identifies its native install refusal",
+                 assertion: "assert actual",
+                 required_failures: [
+                   %{
+                     test_name:
+                       "plain: install-status-role-exists identifies its native install refusal",
+                     assertion: "assert actual",
+                     assertion_line: 151
+                   },
+                   %{
+                     test_name:
+                       "2: install-status-role-exists identifies its native install refusal",
+                     assertion: "assert actual",
+                     assertion_line: 151
+                   }
+                 ],
+                 assertion_line: 151
                },
                "install-reserved-policy-refusal" => %{
                  path: "priv/templates/migrations/maintenance_helpers.exs",
@@ -10173,16 +10199,16 @@ defmodule AshOnetime.MutationCheck do
                      test_name:
                        "plain: install-reserved-policy-refusal identifies its native install refusal",
                      assertion: "assert actual",
-                     assertion_line: 146
+                     assertion_line: 151
                    },
                    %{
                      test_name:
                        "2: install-reserved-policy-refusal identifies its native install refusal",
                      assertion: "assert actual",
-                     assertion_line: 146
+                     assertion_line: 151
                    }
                  ],
-                 assertion_line: 146
+                 assertion_line: 151
                },
                "trust-partition-bound-refusal" => %{
                  path: "priv/templates/migrations/maintenance/trust.sql",
@@ -12439,6 +12465,7 @@ defmodule AshOnetime.MutationCheck do
             "install-owner-schema-create",
             "install-function-ownership",
             "install-maintenance-role-exists",
+            "install-status-role-exists",
             "install-reserved-policy-refusal",
             "trust-partition-bound-refusal",
             "trust-missing-root-refusal",

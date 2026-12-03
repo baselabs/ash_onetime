@@ -19,6 +19,7 @@ for partitioning <- [nil, 2] do
           {"install-owner-schema-create", "maintenance_owner_schema_create:"},
           {"install-function-ownership", "maintenance_function_ownership:"},
           {"install-maintenance-role-exists", "maintenance_role_missing:"},
+          {"install-status-role-exists", "status_role_missing:"},
           {"install-reserved-policy-refusal",
            "maintenance_blinded: reserved policy ash_onetime_maintenance already exists on"}
         ] do
@@ -111,6 +112,9 @@ for partitioning <- [nil, 2] do
             "install-maintenance-role-exists" ->
               {c, "ao_missing_" <> String.replace(Ecto.UUID.generate(), "-", "")}
 
+            "install-status-role-exists" ->
+              {c, c.maintainer}
+
             "install-reserved-policy-refusal" ->
               table = rel(c, "ash_onetime_nonce_claims")
               SQL.query!(c.owner_repo, "DROP POLICY ash_onetime_maintenance ON #{table}", [])
@@ -129,7 +133,8 @@ for partitioning <- [nil, 2] do
             SchemaFixture.migrate!(
               migration_context,
               Generator.render_maintenance_upgrade(Repo,
-                maintenance_role: Migration.role_config(maintenance_role)
+                maintenance_role: Migration.role_config(maintenance_role),
+                status_roles: Migration.role_config(status_roles(@rule))
               ),
               14
             )
@@ -146,5 +151,10 @@ for partitioning <- [nil, 2] do
         assert actual, inspect(result)
       end
     end
+
+    defp status_roles("install-status-role-exists"),
+      do: ["ao_missing_" <> String.replace(Ecto.UUID.generate(), "-", "")]
+
+    defp status_roles(_rule), do: []
   end
 end

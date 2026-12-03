@@ -79,6 +79,7 @@ defp install_maintenance(mode) when mode in [:fresh, :upgrade] do
       FROM jsonb_array_elements_text(#{maintenance_literal(Jason.encode!(readers))}::jsonb) declared
       LEFT JOIN pg_catalog.pg_roles roles ON roles.rolname=declared;
     IF array_position(status_oids,NULL) IS NOT NULL THEN
+      -- rule:install-status-role-exists
       RAISE EXCEPTION 'status_role_missing: declared status role does not exist';
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute
