@@ -126,8 +126,11 @@ defmodule AshOnetime.Test.ExitBoundary.Derivations do
     end
   end
 
+  # The setup closure holds only the fault. A closure over `side` would copy the
+  # side's whole trace into every capture's fresh root process.
   defp capture(root, args, side, session) do
-    setup = fn -> Faults.put(side.row.fault) end
+    fault = side.row.fault
+    setup = fn -> Faults.put(fault) end
     invoke = fn -> apply(elem(root, 0), elem(root, 1), args) end
     Comparator.counted(:derivation_captures, 1)
 

@@ -60,7 +60,8 @@ defmodule AshOnetime.Test.ExitBoundary do
 
     try do
       preexisting = Map.get(spec, :preexisting, fn _state -> [] end)
-      send(root, {:setup, test, setup, invoke, control, preexisting})
+      message = {:setup, test, setup, invoke, control, preexisting}
+      step(spec, :capture_send, fn -> send(root, message) end)
 
       {initial_state, preexisting} =
         step(spec, :capture_ready, fn -> await_ready(root, monitor) end)
