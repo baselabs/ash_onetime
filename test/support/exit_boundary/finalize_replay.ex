@@ -25,12 +25,18 @@ defmodule AshOnetime.Test.ExitBoundary.FinalizeReplay do
         [Ecto.UUID.dump!(operation_key)]
       )
 
+    # The row also holds columns that are no Claim field, such as the recovery binding's.
+    # Only the Claim's own fields are read from it.
+    names = Map.new(Map.keys(Map.from_struct(struct(Claim))), &{Atom.to_string(&1), &1})
+
     fields =
-      Map.new(Enum.zip(columns, row), fn {key, value} -> {String.to_existing_atom(key), value} end)
+      for {column, value} <- Enum.zip(columns, row),
+          {:ok, field} <- [Map.fetch(names, column)],
+          into: %{},
+          do: {field, value}
 
     fields =
       fields
-      |> Map.take(Map.keys(Map.from_struct(struct(Claim))))
       |> Map.put(:id, operation_key)
       |> Map.put(:strategy, :idempotency)
       |> Map.update!(:state, &String.to_existing_atom/1)
