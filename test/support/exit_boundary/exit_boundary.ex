@@ -77,52 +77,15 @@ defmodule AshOnetime.Test.ExitBoundary do
         Capture.frames(spec.host, spec.callbacks) ++
           Map.fetch!(spec, :frames)
 
-      # U10 attaches both native patterns before releasing the same root. The
-      # passive session drains its own fences after the controlling session has
-      # stopped the root; it never participates in the application's execution.
-      probe =
-        if Map.get(spec, :compare_pure?, false) do
-          probe =
-            Collector.start(frames, @deadline,
-              include_pure?: true,
-              passive?: true,
-              services: services
-            )
-
-          :ok = Collector.arm(probe, root, preexisting)
-          probe
-        end
-
-      collector =
-        case Map.get(spec, :session) do
-          nil ->
-            Collector.start(frames, @deadline,
-              include_pure?: Map.get(spec, :include_pure?, false),
-              services: services
-            )
-
-          # The shared session adds the frames it does not already trace.
-          session ->
-            Collector.start_run(session, frames, services: services)
-        end
-
+      probe = pattern_probe(spec, frames, services, root, preexisting)
+      collector = start_collector(spec, frames, services)
       :ok = Collector.arm(collector, root, preexisting)
       {result, :post_drain} = await_result(root, monitor)
 
       case Collector.snapshot(collector, @deadline) do
         {:ok, snapshot} ->
           events = Capture.annotate(snapshot, spec)
-
-          pattern_probe =
-            if probe do
-              case Collector.snapshot(probe, @deadline) do
-                {:ok, captured} ->
-                  Capture.annotate(captured, spec)
-
-                {:error, reason} ->
-                  raise "U10 pattern probe did not drain: #{Diagnostics.render(reason)}"
-              end
-            end
+          pattern_probe = probe_events(probe, spec)
 
           %Run{
             result: result,
@@ -143,6 +106,49 @@ defmodule AshOnetime.Test.ExitBoundary do
       Process.demonitor(monitor, [:flush])
       Process.exit(root, :kill)
       :erlang.system_flag(:backtrace_depth, depth)
+    end
+  end
+
+  # U10 attaches both native patterns before releasing the same root. The
+  # passive session drains its own fences after the controlling session has
+  # stopped the root; it never participates in the application's execution.
+  defp pattern_probe(spec, frames, services, root, preexisting) do
+    if Map.get(spec, :compare_pure?, false) do
+      probe =
+        Collector.start(frames, @deadline,
+          include_pure?: true,
+          passive?: true,
+          services: services
+        )
+
+      :ok = Collector.arm(probe, root, preexisting)
+      probe
+    end
+  end
+
+  defp probe_events(nil, _spec), do: nil
+
+  defp probe_events(probe, spec) do
+    case Collector.snapshot(probe, @deadline) do
+      {:ok, captured} ->
+        Capture.annotate(captured, spec)
+
+      {:error, reason} ->
+        raise "U10 pattern probe did not drain: #{Diagnostics.render(reason)}"
+    end
+  end
+
+  defp start_collector(spec, frames, services) do
+    case Map.get(spec, :session) do
+      nil ->
+        Collector.start(frames, @deadline,
+          include_pure?: Map.get(spec, :include_pure?, false),
+          services: services
+        )
+
+      # The shared session adds the frames it does not already trace.
+      session ->
+        Collector.start_run(session, frames, services: services)
     end
   end
 
