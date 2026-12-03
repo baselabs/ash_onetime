@@ -4151,7 +4151,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "owner-driven prune a fully covered roll keeps no DEFAULT lock while a parent reader runs",
       assertion: "assert {:ok, 0} = Task.await(task, 1_500)",
-      assertion_line: 939
+      assertion_line: 942
     },
     "roll-long-holder" => %{
       path: "priv/templates/migrations/maintenance/roll.sql",
