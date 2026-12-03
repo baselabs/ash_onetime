@@ -153,6 +153,7 @@ defmodule AshOnetime.Test.ExitBoundary.ClockExpressions do
        when tag in [:return_from, :exception_from] do
     {frame, pending} = pop(s.pending, {pid, mfa})
     s = %{s | pending: pending}
+
     s =
       if tag == :return_from,
         do: returned(e, mfa, frame, value, s) |> driver_return(e, mfa, value),
