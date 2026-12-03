@@ -7465,6 +7465,47 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
     assert DateTime.to_unix(hd(twin)) - DateTime.to_unix(List.last(run)) == 1
   end
 
+  @tag connection_streams: :tls
+  @tag native_tls: true
+  test "TLS: arm bound copies hold on each side when the run and twin bounds differ",
+       context do
+    witness =
+      Enum.reduce_while(1..10, nil, fn attempt, _ ->
+        pair = observe(context, row!(:issue, :execute), Values.set()[:va])
+        result = Comparator.compare(pair)
+        locations = Enum.map(result.errors, &{&1.at, &1.rule, &1.path})
+        assert locations == [], "comparator differences: #{Diagnostics.render(locations)}"
+        {run_clocks, twin_clocks} = result.clocks
+        bounds = Enum.map([run_clocks, twin_clocks], &Map.values(&1.arm_bounds))
+
+        for side_bounds <- bounds,
+            do: assert(side_bounds != [] and Enum.all?(side_bounds, &valid_bound?/1))
+
+        for database <- Tuple.to_list(result.databases) do
+          directions =
+            database.slots
+            |> Enum.filter(&match?({_, {:database_expression, :store_bound_bind_copy}}, &1))
+            |> Enum.flat_map(fn {{address, _path}, _token} -> message_direction(address) end)
+            |> Enum.uniq()
+            |> Enum.sort()
+
+          assert directions == [:backend, :frontend],
+                 "each TLS arm Bind and DataRow bind copy needs its own side's O4 slot"
+        end
+
+        IO.puts(
+          "TLS_ARM_BOUNDS" <>
+            ": " <> Diagnostics.render(%{attempt: attempt, bounds: bounds}, pretty: true)
+        )
+
+        [run, twin] = bounds
+        if run != twin, do: {:halt, {run, twin}}, else: {:cont, nil}
+      end)
+
+    assert {run, twin} = witness
+    assert run != twin
+  end
+
   for size <- [2, 3] do
     @tag :comparator_control
     @tag pool_size: size
@@ -8834,6 +8875,12 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
     assert locations == [], "comparator differences: #{Diagnostics.render(locations)}"
     :ok
   end
+
+  defp valid_bound?({:ok, bound}), do: is_integer(bound) and bound > 0
+  defp valid_bound?(_bound), do: false
+
+  defp message_direction({:connection_message, _port, direction, _ordinal}), do: [direction]
+  defp message_direction(_address), do: []
 
   defp next_second(side) do
     reads = ttl_reads(side)

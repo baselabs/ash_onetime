@@ -601,15 +601,14 @@ defmodule AshOnetime.Test.ExitBoundary.DatabaseOrigins do
          _sql,
          e,
          s
-       ),
-       do:
-         if(wire_event?(e.event),
-           do: copied_parameters(binds, path ++ [2, 1], statement, e, s),
-           else: s
-         )
+       ) do
+    if wire_copy?(e),
+      do: copied_parameters(binds, path ++ [2, 1], statement, e, s),
+      else: s
+  end
 
   defp nested_copies({:bind, _, _, _, binds, _}, path, sql, e, s),
-    do: if(wire_event?(e.event), do: copied_parameters(binds, path ++ [4], sql, e, s), else: s)
+    do: if(wire_copy?(e), do: copied_parameters(binds, path ++ [4], sql, e, s), else: s)
 
   defp nested_copies(fun, path, sql, e, s) when is_function(fun) do
     info = Map.new(Function.info(fun))
@@ -1414,6 +1413,11 @@ defmodule AshOnetime.Test.ExitBoundary.DatabaseOrigins do
        when module in [:prim_inet, :gen_tcp] and function in [:recv, :recv0], do: true
 
   defp wire_event?(_), do: false
+
+  # A wire message on either transport: a validated rendered message, TCP or TLS, as
+  # wire_rows reads it, or a native TCP transport event.
+  defp wire_copy?(%{message_address: {:connection_message, _, _, _}}), do: true
+  defp wire_copy?(e), do: wire_event?(e.event)
   defp wire_port({port, :receive, _}) when is_port(port), do: port
   defp wire_port({port, :send, _, _}) when is_port(port), do: port
   defp wire_port({_, :receive, {:tcp, port, _}}), do: port
