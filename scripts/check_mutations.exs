@@ -4173,7 +4173,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "roll_lock_budget_start_mutation",
       test_name: "a slow roll plan leaves the whole lock budget for the gate",
       assertion: "assert observe_phase(prefix, task, \"roll\") == :sleeping",
-      assertion_line: 2087
+      assertion_line: 2089
     },
     "prune-lock-budget-start" => %{
       path: "priv/templates/migrations/maintenance/prune.sql",
@@ -4183,7 +4183,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "prune_lock_budget_start_mutation",
       test_name: "a slow prune plan leaves the whole pass budget for the gate",
       assertion: "assert observe_phase(prefix, task, \"prune\") == :sleeping",
-      assertion_line: 2113
+      assertion_line: 2117
     },
     "long-holder-transaction" => %{
       path: "priv/templates/migrations/maintenance/long_holder.sql",

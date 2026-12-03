@@ -2072,7 +2072,9 @@ defmodule AshOnetime.Store.RLSPruneTest do
     substrate = rls_substrate!()
     %{prefix: prefix} = install_rls_store!(install_context(substrate))
     current = payload_relation(prefix, current_month_child())
-    plan_holder = hold_exclusive!(substrate.owner_repo, current)
+    # The holders get their own pool; the owner pool keeps a connection for the operation.
+    holders = start_tenant_repo(owner_url(), "tenant-a")
+    plan_holder = hold_exclusive!(holders, current)
 
     task =
       start_maintenance!(substrate.owner_repo, fn ->
@@ -2080,7 +2082,7 @@ defmodule AshOnetime.Store.RLSPruneTest do
       end)
 
     assert await_relation_waiter(task, current) == :waiting
-    gate_holder = hold_reader!(substrate.owner_repo, prefix)
+    gate_holder = hold_reader!(holders, prefix)
     Process.sleep(@roll_observe_ms)
     release_reader!(plan_holder)
 
@@ -2098,7 +2100,9 @@ defmodule AshOnetime.Store.RLSPruneTest do
     %{prefix: prefix} = install_rls_store!(install_context(substrate))
     put_prune_budget(@prune_budget_ms)
     current = payload_relation(prefix, current_month_child())
-    plan_holder = hold_exclusive!(substrate.owner_repo, current)
+    # The holders get their own pool; the owner pool keeps a connection for the operation.
+    holders = start_tenant_repo(owner_url(), "tenant-a")
+    plan_holder = hold_exclusive!(holders, current)
 
     task =
       start_maintenance!(substrate.owner_repo, fn ->
@@ -2106,7 +2110,7 @@ defmodule AshOnetime.Store.RLSPruneTest do
       end)
 
     assert await_relation_waiter(task, current) == :waiting
-    gate_holder = hold_reader!(substrate.owner_repo, prefix)
+    gate_holder = hold_reader!(holders, prefix)
     Process.sleep(div(@prune_budget_ms, 2))
     release_reader!(plan_holder)
 
