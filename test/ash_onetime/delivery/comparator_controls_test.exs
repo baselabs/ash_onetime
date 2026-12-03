@@ -5854,7 +5854,7 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
       {ClockExpressions, :build, 2},
       {TransportReferences, :build, 2},
       {Wire, :build, 2},
-      {DatabaseOrigins, :build, 2},
+      {DatabaseOrigins, :build, 3},
       {DatabaseOrigins, :sql_contexts, 1}
     ]
 
