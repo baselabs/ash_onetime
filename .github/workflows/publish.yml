@@ -86,7 +86,7 @@ jobs:
           ref: ${{ inputs.release_commit }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: baselabs/.github/.github/actions/hex-publish@654fcd0ef63daf8e3f79dfeb4ca900adffd0d4e2
+      - uses: baselabs/.github/.github/actions/hex-publish@fe2c1212960622307bcd496b89bc9a04f4016867
         id: hex
         with:
           operation: upload
@@ -125,7 +125,7 @@ jobs:
           ref: ${{ inputs.release_commit }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: baselabs/.github/.github/actions/hex-publish@654fcd0ef63daf8e3f79dfeb4ca900adffd0d4e2
+      - uses: baselabs/.github/.github/actions/hex-publish@fe2c1212960622307bcd496b89bc9a04f4016867
         id: hex
         with:
           operation: read-back
