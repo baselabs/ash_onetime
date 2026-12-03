@@ -346,13 +346,7 @@ defmodule AshOnetime.Test.ExitBoundary.DatabaseOrigins do
   defp wire_date_bind(sql, binds, e, s) do
     case copy_statement(sql) do
       {:bound, position} ->
-        with {:ok, expected} <- arm_origin(s, Capture.address(e)),
-             {:bind_column, _, _, _, raw} <- Enum.at(binds, position) do
-          actual = value(raw)
-          if actual === expected, do: s, else: failure(s, e, :store_bound_bind, actual, expected)
-        else
-          _ -> failure(s, e, :store_bound_bind, binds, :arm_bound)
-        end
+        wire_bound_bind(binds, position, e, s)
 
       {:date, position, identity} ->
         id = binds |> Enum.at(identity) |> parameter_uuid()
@@ -368,6 +362,16 @@ defmodule AshOnetime.Test.ExitBoundary.DatabaseOrigins do
 
       nil ->
         s
+    end
+  end
+
+  defp wire_bound_bind(binds, position, e, s) do
+    with {:ok, expected} <- arm_origin(s, Capture.address(e)),
+         {:bind_column, _, _, _, raw} <- Enum.at(binds, position) do
+      actual = value(raw)
+      if actual === expected, do: s, else: failure(s, e, :store_bound_bind, actual, expected)
+    else
+      _ -> failure(s, e, :store_bound_bind, binds, :arm_bound)
     end
   end
 
