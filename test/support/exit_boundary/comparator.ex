@@ -546,6 +546,7 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
 
     state =
       timed(:boundaries, fn -> compare_boundaries(state, ri.events, ti.events, reference?) end)
+
     state = Map.put(state, :wire_positions, {wire_positions(left), wire_positions(right)})
     roles = (Map.keys(left) ++ Map.keys(right)) |> Enum.uniq() |> Enum.sort()
 
