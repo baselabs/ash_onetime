@@ -3359,7 +3359,7 @@ defmodule AshOnetime.MutationCheck do
       original:
         "SQL.query(repo, @arm_statement_timeout, [bound], [timeout: remaining] ++ options)",
       mutated:
-        ~S|SQL.query(repo, "SELECT 0::bigint, $1::bigint", [bound], [timeout: remaining] ++ options)|,
+        ~S|SQL.query(repo, "SELECT 0::bigint WHERE $1::bigint > 0", [bound], [timeout: remaining] ++ options)|,
       test: "test/ash_onetime/store/statement_deadline_test.exs",
       tag: "store_statement_timeout_mutation",
       test_name: "every Store SQL entry point arms statements on their own connection",
