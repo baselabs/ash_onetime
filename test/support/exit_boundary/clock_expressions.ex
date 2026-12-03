@@ -749,6 +749,21 @@ defmodule AshOnetime.Test.ExitBoundary.ClockExpressions do
     |> put_in([:remaining, e.role], {expected, remaining_bound(expected, cap)})
   end
 
+  # An infinite Store deadline reads no clock: Deadline.remaining returns its own cap as
+  # the bound, kept against the store_query frame that arms the statement with it.
+  defp returned(
+         e,
+         {AshOnetime.Store.Postgres, :store_time, 1} = mfa,
+         %{args: [{:infinity, cap}]},
+         {:ok, :infinity, bound},
+         s
+       )
+       when is_integer(cap) do
+    s
+    |> check(e, [3, 2], bound, {:ok, cap}, :store_bound)
+    |> attribute(e, mfa, :bound, {:ok, cap})
+  end
+
   # store_time returns Deadline.remaining's value to store_query, which arms the
   # statement with the bound and passes the time left as the arm's :timeout.
   defp returned(
