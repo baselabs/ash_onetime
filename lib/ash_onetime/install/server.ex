@@ -86,9 +86,11 @@ defmodule AshOnetime.Install.Server do
       timer: nil
     }
 
+    # {:error, error} returns the error from start_link and exits normally, so a failed
+    # startup does not take down the linked caller.
     case read_and_register(state, :startup) do
       {:ok, state} -> {:ok, schedule(state)}
-      {:error, error} -> {:stop, error}
+      {:error, error} -> {:error, error}
     end
   end
 
