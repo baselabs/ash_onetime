@@ -325,8 +325,10 @@ for partitioning <- [nil, 2] do
             [c.schema]
           ).rows
 
+        # The nonce cleanup bound is readable by PUBLIC by design; the role holds no table
+        # privilege only once PUBLIC's grants are revoked too.
         for [table] <- tables do
-          SQL.query!(c.owner_repo, "REVOKE ALL ON #{table} FROM #{q(c.runtime)}", [])
+          SQL.query!(c.owner_repo, "REVOKE ALL ON #{table} FROM #{q(c.runtime)}, PUBLIC", [])
         end
 
         refute scalar(
