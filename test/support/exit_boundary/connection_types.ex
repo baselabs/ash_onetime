@@ -4,6 +4,7 @@
 
 defmodule AshOnetime.Test.ExitBoundary.ConnectionTypes do
   @moduledoc false
+  alias AshOnetime.Test.ExitBoundary.PairIndex
 
   # Shared type owners exist outside an invocation's descendants. Bind every
   # existing table to its actual owner before root release; the collector keeps
@@ -46,12 +47,12 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTypes do
                registration_keys: keys
              }}
 
-    pairs
-    |> Map.values()
-    |> Enum.filter(&(&1.source.mfa == {Postgrex.TypeServer, :init, 1}))
-    |> Enum.sort_by(& &1.source.index)
+    pair_index = PairIndex.build(pairs)
+
+    pair_index
+    |> PairIndex.function({Postgrex.TypeServer, :init, 1})
     |> Enum.reduce(%{roots: roots, births: [], errors: []}, fn pair, history ->
-      case birth(indexed.events, pairs, services, pair) do
+      case birth(indexed.events, pair_index, services, pair) do
         {:ok, owner, root} ->
           %{
             history
@@ -110,13 +111,13 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTypes do
     end
   end
 
-  defp birth(events, pairs, services, init) do
+  defp birth(events, pair_index, services, init) do
     owner = init.source.pid
 
     with {^owner, :call, {_, _, [{module, starter}]}} <- init.source.event,
-         [types_new] <- children(pairs, init, {Postgrex.Types, :new, 1}),
+         [types_new] <- children(pair_index, init, {Postgrex.Types, :new, 1}),
          {^owner, :call, {_, _, [^module]}} <- types_new.source.event,
-         [table_new] <- children(pairs, types_new, {:ets, :new, 2}),
+         [table_new] <- children(pair_index, types_new, {:ets, :new, 2}),
          {^owner, :call, {:ets, :new, [Postgrex.Types, options]}} <- table_new.source.event,
          true <- options === [:protected, {:read_concurrency, true}],
          {^owner, :return_from, _, table} <- table_new.returned.event,
@@ -127,8 +128,8 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTypes do
            waiting: :queue.new()
          },
          {^owner, :return_from, _, {:ok, ^root}} <- init.returned.event,
-         {:ok, key, registration} <- registration(pairs, owner, module, init.source.index),
-         {:ok, supervisor, factory} <- factory(pairs, services, owner, starter, key, init),
+         {:ok, key, registration} <- registration(pair_index, owner, module, init.source.index),
+         {:ok, supervisor, factory} <- factory(pair_index, services, owner, starter, key, init),
          true <- spawned?(events, supervisor, owner, factory, init) do
       retirement = Enum.find(events, &match?(%{event: {^owner, :exit, _}}, &1))
 
@@ -151,23 +152,23 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTypes do
     end
   end
 
-  defp children(pairs, parent, mfa) do
-    pairs
-    |> Map.values()
-    |> Enum.filter(fn pair ->
-      pair.source.pid == parent.source.pid and pair.source.mfa == mfa and
-        pair.source.index > parent.source.index and pair.returned.index < parent.returned.index
-    end)
+  defp children(pair_index, parent, mfa) do
+    PairIndex.within(
+      pair_index,
+      parent.source.pid,
+      mfa,
+      parent.source.index,
+      parent.returned.index
+    )
   end
 
-  defp registration(pairs, owner, module, before) do
+  defp registration(pair_index, owner, module, before) do
     registrations =
-      for {_index, pair} <- pairs,
-          pair.returned.index < before,
+      for pair <- PairIndex.within(pair_index, owner, {Registry, :register, 3}, nil, before),
           {^owner, :call, {Registry, :register, [Postgrex.TypeManager, {^module, _} = key, nil]}} <-
             [pair.source.event],
           {^owner, :return_from, _, {:ok, _}} <- [pair.returned.event],
-          native_registration?(pairs, pair, owner, key),
+          native_registration?(pair_index, pair, owner, key),
           do: {key, pair.returned.index}
 
     case registrations do
@@ -176,19 +177,25 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTypes do
     end
   end
 
-  defp native_registration?(pairs, registration, owner, key) do
+  defp native_registration?(pair_index, registration, owner, key) do
     counters =
-      for {_index, pair} <- pairs,
-          pair.source.pid == owner and pair.source.index > registration.source.index and
-            pair.returned.index < registration.returned.index,
+      for pair <-
+            PairIndex.within(
+              pair_index,
+              owner,
+              :any,
+              registration.source.index,
+              registration.returned.index
+            ),
           {^owner, :return_from, {:erlang, :unique_integer, _}, counter} <- [pair.returned.event],
           do: counter
 
-    Enum.any?(children(pairs, registration, {:ets, :insert, 2}), fn insertion ->
+    Enum.any?(children(pair_index, registration, {:ets, :insert, 2}), fn insertion ->
       case {insertion.source.event, insertion.returned.event} do
         {{^owner, :call, {:ets, :insert, [_pid_table, {^owner, ^key, table, counter}]}},
          {^owner, :return_from, _, true}} ->
-          counter in counters and native_key_registration?(pairs, registration, owner, key, table)
+          counter in counters and
+            native_key_registration?(pair_index, registration, owner, key, table)
 
         _ ->
           false
@@ -196,20 +203,20 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTypes do
     end)
   end
 
-  defp native_key_registration?(pairs, registration, owner, key, table) do
-    Enum.any?(children(pairs, registration, {:ets, :insert_new, 2}), fn insertion ->
+  defp native_key_registration?(pair_index, registration, owner, key, table) do
+    Enum.any?(children(pair_index, registration, {:ets, :insert_new, 2}), fn insertion ->
       insertion.source.event ===
         {owner, :call, {:ets, :insert_new, [table, {key, {owner, nil}}]}} and
         insertion.returned.event === {owner, :return_from, {:ets, :insert_new, 2}, true}
     end)
   end
 
-  defp factory(pairs, services, owner, starter, {module, _endpoint} = key, init) do
+  defp factory(pair_index, services, owner, starter, {module, _endpoint} = key, init) do
     options = [name: {:via, Registry, {Postgrex.TypeManager, key}}]
     arguments = {module, starter, options}
 
     factories =
-      for {_index, pair} <- pairs,
+      for pair <- PairIndex.function(pair_index, {Postgrex.TypeServer, :start_link, 1}),
           pair.source.index < init.source.index and pair.returned.index > init.returned.index,
           {supervisor, :call, {Postgrex.TypeServer, :start_link, [^arguments]}} <-
             [pair.source.event],
@@ -219,7 +226,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTypes do
 
     case factories do
       [{supervisor, pair}] ->
-        if supervisor_request?(pairs, supervisor, starter, arguments, owner, pair),
+        if supervisor_request?(pair_index, supervisor, starter, arguments, owner, pair),
           do: {:ok, supervisor, pair},
           else: :error
 
@@ -228,13 +235,29 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTypes do
     end
   end
 
-  defp supervisor_request?(pairs, supervisor, starter, arguments, owner, factory) do
+  defp supervisor_request?(pair_index, supervisor, starter, arguments, owner, factory) do
     request =
       {:start_child,
        {{Postgrex.TypeServer, :start_link, [arguments]}, :temporary, 5000, :worker,
         [Postgrex.TypeServer]}}
 
-    Enum.any?(pairs, fn {_index, pair} ->
+    starts =
+      PairIndex.enclosing(
+        pair_index,
+        starter,
+        {DynamicSupervisor, :start_child, 2},
+        factory.source.index
+      )
+
+    callbacks =
+      PairIndex.enclosing(
+        pair_index,
+        supervisor,
+        {DynamicSupervisor, :handle_call, 3},
+        factory.source.index
+      )
+
+    Enum.any?(starts, fn pair ->
       pair.source.pid == starter and pair.source.index < factory.source.index and
         pair.returned.index > factory.returned.index and
         pair.source.event ===
@@ -243,7 +266,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTypes do
             [Postgrex.TypeSupervisor, {Postgrex.TypeServer, arguments}]}} and
         pair.returned.event ===
           {starter, :return_from, {DynamicSupervisor, :start_child, 2}, {:ok, owner}} and
-        Enum.any?(pairs, fn {_index, callback} ->
+        Enum.any?(callbacks, fn callback ->
           callback.source.pid == supervisor and
             callback.source.index < factory.source.index and
             callback.returned.index > factory.returned.index and
@@ -266,16 +289,15 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionTypes do
   # Expectations cross the native boundary at the owning ETS operation, never
   # at the helper return under examination. Its caller supplies module and OID
   # from the independently decoded description or catalog dependency.
-  def fetch(pairs, pair, oid, {module, table}) do
+  def fetch(pair_index, pair, oid, {module, table}) do
     lookups =
-      pairs
-      |> Map.values()
-      |> Enum.filter(fn lookup ->
-        lookup.source.pid == pair.source.pid and lookup.source.index > pair.source.index and
-          lookup.returned.index < pair.returned.index and
-          lookup.source.mfa == {:ets, :lookup_element, 3}
-      end)
-      |> Enum.sort_by(& &1.source.index)
+      PairIndex.within(
+        pair_index,
+        pair.source.pid,
+        {:ets, :lookup_element, 3},
+        pair.source.index,
+        pair.returned.index
+      )
 
     fetch_result(lookups, module, table, oid)
   end

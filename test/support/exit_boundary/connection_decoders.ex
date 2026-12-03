@@ -7,6 +7,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionDecoders do
   alias AshOnetime.Test.ExitBoundary.Compiled
   alias AshOnetime.Test.ExitBoundary.ConnectionTypes
   alias AshOnetime.Test.ExitBoundary.NativeTransport
+  alias AshOnetime.Test.ExitBoundary.PairIndex
   alias AshOnetime.Test.ExitBoundary.Wire
 
   # Decoder buffers are copies of one physical connection's unconsumed bytes.
@@ -46,6 +47,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionDecoders do
       errors: [],
       events: Map.get(indexed, :connection_program_events, indexed.events),
       pairs: native.pairs,
+      pair_index: PairIndex.build(native.pairs),
       returns: Map.new(native.pairs, fn {index, pair} -> {pair.returned.index, index} end),
       streams: streams.connections
     }
@@ -98,7 +100,16 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionDecoders do
     input.events
     |> Enum.take_while(&(&1.index < before))
     |> Enum.reduce(input.initial, &event(&1, &2, input.replies))
-    |> Map.drop([:native, :events, :pairs, :returns, :streams, :programs, :type_events])
+    |> Map.drop([
+      :native,
+      :events,
+      :pairs,
+      :pair_index,
+      :returns,
+      :streams,
+      :programs,
+      :type_events
+    ])
   end
 
   # Every direct event stays in this index, including arrivals and events that
@@ -116,16 +127,13 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionDecoders do
     }
 
     pairs =
-      state.pairs
-      |> Map.values()
-      |> Enum.filter(fn pair ->
-        pair.source.mfa in [
-          {Postgrex.Protocol, :msg_recv, 3},
-          {Postgrex.Protocol, :msg_recv, 4},
-          {Postgrex.Protocol, :rows_recv, 4},
-          {Postgrex.Protocol, :rows_recv, 5}
-        ]
-      end)
+      [
+        {Postgrex.Protocol, :msg_recv, 3},
+        {Postgrex.Protocol, :msg_recv, 4},
+        {Postgrex.Protocol, :rows_recv, 4},
+        {Postgrex.Protocol, :rows_recv, 5}
+      ]
+      |> Enum.flat_map(&PairIndex.function(state.pair_index, &1))
       |> Enum.sort_by(& &1.source.index, :desc)
 
     context = Map.put(context, :active_inputs, active_inputs(context, pairs))
@@ -824,22 +832,15 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionDecoders do
   defp query_event(_source, state), do: state
 
   defp returned_pair(state, source) do
-    state.pairs
-    |> Map.values()
-    |> Enum.find(&(&1.returned.index == source.index))
+    case Map.fetch(state.returns, source.index) do
+      {:ok, index} -> Map.fetch!(state.pairs, index)
+      :error -> nil
+    end
   end
 
   defp query_root(state, source) do
-    state.pairs
-    |> Map.values()
-    |> Enum.filter(fn pair ->
-      pair.source.pid == source.pid and pair.source.index < source.index and
-        pair.returned.index > source.index and
-        pair.source.mfa in [
-          {Postgrex.Protocol, :handle_prepare, 3},
-          {Postgrex.Protocol, :handle_execute, 4}
-        ]
-    end)
+    [{Postgrex.Protocol, :handle_prepare, 3}, {Postgrex.Protocol, :handle_execute, 4}]
+    |> Enum.flat_map(&PairIndex.enclosing(state.pair_index, source.pid, &1, source.index))
     |> Enum.max_by(& &1.source.index, fn -> nil end)
     |> case do
       %{
@@ -887,16 +888,8 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionDecoders do
 
   defp recv_parameter_input(state, source, root) do
     parent =
-      state.pairs
-      |> Map.values()
-      |> Enum.filter(fn pair ->
-        pair.source.pid == source.pid and pair.source.index < source.index and
-          pair.returned.index > source.index and
-          pair.source.mfa in [
-            {Postgrex.Protocol, :recv_describe, 3},
-            {Postgrex.Protocol, :recv_describe, 4}
-          ]
-      end)
+      [{Postgrex.Protocol, :recv_describe, 3}, {Postgrex.Protocol, :recv_describe, 4}]
+      |> Enum.flat_map(&PairIndex.enclosing(state.pair_index, source.pid, &1, source.index))
       |> Enum.max_by(& &1.source.index, fn -> nil end)
 
     case parent do
@@ -953,10 +946,14 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionDecoders do
 
   defp query_factory(state, source, call, input, :describe_result) do
     references =
-      for {_index, pair} <- state.pairs,
-          pair.source.pid == source.pid,
-          pair.source.index > call.index and pair.returned.index < source.index,
-          pair.source.mfa == {:erlang, :make_ref, 0},
+      for pair <-
+            PairIndex.within(
+              state.pair_index,
+              source.pid,
+              {:erlang, :make_ref, 0},
+              call.index,
+              source.index
+            ),
           {_, :return_from, _, ref} = pair.returned.event,
           do: ref
 
@@ -999,19 +996,18 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionDecoders do
     oids = if elem(call.mfa, 1) == :describe_params, do: input.param_oids, else: input.result_oids
 
     pairs =
-      state.pairs
-      |> Map.values()
-      |> Enum.filter(fn pair ->
-        pair.source.pid == source.pid and pair.source.index > call.index and
-          pair.returned.index < source.index and
-          pair.source.mfa == {Postgrex.Types, :fetch, 2}
-      end)
-      |> Enum.sort_by(& &1.source.index)
+      PairIndex.within(
+        state.pair_index,
+        source.pid,
+        {Postgrex.Types, :fetch, 2},
+        call.index,
+        source.index
+      )
 
     if length(pairs) == length(oids) do
       Enum.zip(pairs, oids)
       |> Enum.reduce_while({:ok, []}, fn {pair, oid}, {:ok, infos} ->
-        query_type_step(state.pairs, pair, oid, input.types, infos)
+        query_type_step(state.pair_index, pair, oid, input.types, infos)
       end)
       |> case do
         {:ok, infos} -> {:ok, Enum.reverse(infos)}
@@ -1022,8 +1018,8 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionDecoders do
     end
   end
 
-  defp query_type_step(pairs, pair, oid, types, infos) do
-    case ConnectionTypes.fetch(pairs, pair, oid, types) do
+  defp query_type_step(pair_index, pair, oid, types, infos) do
+    case ConnectionTypes.fetch(pair_index, pair, oid, types) do
       {:ok, {:ok, info}, _origins} -> {:cont, {:ok, [info | infos]}}
       _ -> {:halt, :error}
     end

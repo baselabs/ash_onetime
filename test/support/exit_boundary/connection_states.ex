@@ -6,6 +6,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
   @moduledoc false
   alias AshOnetime.Test.ExitBoundary.ConnectionTypes
   alias AshOnetime.Test.ExitBoundary.NativeTransport
+  alias AshOnetime.Test.ExitBoundary.PairIndex
   alias AshOnetime.Test.ExitBoundary.Root
 
   import Postgrex.Messages,
@@ -195,7 +196,8 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
 
     tables = initial_tables(indexed, historical)
     machines = Map.get(indexed, :connection_owners, owner_machines(historical))
-    births = owner_births(indexed.events, native.pairs)
+    pair_index = PairIndex.build(native.pairs)
+    births = owner_births(indexed.events, native.pairs, pair_index)
 
     {type_roots, type_events} =
       ConnectionTypes.program(Map.get(indexed, :connection_type_roots, %{}))
@@ -243,7 +245,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
       type_owners: %{},
       type_services:
         MapSet.union(
-          native_type_services(native.pairs),
+          native_type_services(pair_index),
           MapSet.new(Map.keys(Map.get(indexed, :connection_type_roots, %{})))
         ),
       service_queues: %{},
@@ -259,6 +261,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
       term_values: %{},
       errors: births.errors,
       pairs: native.pairs,
+      pair_index: pair_index,
       returns: Map.new(native.pairs, fn {_index, pair} -> {pair.returned.index, pair} end),
       decoders: decoders,
       native: native,
@@ -299,6 +302,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
       :native,
       :events,
       :pairs,
+      :pair_index,
       :returns,
       :decoders,
       :fixture,
@@ -945,12 +949,12 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
   # forward from its real factory inputs, and becomes available only when the
   # native callback-mode program completes. Neither a later sys state nor an
   # initializer's checked output supplies the expected data.
-  defp owner_births(events, pairs) do
+  defp owner_births(events, pairs, pair_index) do
     pairs
     |> Map.values()
     |> Enum.filter(&(&1.source.mfa == {DBConnection.Connection, :init, 1}))
     |> Enum.reduce(%{entries: %{}, backoffs: %{}, errors: []}, fn init, births ->
-      case owner_birth(events, pairs, init) do
+      case owner_birth(events, pair_index, init) do
         {:ok, index, machine, constructor} ->
           backoff = {machine.data.opts, machine.data.backoff, machine.version.origin}
 
@@ -972,12 +976,12 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
     end)
   end
 
-  defp owner_birth(events, pairs, init) do
+  defp owner_birth(events, pair_index, init) do
     pid = init.source.pid
-    calls = Map.values(pairs)
+    factories = PairIndex.function(pair_index, {DBConnection.Connection, :start_link, 4})
 
     with [factory] <-
-           Enum.filter(calls, fn pair ->
+           Enum.filter(factories, fn pair ->
              pair.source.mfa == {DBConnection.Connection, :start_link, 4} and
                pair.source.index < init.source.index and
                init.returned.index < pair.returned.index and
@@ -990,8 +994,16 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
            factory.source.event,
          true <- Enum.any?(events, &match?(%{event: {^parent, :spawn, ^pid, _}}, &1)),
          arguments = {Postgrex.Protocol, %DBConnection.SensitiveData{data: options}, pool, tag},
+         starts =
+           PairIndex.within(
+             pair_index,
+             parent,
+             {:gen_statem, :start_link, 3},
+             factory.source.index,
+             factory.returned.index
+           ),
          [native] <-
-           Enum.filter(calls, fn pair ->
+           Enum.filter(starts, fn pair ->
              pair.source.index > factory.source.index and
                pair.returned.index < factory.returned.index and
                pair.source.event ===
@@ -1012,7 +1024,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
          {:ok, backoff} <- owner_initial_backoff(options),
          [constructor] <-
            native_type_calls(
-             %{pairs: pairs},
+             %{pair_index: pair_index},
              init.source,
              init.returned,
              {DBConnection.Backoff, :new, 1}
@@ -1036,8 +1048,15 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
            before
            |> put_elem(1, &DBConnection.Connection.handle_event/4)
            |> put_elem(4, [DBConnection.Connection]),
+         modes =
+           PairIndex.following(
+             pair_index,
+             init.source.pid,
+             {:gen_statem, :get_callback_mode, 2},
+             entry.index
+           ),
          [mode] <-
-           Enum.filter(calls, fn pair ->
+           Enum.filter(modes, fn pair ->
              pair.source.index > entry.index and
                pair.source.event ===
                  {pid, :call,
@@ -1406,7 +1425,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
          state
        ) do
     contexts =
-      for {_index, task} <- state.pairs,
+      for task <- PairIndex.function(state.pair_index, {DBConnection.Task, :run_child, 4}),
           task.source.mfa == {DBConnection.Task, :run_child, 4},
           task.source.index < source.index,
           machine when not is_nil(machine) <- [state.owner_machines[task.source.pid]],
@@ -1518,13 +1537,13 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
     case state.owner_factories[source.pid] do
       %{holder: ^holder, pool: expected_pool, tag: tag, source: factory} ->
         clock =
-          state.pairs
-          |> Map.values()
-          |> Enum.filter(fn pair ->
-            pair.source.pid == source.pid and
-              pair.source.mfa == {:erlang, :monotonic_time, 0} and
-              pair.source.index > factory.index and pair.returned.index < source.index
-          end)
+          state.pair_index
+          |> PairIndex.within(
+            source.pid,
+            {:erlang, :monotonic_time, 0},
+            factory.index,
+            source.index
+          )
           |> Enum.max_by(& &1.returned.index, fn -> nil end)
 
         case clock do
@@ -2171,14 +2190,12 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
 
   defp owner_pool_machine(_state, _source, machine, _callback), do: {:ok, machine}
 
+  # A disconnect or stop transfer calls handle_event/4 again inside its own
+  # callback; the innermost enclosing callback is the one running at `source`.
   defp owner_callback(state, source) do
-    state.pairs
-    |> Map.values()
-    |> Enum.find(fn pair ->
-      pair.source.pid == source.pid and
-        pair.source.mfa == {DBConnection.Connection, :handle_event, 4} and
-        pair.source.index < source.index and source.index < pair.returned.index
-    end)
+    state.pair_index
+    |> PairIndex.enclosing(source.pid, {DBConnection.Connection, :handle_event, 4}, source.index)
+    |> List.last()
   end
 
   defp owner_task_timer_cancelled?(_state, _call, _source, nil), do: true
@@ -2201,7 +2218,14 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
     owner = source.pid
 
     starts =
-      for {_index, pair} <- state.pairs,
+      for pair <-
+            PairIndex.within(
+              state.pair_index,
+              source.pid,
+              {:erlang, :start_timer, 3},
+              nil,
+              cancel.source.index
+            ),
           pair.source.pid == source.pid and pair.returned.index < cancel.source.index,
           pair.source.mfa == {:erlang, :start_timer, 3},
           pair.returned.event === {source.pid, :return_from, {:erlang, :start_timer, 3}, timer},
@@ -2255,10 +2279,12 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
   # tag come from the real child and monitor; update/4 reads its own clock.
   defp owner_task_holder(state, source, machine, version) do
     tasks =
-      for {_index, pair} <- state.pairs,
-          pair.source.pid == source.pid and pair.source.mfa == {DBConnection.Task, :run_child, 4},
-          pair.source.index < source.index and source.index < pair.returned.index,
-          do: pair
+      PairIndex.enclosing(
+        state.pair_index,
+        source.pid,
+        {DBConnection.Task, :run_child, 4},
+        source.index
+      )
 
     # The factory input has its own copy check. Holder construction depends on
     # the native child program and modeled owner state, even when that copy is bad.
@@ -2399,9 +2425,14 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
 
   defp renewed_transport(state, source, %{sock: {:gen_tcp, port}}, _previous) do
     connections =
-      for {_index, pair} <- state.pairs,
-          pair.source.pid == source.pid and pair.returned.index < source.index,
-          pair.source.mfa == {:gen_tcp, :connect, 4},
+      for pair <-
+            PairIndex.within(
+              state.pair_index,
+              source.pid,
+              {:gen_tcp, :connect, 4},
+              nil,
+              source.index
+            ),
           {_, :return_from, _, {:ok, ^port}} <- [pair.returned.event],
           do: pair
 
@@ -2707,12 +2738,12 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
   end
 
   defp owner_callback_return(state, source) do
-    state.pairs
-    |> Map.values()
-    |> Enum.filter(
-      &(&1.source.pid == source.pid and
-          &1.source.mfa == {DBConnection.Connection, :handle_event, 4} and
-          &1.returned.index < source.index)
+    state.pair_index
+    |> PairIndex.within(
+      source.pid,
+      {DBConnection.Connection, :handle_event, 4},
+      nil,
+      source.index
     )
     |> Enum.map(& &1.returned.index)
     |> Enum.max(fn -> -1 end)
@@ -2720,9 +2751,14 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
 
   defp owner_backoff_timer(state, source, %{backoff_program: {epoch, timeout}}) do
     timers =
-      for {_index, pair} <- state.pairs,
-          pair.source.pid == source.pid and pair.source.index > epoch and
-            pair.returned.index < source.index,
+      for pair <-
+            PairIndex.within(
+              state.pair_index,
+              source.pid,
+              {:erlang, :start_timer, 4},
+              epoch,
+              source.index
+            ),
           pair.source.event ===
             {source.pid, :call,
              {:erlang, :start_timer, [timeout, source.pid, {:timeout, :backoff}, []]}},
@@ -3061,9 +3097,8 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
   # The true table-owner BIF identifies shared services without making them
   # root descendants. Their receive trace is mailbox ingress; decode_msg/6
   # consumes the FIFO receipt before any dispatch copy is qualified.
-  defp native_type_services(pairs) do
-    for {_index, pair} <- pairs,
-        pair.source.mfa == {:ets, :info, 2},
+  defp native_type_services(pair_index) do
+    for pair <- PairIndex.function(pair_index, {:ets, :info, 2}),
         {Postgrex.Types, :owner, 1} in pair.source.stack,
         {_, :call, {:ets, :info, [_table, :owner]}} <- [pair.source.event],
         {_, :return_from, _, owner} <- [pair.returned.event],
@@ -3276,7 +3311,8 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
     with %{source: call} = pair <- pair_returned(state, source),
          {:ok, input, first} <- type_context(state, source),
          %{remaining: [oid | _]} <- type_progress(state, source, input, first),
-         {:ok, expected, origins} <- ConnectionTypes.fetch(state.pairs, pair, oid, input.types) do
+         {:ok, expected, origins} <-
+           ConnectionTypes.fetch(state.pair_index, pair, oid, input.types) do
       origin = {:native_type_lookup, call.index, origins}
       type_return_copies(state, source, actual, expected, origin)
     else
@@ -3489,15 +3525,8 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
     end
   end
 
-  defp native_type_calls(state, source, returned, mfa) do
-    state.pairs
-    |> Map.values()
-    |> Enum.filter(fn pair ->
-      pair.source.pid == source.pid and pair.source.index > source.index and
-        pair.returned.index < returned.index and pair.source.mfa == mfa
-    end)
-    |> Enum.sort_by(& &1.source.index)
-  end
+  defp native_type_calls(state, source, returned, mfa),
+    do: PairIndex.within(state.pair_index, source.pid, mfa, source.index, returned.index)
 
   defp type_lock_monitors(state, callback, server, pid) do
     for pair <-
@@ -3544,8 +3573,14 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
   end
 
   defp type_server_callbacks(state, pair, received, server, request, from, module) do
-    for {_index, callback} <- state.pairs,
-        callback.source.index > received.index and callback.source.index < pair.returned.index,
+    for callback <-
+          PairIndex.started(
+            state.pair_index,
+            server,
+            {module, :handle_call, 3},
+            received.index,
+            pair.returned.index
+          ),
         {^server, :call, {^module, :handle_call, [^request, ^from, _]}} <-
           [callback.source.event],
         do: callback
@@ -3593,10 +3628,14 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
         )
 
       earlier =
-        Enum.count(state.pairs, fn {_index, pair} ->
-          pair.source.pid == source.pid and pair.source.mfa == {Postgrex.Types, :fetch, 2} and
-            pair.source.index > row.returned.index and pair.returned.index < source.index
-        end)
+        state.pair_index
+        |> PairIndex.within(
+          source.pid,
+          {Postgrex.Types, :fetch, 2},
+          row.returned.index,
+          source.index
+        )
+        |> length()
 
       case Enum.fetch(dependencies, earlier) do
         {:ok, oid} -> {:ok, %{oids: [oid], types: version.protocol.types}, source.index}
@@ -3671,18 +3710,13 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
   defp type_progress(state, source, input, first) do
     initial = %{remaining: input.oids, infos: [], reloads: MapSet.new(), origins: [], error: nil}
 
-    state.pairs
-    |> Map.values()
-    |> Enum.filter(
-      &(&1.source.pid == source.pid and &1.source.index > first and
-          &1.returned.index < source.index and &1.source.mfa == {Postgrex.Types, :fetch, 2})
-    )
-    |> Enum.sort_by(& &1.source.index)
-    |> Enum.reduce(initial, &type_progress_step(&1, &2, state.pairs, input.types))
+    state.pair_index
+    |> PairIndex.within(source.pid, {Postgrex.Types, :fetch, 2}, first, source.index)
+    |> Enum.reduce(initial, &type_progress_step(&1, &2, state.pair_index, input.types))
   end
 
-  defp type_progress_step(pair, %{remaining: [oid | remaining]} = progress, pairs, types) do
-    case ConnectionTypes.fetch(pairs, pair, oid, types) do
+  defp type_progress_step(pair, %{remaining: [oid | remaining]} = progress, pair_index, types) do
+    case ConnectionTypes.fetch(pair_index, pair, oid, types) do
       {:ok, result, origins} ->
         progress = %{progress | remaining: remaining, origins: progress.origins ++ origins}
         type_progress_result(result, oid, progress)
@@ -3692,7 +3726,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
     end
   end
 
-  defp type_progress_step(_pair, progress, _pairs, _types),
+  defp type_progress_step(_pair, progress, _pair_index, _types),
     do: %{progress | error: :invalid}
 
   defp type_progress_result({:ok, info}, _oid, progress),
@@ -3929,9 +3963,14 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
     case active_reload(state, pid, source.index) do
       %{source: %{mfa: {Postgrex.Protocol, :reload_spawn, 5}} = owner} = context ->
         references =
-          for {_index, %{source: call, returned: returned}} <- state.pairs,
-              call.pid == pid and call.index > owner.index and returned.index < source.index,
-              call.mfa == {:erlang, :make_ref, 0},
+          for %{source: call, returned: returned} <-
+                PairIndex.within(
+                  state.pair_index,
+                  pid,
+                  {:erlang, :make_ref, 0},
+                  owner.index,
+                  source.index
+                ),
               List.first(call.stack) == owner.mfa,
               {_, :return_from, _, ref} <- [returned.event],
               is_reference(ref),
@@ -4089,12 +4128,14 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
     case state.reload_children[child] do
       %{parent: ^parent, terminal: expected, terminal_version: version} = context ->
         spawned =
-          Enum.any?(state.pairs, fn {_index, pair} ->
-            pair.source.pid == parent and pair.source.index > context.source.index and
-              pair.returned.index < source.index and
-              pair.source.mfa == {:erlang, :spawn_monitor, 1} and
-              elem(pair.returned.event, 3) === {child, monitor}
-          end)
+          state.pair_index
+          |> PairIndex.within(
+            parent,
+            {:erlang, :spawn_monitor, 1},
+            context.source.index,
+            source.index
+          )
+          |> Enum.any?(&(elem(&1.returned.event, 3) === {child, monitor}))
 
         state = exact(state, source, :state_reload_monitor_origin, spawned, true)
 
@@ -4148,9 +4189,8 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
   end
 
   defp missing_type_origins(state, pid, first, last) do
-    for {_index, %{source: call, returned: returned} = pair} <- state.pairs,
-        call.pid == pid and call.index > first and returned.index < last,
-        call.mfa == {Postgrex.Types, :fetch, 2},
+    for %{source: call, returned: returned} = pair <-
+          PairIndex.within(state.pair_index, pid, {Postgrex.Types, :fetch, 2}, first, last),
         {:ok, {:error, nil, _}, _origins} <- [native_type_outcome(state, pair)],
         into: MapSet.new(),
         do: native_type_key(state, call, returned)
@@ -4159,15 +4199,20 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
   defp native_type_outcome(state, %{source: call, returned: returned} = pair) do
     with {:ok, types} <- native_type_state(state, call) do
       oid = native_type_key(state, call, returned)
-      ConnectionTypes.fetch(state.pairs, pair, oid, types)
+      ConnectionTypes.fetch(state.pair_index, pair, oid, types)
     end
   end
 
   defp native_type_key(state, call, returned) do
     keys =
-      for {_index, pair} <- state.pairs,
-          pair.source.pid == call.pid and pair.source.index > call.index and
-            pair.returned.index < returned.index,
+      for pair <-
+            PairIndex.within(
+              state.pair_index,
+              call.pid,
+              {:ets, :lookup_element, 3},
+              call.index,
+              returned.index
+            ),
           {_, :call, {:ets, :lookup_element, [_table, oid, 3]}} <- [pair.source.event],
           do: oid
 
@@ -5294,10 +5339,14 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
 
   defp reload_query_messages(state, source, actual, context) do
     parameters =
-      for {_index, %{source: call, returned: returned}} <- state.pairs,
-          call.pid == source.pid and call.index > context.source.index and
-            returned.index < source.index,
-          call.mfa == {Postgrex.Parameters, :fetch, 1},
+      for %{source: call, returned: returned} <-
+            PairIndex.within(
+              state.pair_index,
+              source.pid,
+              {Postgrex.Parameters, :fetch, 1},
+              context.source.index,
+              source.index
+            ),
           {_, :call, {_, _, [reference]}} <- [call.event],
           reference === context.version.protocol.parameters,
           {_, :return_from, _, {:ok, values}} <- [returned.event],
@@ -5350,9 +5399,14 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
 
     if complete? do
       missing =
-        for {_index, %{source: call, returned: returned} = pair} <- state.pairs,
-            call.pid == source.pid and call.mfa == {Postgrex.Types, :fetch, 2},
-            returned.index < source.index,
+        for %{source: call, returned: returned} = pair <-
+              PairIndex.within(
+                state.pair_index,
+                source.pid,
+                {Postgrex.Types, :fetch, 2},
+                nil,
+                source.index
+              ),
             {:ok, {:error, nil, _}, _origins} <- [native_type_outcome(state, pair)],
             into: MapSet.new(),
             do: native_type_key(state, call, returned)
@@ -5439,9 +5493,14 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
          _callback_options
        ) do
     portals =
-      for {_index, %{source: call, returned: returned}} <- state.pairs,
-          call.pid == source.pid and call.index > callback.index and returned.index < source.index,
-          call.mfa == {:erlang, :unique_integer, 1},
+      for %{source: call, returned: returned} <-
+            PairIndex.within(
+              state.pair_index,
+              source.pid,
+              {:erlang, :unique_integer, 1},
+              callback.index,
+              source.index
+            ),
           {_, :call, {_, _, [[:positive]]}} <- [call.event],
           {_, :return_from, _, value} <- [returned.event],
           is_integer(value),
