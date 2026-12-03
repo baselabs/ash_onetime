@@ -294,6 +294,7 @@ defmodule AshOnetime.ExternalState.ClaimRecoveryDeclarationTest do
         strategy :idempotency
         scope [{:tenant, AshOnetime.Test.ClaimRecovery}]
         key {:client, :claim_id}
+        fingerprint arguments: [:claim_id], attributes: []
         response AshOnetime.Test.ClaimRecovery.Codec,
           classify: AshOnetime.Test.Support.ResponseClassifier
         retention 3600
