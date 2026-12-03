@@ -72,20 +72,22 @@ defmodule AshOnetime.Test.Migration do
     module = compile!(path)
     version = path |> Path.basename() |> String.slice(0, 14) |> String.to_integer()
 
-    Sandbox.mode(Repo, :auto)
+    with_named_repo(fn ->
+      Sandbox.mode(Repo, :auto)
 
-    try do
-      SQL.query!(Repo, ~s(CREATE SCHEMA "#{schema}"), [])
+      try do
+        SQL.query!(Repo, ~s(CREATE SCHEMA "#{schema}"), [])
 
-      for _round <- 1..2 do
+        for _round <- 1..2 do
+          :ok = Ecto.Migrator.up(Repo, version, module, prefix: schema, log: false)
+          :ok = Ecto.Migrator.down(Repo, version, module, prefix: schema, log: false)
+        end
+
         :ok = Ecto.Migrator.up(Repo, version, module, prefix: schema, log: false)
-        :ok = Ecto.Migrator.down(Repo, version, module, prefix: schema, log: false)
+      after
+        Sandbox.mode(Repo, :manual)
       end
-
-      :ok = Ecto.Migrator.up(Repo, version, module, prefix: schema, log: false)
-    after
-      Sandbox.mode(Repo, :manual)
-    end
+    end)
 
     %{schema: schema, module: module, version: version, path: path, temporary: temporary}
   end
@@ -151,32 +153,46 @@ defmodule AshOnetime.Test.Migration do
     # uninstall may have unloaded it; load this installation's own file again.
     if not Code.ensure_loaded?(installation.module), do: compile!(installation.path)
 
-    Sandbox.mode(Repo, :auto)
+    with_named_repo(fn ->
+      Sandbox.mode(Repo, :auto)
 
-    try do
-      # These are this fixture's rows. Remove them before exercising native DOWN;
-      # unresolved external claims correctly prohibit a production rollback.
-      SQL.query!(
-        Repo,
-        ~s(TRUNCATE TABLE "#{installation.schema}".ash_onetime_idempotency_claims, "#{installation.schema}".ash_onetime_nonce_claims, "#{installation.schema}".ash_onetime_response_payloads CASCADE),
-        []
-      )
-
-      _result =
-        Ecto.Migrator.down(Repo, installation.version, installation.module,
-          prefix: installation.schema,
-          log: false
+      try do
+        # These are this fixture's rows. Remove them before exercising native DOWN;
+        # unresolved external claims correctly prohibit a production rollback.
+        SQL.query!(
+          Repo,
+          ~s(TRUNCATE TABLE "#{installation.schema}".ash_onetime_idempotency_claims, "#{installation.schema}".ash_onetime_nonce_claims, "#{installation.schema}".ash_onetime_response_payloads CASCADE),
+          []
         )
 
-      SQL.query!(Repo, ~s(DROP SCHEMA IF EXISTS "#{installation.schema}" CASCADE), [])
-    after
-      Sandbox.mode(Repo, :manual)
-    end
+        _result =
+          Ecto.Migrator.down(Repo, installation.version, installation.module,
+            prefix: installation.schema,
+            log: false
+          )
+
+        SQL.query!(Repo, ~s(DROP SCHEMA IF EXISTS "#{installation.schema}" CASCADE), [])
+      after
+        Sandbox.mode(Repo, :manual)
+      end
+    end)
 
     :code.purge(installation.module)
     :code.delete(installation.module)
     File.rm_rf!(installation.temporary)
     :ok
+  end
+
+  # Installs and uninstalls run through the sandboxed named Repo, whatever dynamic Repo the
+  # calling test selected.
+  defp with_named_repo(callback) do
+    previous = Repo.put_dynamic_repo(Repo)
+
+    try do
+      callback.()
+    after
+      Repo.put_dynamic_repo(previous)
+    end
   end
 
   # Every generated install migration is the same module; each installation compiles its
