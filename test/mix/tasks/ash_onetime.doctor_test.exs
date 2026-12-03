@@ -66,10 +66,10 @@ defmodule Mix.Tasks.AshOnetime.DoctorTest do
     end
 
     @tag :doctor_ash_floor_mutation
-    test "rejects the last Ash release affected by EEF-CVE-2026-120299" do
-      assert {:fail, message} = Doctor.floor_status(Version.parse!("3.38.0"))
+    test "rejects the last Ash release affected by EEF-CVE-2026-126333, -135701 and -137159" do
+      assert {:fail, message} = Doctor.floor_status(Version.parse!("3.38.1"))
       assert message =~ "below the security floor"
-      assert message =~ "3.38.1"
+      assert message =~ "3.39.0"
     end
 
     test "rejects the former 3.34.6 floor, inside EEF-CVE-2026-96581's range" do
@@ -77,8 +77,8 @@ defmodule Mix.Tasks.AshOnetime.DoctorTest do
       assert message =~ "below the security floor"
     end
 
-    test "accepts the 3.38.1 security floor" do
-      assert :ok = Doctor.floor_status(Version.parse!("3.38.1"))
+    test "accepts the 3.39.0 security floor" do
+      assert :ok = Doctor.floor_status(Version.parse!("3.39.0"))
     end
   end
 

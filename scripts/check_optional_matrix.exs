@@ -19,7 +19,7 @@ defmodule AshOnetime.OptionalMatrix do
     {"mint-floor", [{:mint, "== 1.10.2"}], %{plug: false, oban: false, igniter: false}},
     {"core-floors",
      [
-       ash: "== 3.38.1",
+       ash: "== 3.39.0",
        ash_postgres: "== 2.15.2",
        ash_sql: "== 0.8.6",
        db_connection: "== 2.10.3",
@@ -31,7 +31,7 @@ defmodule AshOnetime.OptionalMatrix do
   # consumer cannot hold these versions alongside this package. deps.get failing is
   # the non-vacuous proof the floors bind in a real resolution.
   @conflict_cases [
-    {"ash-conflict", {:ash, "== 3.38.0"}},
+    {"ash-conflict", {:ash, "== 3.38.1"}},
     {"igniter-conflict", {:igniter, "== 0.8.3"}},
     {"mint-conflict", {:mint, "== 1.10.1"}},
     {"ash-sql-0.8.4-conflict", {:ash_sql, "== 0.8.4"}},
@@ -163,7 +163,7 @@ defmodule AshOnetime.OptionalMatrix do
 
     if #{inspect(name)} == "core-floors" do
       floors = [
-        ash: "3.38.1",
+        ash: "3.39.0",
         ash_postgres: "2.15.2",
         ash_sql: "0.8.6",
         db_connection: "2.10.3",

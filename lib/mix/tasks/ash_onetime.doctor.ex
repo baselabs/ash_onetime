@@ -31,7 +31,7 @@ defmodule Mix.Tasks.AshOnetime.Doctor do
 
   # Matches mix.exs ash_requirement/0 (ADR 0004); change both together.
   # rule:doctor-ash-floor
-  @ash_floor Version.parse!("3.38.1")
+  @ash_floor Version.parse!("3.39.0")
 
   @impl Mix.Task
   def run(arguments) do

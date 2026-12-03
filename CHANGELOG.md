@@ -51,10 +51,15 @@ All notable changes to this project are documented in this file.
   verification, Plug initialization and action changes reject unknown options. Malformed
   boundary option lists return `:invalid_request`.
 
-- Raise the Ash security floor to `>= 3.38.1 and < 4.0.0` for
-  [EEF-CVE-2026-120299](https://cna.erlef.org/osv/EEF-CVE-2026-120299.html),
-  an input validation bypass in `Ash.Type.Keyword`. This floor also includes the keyset pagination
-  cursor fix for [GHSA-m5v6-3qwf-6w9r (CVE-2026-124283)](https://github.com/ash-project/ash/security/advisories/GHSA-m5v6-3qwf-6w9r).
+- Raise the Ash security floor to `>= 3.39.0 and < 4.0.0` for
+  [EEF-CVE-2026-126333](https://cna.erlef.org/osv/EEF-CVE-2026-126333.html) and
+  [EEF-CVE-2026-135701](https://cna.erlef.org/osv/EEF-CVE-2026-135701.html), which let runtime
+  policy checks allow records they should forbid, and
+  [EEF-CVE-2026-137159](https://cna.erlef.org/osv/EEF-CVE-2026-137159.html), which let atomic bulk
+  update and destroy filters skip the read policies of related records. This floor also includes
+  the `Ash.Type.Keyword` input validation fix for
+  [EEF-CVE-2026-120299](https://cna.erlef.org/osv/EEF-CVE-2026-120299.html) and the keyset
+  pagination cursor fix for [GHSA-m5v6-3qwf-6w9r (CVE-2026-124283)](https://github.com/ash-project/ash/security/advisories/GHSA-m5v6-3qwf-6w9r).
 
 - Require DBConnection `~> 2.10 and >= 2.10.3` for
   [EEF-CVE-2026-133555](https://cna.erlef.org/osv/EEF-CVE-2026-133555.html), which affects

@@ -85,11 +85,11 @@ defmodule AshOnetime.MixProject do
     ]
   end
 
-  # Consumer Ash support is >= 3.38.1 and < 4.0.0 (security floors: ADR 0004).
+  # Consumer Ash support is >= 3.39.0 and < 4.0.0 (security floors: ADR 0004).
   # ASH_ONETIME_ASH_VERSION may pin only a plain release inside that range;
   # latest or unset preserves the floating consumer requirement.
   # rule:mixpin-ash-floor
-  @ash_floor "3.38.1"
+  @ash_floor "3.39.0"
 
   def consumer_ash_requirement, do: ">= #{@ash_floor} and < 4.0.0"
 

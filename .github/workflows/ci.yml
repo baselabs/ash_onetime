@@ -199,7 +199,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        # Floor: declared security floor (EEF-CVE-2026-96581; ADR 0004), locked in
+        # Floor: declared security floor (ADR 0004), locked in
         # locks/ash-floor/mix.lock.
         # Latest: the floating requirement, locked in mix.lock; the release gates' currency
         # check keeps that lock at the newest Ash 3.x.

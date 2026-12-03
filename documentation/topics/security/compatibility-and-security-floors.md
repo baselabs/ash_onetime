@@ -19,7 +19,7 @@ dependency constraints. The Hex package declares the supported ranges.
 
 | Dependency | Supported range | Floor | Reason |
 | --- | --- | --- | --- |
-| Ash | `>= 3.38.1 and < 4.0.0` | 3.38.1 | Authorization, [keyword input validation](https://cna.erlef.org/osv/EEF-CVE-2026-120299.html), and [keyset cursor security](https://github.com/ash-project/ash/security/advisories/GHSA-m5v6-3qwf-6w9r). |
+| Ash | `>= 3.39.0 and < 4.0.0` | 3.39.0 | Authorization, runtime policy checks ([EEF-CVE-2026-126333](https://cna.erlef.org/osv/EEF-CVE-2026-126333.html), [EEF-CVE-2026-135701](https://cna.erlef.org/osv/EEF-CVE-2026-135701.html)), [atomic bulk filters](https://cna.erlef.org/osv/EEF-CVE-2026-137159.html), [keyword input validation](https://cna.erlef.org/osv/EEF-CVE-2026-120299.html), and [keyset cursor security](https://github.com/ash-project/ash/security/advisories/GHSA-m5v6-3qwf-6w9r). |
 | AshPostgres | `~> 2.15 and >= 2.15.2` | 2.15.2 | Tenant isolation. See [EEF-CVE-2026-115627](https://cna.erlef.org/osv/EEF-CVE-2026-115627.html) and [EEF-CVE-2026-115635](https://cna.erlef.org/osv/EEF-CVE-2026-115635.html). |
 | AshSql | `~> 0.8 and >= 0.8.6` | 0.8.6 | Query-cache security. Hex marks [0.8.4](https://hex.pm/packages/ash_sql/0.8.4) and [0.8.5](https://hex.pm/packages/ash_sql/0.8.5) retired. |
 | DBConnection | `~> 2.10 and >= 2.10.3` | 2.10.3 | [Stream logging](https://cna.erlef.org/osv/EEF-CVE-2026-133555.html). |

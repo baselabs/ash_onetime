@@ -39,7 +39,10 @@ defmodule AshOnetime.MixDependencySecurityTest do
       refute Version.match?("3.37.7", requirement)
       # EEF-CVE-2026-120299 affects Ash >= 3.24.0 and < 3.38.1.
       refute Version.match?("3.38.0", requirement)
-      assert Version.match?("3.38.1", requirement)
+      # EEF-CVE-2026-126333 and EEF-CVE-2026-135701 affect Ash >= 3.4.44 and < 3.39.0;
+      # EEF-CVE-2026-137159 affects Ash >= 2.17.20 and < 3.39.0.
+      refute Version.match?("3.38.1", requirement)
+      assert Version.match?("3.39.0", requirement)
     end
   end
 

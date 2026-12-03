@@ -8,14 +8,14 @@ SPDX-License-Identifier: MIT
 
 Published consumer requirements enforce patched minimums, independently of the development lock:
 
-- Ash `>= 3.38.1 and < 4.0.0`;
+- Ash `>= 3.39.0 and < 4.0.0`;
 - AshPostgres `~> 2.15 and >= 2.15.2`, AshSql `~> 0.8 and >= 0.8.6`;
 - DBConnection `~> 2.10 and >= 2.10.3`, Postgrex `~> 0.22 and >= 0.22.4`;
 - optional Plug `~> 1.20 and >= 1.20.4`, Igniter `~> 0.8 and >= 0.8.4`, Mint `~> 1.10 and >= 1.10.2`.
 
-These floors cover authorization, pagination cursor security, keyword input validation, tenant
-isolation, query-cache security, stream logging, installer safety, and HTTP memory exhaustion
-and response smuggling.
+These floors cover authorization, runtime policy checks, atomic bulk filter authorization,
+pagination cursor security, keyword input validation, tenant isolation, query-cache security,
+stream logging, installer safety, and HTTP memory exhaustion and response smuggling.
 A lock update alone does not protect consumers.
 Security-driven floor raises ship as minors with explicit upgrade instructions; non-security
 raises require demonstrated compatibility. Breaking library DSL/API changes require a major.
@@ -51,3 +51,14 @@ to `~> 0.22 and >= 0.22.4` for the stream comment fix in
 [EEF-CVE-2026-66838](https://cna.erlef.org/osv/EEF-CVE-2026-66838.html) and the earlier notification
 channel fixes. The requirements test compares every declared Hex range, including optional
 dependencies and the floating Ash range, with the live OSV advisories and Hex release history.
+
+## December 3, 2026 amendment — runtime policy checks and atomic bulk filters
+
+The minimum Ash version rose from 3.38.1 to 3.39.0 to address
+[EEF-CVE-2026-126333 (GHSA-82c8-2w33-xggc)](https://cna.erlef.org/osv/EEF-CVE-2026-126333.html)
+and [EEF-CVE-2026-135701 (GHSA-85xv-49qm-66hh)](https://cna.erlef.org/osv/EEF-CVE-2026-135701.html),
+which affect Ash `>= 3.4.44 and < 3.39.0`, and
+[EEF-CVE-2026-137159 (GHSA-hg4m-9gg5-r5hj)](https://cna.erlef.org/osv/EEF-CVE-2026-137159.html),
+which affects Ash `>= 2.17.20 and < 3.39.0`. The fixes decide a runtime policy check by the value
+its policy needs and give the check the whole record, and authorize the related records an atomic
+bulk update or destroy filter references.

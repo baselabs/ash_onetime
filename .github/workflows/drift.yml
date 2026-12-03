@@ -104,7 +104,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Floor: declared security floor (EEF-CVE-2026-96581; ADR 0004), newest of the rest.
+        # Floor: declared security floor (ADR 0004), newest of the rest.
         # Latest: newest published Ash 3.x within the declared range, newest of the rest.
         ash: ${{ fromJSON(format('["{0}","latest"]', needs.toolchain.outputs.ash_floor)) }}
 
