@@ -12,10 +12,18 @@ defmodule AshOnetime.Test.ExitBoundary.DatabaseOrigins do
   @moduledoc false
   @epoch ~U[2000-01-01 00:00:00.000000Z]
 
-  # The Store's statement arm (store_query): its $1 is the bound from store_time.
-  @arm_statement "'statement_timeout', LEAST($1::bigint,"
+  # The Store's statement arm: the complete SQL store_query passes to Ecto.Adapters.SQL.query/4,
+  # read from the installed Store. Its $1 is the bound from store_time.
+  def arm_statement?(sql), do: is_binary(sql) and sql === arm_statement()
 
-  def arm_statement?(sql), do: is_binary(sql) and String.contains?(sql, @arm_statement)
+  def arm_statement do
+    Compiled.call_literal(
+      AshOnetime.Store.Postgres,
+      {:store_query, 4},
+      {Ecto.Adapters.SQL, :query, 4},
+      1
+    )
+  end
 
   # clocks is the side's O3 result: it carries each arm query instance's bound.
   def build(events, side, clocks) do

@@ -94,6 +94,48 @@ defmodule AshOnetime.Test.ExitBoundary.Compiled do
   defp alert_locations(list) when is_list(list), do: Enum.flat_map(list, &alert_locations/1)
   defp alert_locations(_literal), do: []
 
+  # A binary literal argument of the one such call to callee in function's installed body,
+  # read from its debug info: the declared text, never a checked event's copy of it.
+  def call_literal(module, {function, arity}, {callee_module, callee, callee_arity}, argument) do
+    References.memo(
+      {:call_literal, module, module.module_info(:md5), function, arity, callee_module, callee,
+       callee_arity, argument},
+      fn ->
+        {:ok, {^module, chunks}} = :beam_lib.chunks(object(module), [:debug_info])
+        {:debug_info_v1, backend, data} = chunks[:debug_info]
+        {:ok, forms} = backend.debug_info(:erlang_v1, module, data, [])
+
+        {:function, _, ^function, ^arity, clauses} =
+          Enum.find(forms, &match?({:function, _, ^function, ^arity, _}, &1))
+
+        [literal] =
+          clauses
+          |> remote_calls({callee_module, callee, callee_arity})
+          |> Enum.map(&Enum.fetch!(&1, argument))
+          |> Enum.filter(&match?({:bin, _, _}, &1))
+          |> Enum.map(&:erl_parse.normalise/1)
+          |> Enum.uniq()
+
+        literal
+      end
+    )
+  end
+
+  defp remote_calls(
+         {:call, _, {:remote, _, {:atom, _, module}, {:atom, _, function}}, arguments} = call,
+         {module, function, arity} = target
+       )
+       when length(arguments) == arity,
+       do: [arguments | call |> Tuple.to_list() |> remote_calls(target)]
+
+  defp remote_calls(tuple, target) when is_tuple(tuple),
+    do: tuple |> Tuple.to_list() |> remote_calls(target)
+
+  defp remote_calls(list, target) when is_list(list),
+    do: Enum.flat_map(list, &remote_calls(&1, target))
+
+  defp remote_calls(_literal, _target), do: []
+
   def identity(module, name, arity) do
     References.memo({:compiled_fun, module, module.module_info(:md5), name, arity}, fn ->
       object = object(module)

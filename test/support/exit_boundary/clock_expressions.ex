@@ -477,12 +477,12 @@ defmodule AshOnetime.Test.ExitBoundary.ClockExpressions do
     end
   end
 
-  # Each Store arm query instance's bound, from the store_time return of its Store frame.
-  # DatabaseOrigins checks every copy of it under the O4 copy rule.
-  defp call(e, {Ecto.Adapters.SQL, :query, 4}, [_repo, sql, _parameters, _options], s)
+  # Each Store arm query instance's bound, from the store_time return of the store_query
+  # frame that issues it. DatabaseOrigins checks every copy of it under the O4 copy rule.
+  defp call(e, {Ecto.Adapters.SQL, :query, 4} = mfa, [_repo, sql, _parameters, _options], s)
        when is_binary(sql) do
     if DatabaseOrigins.arm_statement?(sql),
-      do: put_in(s.arm_bounds[e.index], store_frame_value(s, e.pid, :bound)),
+      do: put_in(s.arm_bounds[e.index], arm_bound(s, e.pid, mfa)),
       else: s
   end
 
@@ -838,6 +838,14 @@ defmodule AshOnetime.Test.ExitBoundary.ClockExpressions do
     do: s.frame_values |> Map.get(index, %{}) |> Map.fetch(field)
 
   defp frame_value(_s, nil, _field), do: :error
+
+  # The arm is issued by store_query, reached only through Ecto's own query frames.
+  defp arm_bound(s, pid, mfa) do
+    case Enum.drop_while(Map.get(s.active, pid, []), &(&1.mfa == mfa)) do
+      [%{mfa: {@store, :store_query, _}} = frame | _] -> frame_value(s, frame, :bound)
+      _ -> :error
+    end
+  end
 
   # The innermost open Store frame on this process and the value it computed.
   defp store_frame_value(s, pid, field) do
