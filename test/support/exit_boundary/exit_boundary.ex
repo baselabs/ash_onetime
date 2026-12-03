@@ -61,6 +61,7 @@ defmodule AshOnetime.Test.ExitBoundary do
     try do
       preexisting = Map.get(spec, :preexisting, fn _state -> [] end)
       send(root, {:setup, test, setup, invoke, control, preexisting})
+
       {initial_state, preexisting} =
         step(spec, :capture_ready, fn -> await_ready(root, monitor) end)
 
@@ -84,6 +85,7 @@ defmodule AshOnetime.Test.ExitBoundary do
           Map.fetch!(spec, :frames)
 
       probe = pattern_probe(spec, frames, services, root, preexisting)
+
       collector =
         step(spec, :capture_collector, fn -> start_collector(spec, frames, services) end)
 
