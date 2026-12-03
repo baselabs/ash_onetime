@@ -12,7 +12,13 @@ defmodule AshOnetime.Test.ExitBoundary.DatabaseOrigins do
   @moduledoc false
   @epoch ~U[2000-01-01 00:00:00.000000Z]
 
-  def build(events, side) do
+  # The Store's statement arm (store_query): its $1 is the bound from store_time.
+  @arm_statement "'statement_timeout', LEAST($1::bigint,"
+
+  def arm_statement?(sql), do: is_binary(sql) and String.contains?(sql, @arm_statement)
+
+  # clocks is the side's O3 result: it carries each arm query instance's bound.
+  def build(events, side, clocks) do
     history = Map.get(side, :prior_database)
     prior = if history, do: Map.values(history.rows), else: []
 
@@ -49,6 +55,8 @@ defmodule AshOnetime.Test.ExitBoundary.DatabaseOrigins do
       payload_dates: if(history, do: history.payload_dates, else: %{}),
       date_checkpoints: %{},
       date_binds: %{},
+      arm_instances: arm_instances(events),
+      arm_bounds: clocks.arm_bounds,
       payload_children: side.historical.payload_children
     }
 
@@ -239,25 +247,103 @@ defmodule AshOnetime.Test.ExitBoundary.DatabaseOrigins do
   defp payload_snapshot_date(_table, row, _s, _parent, expected),
     do: {:error, row["partition_date"], expected}
 
-  defp date_statement(sql) when is_binary(sql) do
+  # Statements with a bind that copies a declared origin: the payload date at a
+  # position, keyed by the claim id at identity, or the Store arm's bound at $1,
+  # keyed by the arm query instance that carries it.
+  defp copy_statement(sql) when is_binary(sql) do
     cond do
       String.starts_with?(sql, "INSERT INTO ") and
           String.contains?(sql, "ash_onetime_response_payloads") ->
-        {1, 2}
+        {:date, 1, 2}
 
       String.starts_with?(sql, "UPDATE ") and String.contains?(sql, "SET state = 'complete'") ->
-        {0, 7}
+        {:date, 0, 7}
+
+      arm_statement?(sql) ->
+        {:bound, 0}
 
       true ->
         nil
     end
   end
 
-  defp date_statement(_), do: nil
+  defp copy_statement(_), do: nil
+
+  # The arm query instance an event belongs to: the innermost open
+  # Ecto.Adapters.SQL.query/4 call on its owning process, when that call is an arm.
+  # Wire messages carry the native index of the transport event that owner made,
+  # so they fall inside the call that sent or received them.
+  def arm_instances(events) do
+    {instances, _open} =
+      Enum.reduce(events, {%{}, %{}}, fn e, {instances, open} ->
+        owner = event_owner(e)
+        open = open_query(e, open)
+
+        instances =
+          case Map.get(open, owner, []) do
+            [index | _] when is_integer(index) -> Map.put(instances, Capture.address(e), index)
+            _ -> instances
+          end
+
+        {instances, close_query(e, open)}
+      end)
+
+    instances
+  end
+
+  defp open_query(%{event: {pid, :call, {Ecto.Adapters.SQL, :query, [_, sql, _, _]}}} = e, open),
+    do: Map.update(open, pid, [arm_index(sql, e)], &[arm_index(sql, e) | &1])
+
+  defp open_query(_e, open), do: open
+
+  defp close_query(%{event: {pid, tag, {Ecto.Adapters.SQL, :query, 4}, _}}, open)
+       when tag in [:return_from, :exception_from],
+       do: Map.update(open, pid, [], &Enum.drop(&1, 1))
+
+  defp close_query(_e, open), do: open
+
+  defp arm_index(sql, e), do: if(arm_statement?(sql), do: e.index)
+
+  defp event_owner(%{wire_owner: owner}) when is_pid(owner), do: owner
+
+  defp event_owner(%{event: {port, :receive, {owner, {:command, _}}}})
+       when is_port(port) and is_pid(owner),
+       do: owner
+
+  defp event_owner(%{event: {port, :send, _, owner}}) when is_port(port) and is_pid(owner),
+    do: owner
+
+  defp event_owner(%{event: event}), do: elem(event, 0)
+
+  defp arm_bound(s, address) do
+    with {:ok, instance} <- Map.fetch(s.arm_instances, address),
+         {:ok, {:ok, bound}} <- Map.fetch(s.arm_bounds, instance) do
+      bound
+    else
+      _ -> :no_arm_bound
+    end
+  end
+
+  defp parameter_bound({:bind_column, _, _, _, raw}), do: value(raw)
+
+  defp parameter_bound(raw) do
+    case encoded_bytes(raw) do
+      <<bound::signed-64>> -> bound
+      other -> other
+    end
+  end
 
   defp wire_date_bind(sql, binds, e, s) do
-    case date_statement(sql) do
-      {position, identity} ->
+    case copy_statement(sql) do
+      {:bound, position} ->
+        actual = binds |> Enum.at(position) |> elem(4) |> value()
+        expected = arm_bound(s, Capture.address(e))
+
+        if actual === expected,
+          do: s,
+          else: failure(s, e, :store_bound_bind, actual, expected)
+
+      {:date, position, identity} ->
         id = binds |> Enum.at(identity) |> parameter_uuid()
         expected = payload_date(s, id)
         actual = binds |> Enum.at(position) |> elem(4) |> value()
@@ -416,10 +502,8 @@ defmodule AshOnetime.Test.ExitBoundary.DatabaseOrigins do
   def parameter_paths(_), do: []
 
   defp copied_parameters(parameters, path, sql, e, s) when is_list(parameters) do
-    case date_statement(sql) do
-      {position, identity} when length(parameters) > position and length(parameters) > identity ->
-        id = parameters |> Enum.at(identity) |> parameter_uuid()
-        expected = payload_date(s, id)
+    case parameter_copy(copy_statement(sql), parameters, e, s) do
+      {:ok, kind, position, expected} ->
         raw = Enum.at(parameters, position)
 
         at =
@@ -431,27 +515,51 @@ defmodule AshOnetime.Test.ExitBoundary.DatabaseOrigins do
 
         actual =
           if encoded? or match?({:bind_column, _, _, _, _}, raw),
-            do: parameter_date(raw),
+            do: decoded_parameter(kind, raw),
             else: raw
 
-        check_parameter_date(encoded?, s, e, at, actual, expected)
+        check_parameter_copy(kind, encoded?, s, e, at, actual, expected)
 
-      _ ->
+      :none ->
         s
     end
   end
 
   defp copied_parameters(_, _, _, _, s), do: s
 
-  defp check_parameter_date(true, s, e, _path, actual, expected),
+  defp parameter_copy({:date, position, identity}, parameters, _e, s)
+       when length(parameters) > position and length(parameters) > identity do
+    id = parameters |> Enum.at(identity) |> parameter_uuid()
+    {:ok, :date, position, payload_date(s, id)}
+  end
+
+  defp parameter_copy({:bound, position}, parameters, e, s) when length(parameters) > position,
+    do: {:ok, :bound, position, arm_bound(s, Capture.address(e))}
+
+  defp parameter_copy(_statement, _parameters, _e, _s), do: :none
+
+  defp decoded_parameter(:date, raw), do: parameter_date(raw)
+  defp decoded_parameter(:bound, raw), do: parameter_bound(raw)
+
+  defp check_parameter_copy(:date, true, s, e, _path, actual, expected),
     do:
       if(actual === expected,
         do: s,
         else: failure(s, e, :encoded_database_date_copy, actual, expected)
       )
 
-  defp check_parameter_date(false, s, e, path, actual, expected),
+  defp check_parameter_copy(:date, false, s, e, path, actual, expected),
     do: checked(s, e, path, actual, expected, :database_date_bind_copy)
+
+  defp check_parameter_copy(:bound, true, s, e, _path, actual, expected),
+    do:
+      if(actual === expected,
+        do: s,
+        else: failure(s, e, :encoded_store_bound_copy, actual, expected)
+      )
+
+  defp check_parameter_copy(:bound, false, s, e, path, actual, expected),
+    do: checked(s, e, path, actual, expected, :store_bound_bind_copy)
 
   defp nested_copies(%DBConnection.LogEntry{params: params} = value, path, sql, e, s) do
     s = copied_parameters(params, path ++ [:params], sql, e, s)
@@ -531,16 +639,20 @@ defmodule AshOnetime.Test.ExitBoundary.DatabaseOrigins do
   defp nested_list(tail, path, sql, e, s, n), do: nested_copies(tail, path ++ [n], sql, e, s)
 
   def date_copy(value, parameters, sql, s) do
-    case date_statement(sql) do
-      {_position, identity} ->
+    case copy_statement(sql) do
+      {:date, _position, identity} ->
         id = parameters |> Enum.at(identity) |> parameter_uuid()
         expected = payload_date(s, id)
         {parameter_date(value), expected}
 
-      nil ->
+      _ ->
         {value, :not_a_database_date_copy}
     end
   end
+
+  # The comparator's decoded handle_execute value: an int8 payload without its prefix.
+  def bound_copy(<<bound::signed-64>>, address, s), do: {bound, arm_bound(s, address)}
+  def bound_copy(value, address, s), do: {value, arm_bound(s, address)}
 
   defp at(value, []), do: value
   defp at(value, [key | path]) when is_tuple(value), do: at(elem(value, key), path)

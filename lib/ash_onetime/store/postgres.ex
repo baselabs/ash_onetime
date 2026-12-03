@@ -37,10 +37,11 @@ defmodule AshOnetime.Store.Postgres do
     SELECT setting::bigint AS milliseconds
     FROM pg_catalog.pg_settings WHERE name = 'statement_timeout'
   )
-  SELECT milliseconds, pg_catalog.set_config(
-    'statement_timeout', LEAST($1::bigint, COALESCE(NULLIF(milliseconds, 0), $1::bigint))::text, true
-  )
+  SELECT milliseconds
   FROM previous
+  CROSS JOIN LATERAL pg_catalog.set_config(
+    'statement_timeout', LEAST($1::bigint, COALESCE(NULLIF(milliseconds, 0), $1::bigint))::text, true
+  ) AS armed(setting)
   """
   @restore_statement_timeout "SELECT pg_catalog.set_config('statement_timeout', $1::text, true)"
 
@@ -2468,7 +2469,7 @@ defmodule AshOnetime.Store.Postgres do
 
     with {:ok, remaining, bound} <- store_time(deadline),
          # rule:store-statement-timeout
-         {:ok, %{rows: [[previous, _]]}} <-
+         {:ok, %{rows: [[previous]]}} <-
            SQL.query(repo, @arm_statement_timeout, [bound], [timeout: remaining] ++ options) do
       remaining = Deadline.time_left(deadline)
 

@@ -4,6 +4,7 @@
 
 defmodule AshOnetime.Test.ExitBoundary.ClockExpressions do
   alias AshOnetime.Test.ExitBoundary.Compiled
+  alias AshOnetime.Test.ExitBoundary.DatabaseOrigins
   @moduledoc false
 
   @starters [
@@ -21,14 +22,6 @@ defmodule AshOnetime.Test.ExitBoundary.ClockExpressions do
   @deadline_headroom 5_000
   @store AshOnetime.Store.Postgres
   @deadline_callbacks ["-with_checkout/3-fun-", "-with_worker_deadline/2-fun-"]
-
-  # The Store's statement arm (store_query) sets statement_timeout to its bound.
-  @arm_statement "'statement_timeout', LEAST($1::bigint,"
-
-  # PostgreSQL shows a millisecond setting in the largest unit that divides it evenly
-  # (guc.c: time_unit_conversion_table, convert_int_from_base_unit, ShowGUCOption), and
-  # set_config returns that text.
-  @setting_units [{"d", 86_400_000}, {"h", 3_600_000}, {"min", 60_000}, {"s", 1_000}]
 
   # Driver frames that receive the options of a Store call: the argument holding them.
   # Their first :timeout is the time left that Store frame computed; Ecto's log closure
@@ -95,6 +88,7 @@ defmodule AshOnetime.Test.ExitBoundary.ClockExpressions do
       time_left: %{},
       remaining: %{},
       frame_values: %{},
+      arm_bounds: %{},
       connected: Map.new(side.historical.connections, fn {holder, c} -> {holder, c.clock} end)
     }
 
@@ -483,10 +477,12 @@ defmodule AshOnetime.Test.ExitBoundary.ClockExpressions do
     end
   end
 
-  defp call(e, {Ecto.Adapters.SQL, :query, 4}, [_repo, sql, [bound], _options], s)
-       when is_binary(sql) and is_integer(bound) do
-    if String.contains?(sql, @arm_statement),
-      do: check(s, e, [2, 2, 2, 0], bound, store_frame_value(s, e.pid, :bound), :store_bound),
+  # Each Store arm query instance's bound, from the store_time return of its Store frame.
+  # DatabaseOrigins checks every copy of it under the O4 copy rule.
+  defp call(e, {Ecto.Adapters.SQL, :query, 4}, [_repo, sql, _parameters, _options], s)
+       when is_binary(sql) do
+    if DatabaseOrigins.arm_statement?(sql),
+      do: put_in(s.arm_bounds[e.index], store_frame_value(s, e.pid, :bound)),
       else: s
   end
 
@@ -772,22 +768,6 @@ defmodule AshOnetime.Test.ExitBoundary.ClockExpressions do
     |> attribute(e, mfa, :bound, expected_bound)
   end
 
-  defp returned(
-         e,
-         {Ecto.Adapters.SQL, :query, 4},
-         %{args: [_repo, sql, [bound], _options]},
-         {:ok, %{rows: [[previous, setting]]}},
-         s
-       )
-       when is_binary(sql) and is_integer(bound) and is_integer(previous) do
-    if String.contains?(sql, @arm_statement) do
-      armed = if previous == 0, do: bound, else: min(bound, previous)
-      check(s, e, [3, 1, :rows, 0, 1], setting, {:ok, setting_text(armed)}, :store_setting)
-    else
-      s
-    end
-  end
-
   defp returned(e, {module, :get, arity}, %{args: [{@deadline_key, _} | _]}, {d, _}, s)
        when module in [Process, :erlang] and arity in [1, 2] and is_integer(d),
        do: deadline_copy(s, e, [3, 0], d)
@@ -807,14 +787,6 @@ defmodule AshOnetime.Test.ExitBoundary.ClockExpressions do
        do: deadline_copy(s, e, [3, 0], d)
 
   defp returned(_e, _mfa, _frame, _value, s), do: s
-
-  defp setting_text(0), do: "0"
-
-  defp setting_text(milliseconds) do
-    Enum.find_value(@setting_units, "#{milliseconds}ms", fn {unit, size} ->
-      if rem(milliseconds, size) == 0, do: "#{div(milliseconds, size)}#{unit}"
-    end)
-  end
 
   # with_checkout_deadline narrows an inherited deadline to min(the call's timeout,
   # the time left it just read); any other with_store_deadline timeout is a constant.

@@ -464,8 +464,8 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
 
     rw = ri.events
     tw = ti.events
-    rdb = Registry.compute(:o4, [rw, run])
-    tdb = Registry.compute(:o4, [tw, twin])
+    rdb = Registry.compute(:o4, [rw, run, rc])
+    tdb = Registry.compute(:o4, [tw, twin, tc])
 
     state =
       state
@@ -2430,6 +2430,11 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
            ),
          else: assignments
 
+    assignments =
+      if DatabaseOrigins.arm_statement?(sql),
+        do: Map.put(assignments, 1, "statement_timeout_bound"),
+        else: assignments
+
     case Regex.run(~r/INSERT INTO .*?\((.*?)\)\s*VALUES\s*\((.*?)\)/s, sql) do
       [_, names, expressions] ->
         Enum.zip(String.split(names, ","), String.split(expressions, ","))
@@ -2542,6 +2547,17 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
     end
   end
 
+  # The Store arm's bound: other copies are O4 slots; the encoded one is checked per side.
+  defp column_value(a, b, "statement_timeout_bound", state, path) do
+    if match?(%{mfa: {Postgrex.Protocol, :handle_execute, 4}}, state.at) and
+         List.last(path) == :value do
+      state = store_bound_copy(a, :run, state, path)
+      store_bound_copy(b, :twin, state, path)
+    else
+      term(a, b, state, path)
+    end
+  end
+
   defp column_value(a, b, "operation_hash", state, path) do
     if a === nil and b === nil and plain_outcome_projection?(state),
       do: state,
@@ -2647,6 +2663,16 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
     if actual === expected,
       do: state,
       else: error(state, :o4_date_copy, path ++ [side], actual, expected)
+  end
+
+  defp store_bound_copy(value, side, state, path) do
+    database = elem(state.databases, if(side == :run, do: 0, else: 1))
+    address = Capture.address(state.current[side])
+    {actual, expected} = DatabaseOrigins.bound_copy(value, address, database)
+
+    if actual === expected,
+      do: state,
+      else: error(state, :o4_bound_copy, path ++ [side], actual, expected)
   end
 
   defp response_slot(%{at: %{mfa: {AshOnetime.Admission, f, _}}}, [

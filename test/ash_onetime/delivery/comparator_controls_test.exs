@@ -8134,7 +8134,7 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
 
       assert clocks != [] and Enum.all?(clocks, &(&1 == 1184))
 
-      database = DatabaseOrigins.build(wire, side)
+      database = database_origins(wire, side)
 
       date_sources =
         for {:data_column, sql, _, _, name, _, _, 1082, _, _} <- rows,
@@ -8155,7 +8155,8 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
         :database_date_return,
         :database_date_bind_copy,
         :completion_date_frame,
-        :completion_date_environment
+        :completion_date_environment,
+        :store_bound_bind_copy
       ]
 
       for token <- required,
@@ -8198,11 +8199,11 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
 
     for side <- [replay.run, replay.twin] do
       prior_wire = side.prior |> Origins.build() |> TransportReferences.build() |> Wire.build()
-      prior = DatabaseOrigins.build(prior_wire, side.prior)
+      prior = database_origins(prior_wire, side.prior)
       wire = side |> Origins.build() |> TransportReferences.build() |> Wire.build()
 
       database =
-        DatabaseOrigins.build(
+        database_origins(
           wire,
           Map.put(side, :prior_database, prior)
         )
@@ -8232,7 +8233,7 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
 
     for side <- [pair.run, pair.twin] do
       prior_wire = side.prior |> Origins.build() |> TransportReferences.build() |> Wire.build()
-      prior = DatabaseOrigins.build(prior_wire, side.prior)
+      prior = database_origins(prior_wire, side.prior)
       assert prior.errors == []
       assert map_size(prior.outcome_writes) == 1
       assert map_size(prior.outcomes) == 1
@@ -8256,7 +8257,7 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
       wire = side |> Origins.build() |> TransportReferences.build() |> Wire.build()
 
       database =
-        DatabaseOrigins.build(
+        database_origins(
           wire,
           Map.put(side, :prior_database, prior)
         )
@@ -10640,4 +10641,8 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
 
   defp tls_state_list(tail, path, kind, socket, position),
     do: tls_state_paths(tail, path ++ [{:improper_tail, position}], kind, socket)
+
+  # O4 checks the Store arm bound's copies against that side's own O3 result.
+  defp database_origins(wire, side),
+    do: DatabaseOrigins.build(wire, side, ClockExpressions.build(Origins.build(side), side))
 end

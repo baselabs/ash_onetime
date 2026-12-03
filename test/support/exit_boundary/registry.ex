@@ -304,7 +304,7 @@ defmodule AshOnetime.Test.ExitBoundary.Registry do
       locations: [:column, :column_copy, :bind_copy, :relation_copy],
       expression: :statement,
       statements: @database_statements,
-      compute: {AshOnetime.Test.ExitBoundary.DatabaseOrigins, :build, 2}
+      compute: {AshOnetime.Test.ExitBoundary.DatabaseOrigins, :build, 3}
     },
     %{id: :o5, source: :literal, locations: [:otherwise], expression: :exact},
     %{
