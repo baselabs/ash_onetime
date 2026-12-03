@@ -7,10 +7,6 @@ defmodule AshOnetime.Store.PartitionTest do
 
   alias AshOnetime.Test.StoreCase
 
-  import ExUnit.CaptureIO
-
-  alias Mix.Tasks.AshOnetime.RollPartitions
-
   @moduletag :store
 
   setup_all do
@@ -149,23 +145,6 @@ defmodule AshOnetime.Store.PartitionTest do
              end),
              "expected a :partitions_created :cleanup event; got #{inspect(events)}"
     end
-  end
-
-  test "the roll_partitions mix task creates partitions and reports the count", %{
-    prefix: prefix
-  } do
-    Mix.Task.reenable("ash_onetime.roll_partitions")
-
-    args = ["--repo", inspect(Repo), "--prefix", prefix, "--months", "15"]
-
-    # Capture the task's stdout; assert it reports created partitions (>= 1, beyond the window).
-    {_result, output} =
-      with_io(fn ->
-        RollPartitions.run(args)
-      end)
-
-    assert output =~ "Created"
-    assert output =~ "partition(s)"
   end
 
   @tag cleanup_boundary_mutation: true

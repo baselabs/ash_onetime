@@ -4363,7 +4363,7 @@ defmodule AshOnetime.MutationCheck do
       test_name:
         "roll_partitions/2 (SEC-5 forward partition creation) emits a :cleanup :partitions_created telemetry event on a roll",
       assertion: ":partitions_created",
-      assertion_line: 146
+      assertion_line: 142
     },
     "rls-error-to-kept" => %{
       tag: "rls_error_to_kept_mutation",
