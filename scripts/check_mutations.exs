@@ -3345,8 +3345,9 @@ defmodule AshOnetime.MutationCheck do
     },
     "maintenance-registration" => %{
       path: "lib/ash_onetime/store/postgres.ex",
-      original: "if Install.enforced?() do",
-      mutated: "if not Install.enforced?() do",
+      original:
+        "{:error, reason} -> {:error, Result.failure(reason, :not_started, :not_applicable)}",
+      mutated: "{:error, _reason} -> :ok",
       test: "test/ash_onetime/maintenance_test.exs",
       tag: "maintenance_registration",
       test_name:

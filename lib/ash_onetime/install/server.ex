@@ -16,7 +16,7 @@ defmodule AshOnetime.Install.Server do
   @registry AshOnetime.Install.Registry
 
   def start_link(install) do
-    if Install.enforced?() do
+    Install.when_enforced do
       case Install.repo(install) do
         {:ok, repo} ->
           identity = repo_identity(repo.get_dynamic_repo())

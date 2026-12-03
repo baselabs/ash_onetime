@@ -44,7 +44,7 @@ defmodule AshOnetime.Resource.Verifier do
   defp verify_install(dsl_state, _protections) do
     install = Verifier.get_option(dsl_state, [:onetime], :install, nil)
 
-    if AshOnetime.Install.enforced?() do
+    AshOnetime.Install.when_enforced do
       verify_declared_install(dsl_state, install)
     else
       :ok

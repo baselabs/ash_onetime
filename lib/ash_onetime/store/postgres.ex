@@ -156,7 +156,7 @@ defmodule AshOnetime.Store.Postgres do
   defp admission_prefix(prefix, _install), do: prefix
 
   defp verify_install(target) do
-    if Install.enforced?() do
+    Install.when_enforced do
       case Install.Server.admit(target) do
         :ok -> :ok
         {:error, reason} -> {:error, Result.failure(reason, :not_started, :not_applicable)}

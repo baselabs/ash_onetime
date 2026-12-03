@@ -36,16 +36,20 @@ defmodule AshOnetime.Install do
   end
 
   # Only a build compiled with enforce_maintenance: false may switch enforcement off at
-  # runtime. Every other build expands to the literal true, so callers carry no
+  # runtime. Every other build compiles only the enforced block, so no caller carries a
   # conditional on a constant.
   if @allow_test_disable do
     @doc false
-    defmacro enforced? do
-      quote do: Application.get_env(:ash_onetime, :enforce_maintenance) != false
+    defmacro when_enforced(do: enforced, else: disabled) do
+      quote do
+        if Application.get_env(:ash_onetime, :enforce_maintenance) != false,
+          do: unquote(enforced),
+          else: unquote(disabled)
+      end
     end
   else
     @doc false
-    defmacro enforced?, do: true
+    defmacro when_enforced(do: enforced, else: _disabled), do: enforced
   end
 
   @doc false
