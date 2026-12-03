@@ -261,14 +261,23 @@ defmodule AshOnetime.Store.PostgresTest do
   end
 
   test "the retention floor keeps a still-acceptable nonce when the app clock lags the database",
-       %{target: target} do
+       %{target: target, prefix: prefix} do
     # Double-spend scenario: the application clock lags the PostgreSQL clock. Freeze the app
-    # clock far in the past so the nonce is valid against the acceptance window, while its
-    # issuance-based cleanup horizon already sits in the database's past. The retention floor
+    # clock in the past so the nonce is valid against the acceptance window, while its
+    # issuance-based cleanup horizon sits below the database's floor. The retention floor
     # (transaction_timestamp() + margin) must therefore win and keep the nonce retained for the
     # full margin beyond admission — a 1-microsecond floor would let cleanup delete it
     # immediately and let a replay re-admit (double-spend).
-    lagging_now = DateTime.utc_now() |> DateTime.add(-3600, :second) |> DateTime.truncate(:second)
+    #
+    # The store refuses a proof whose acceptance deadline is at or before its cleanup bound,
+    # so the lag puts that deadline (issued_at + max_age + clock_skew + margin, the same as
+    # the cleanup horizon here) on the first whole second after the bound.
+    %{rows: [[cutoff]]} =
+      SQL.query!(Repo, ~s|SELECT cutoff FROM "#{prefix}".ash_onetime_nonce_cleanup_bound|, [])
+
+    horizon = 60 + 15 + AshOnetime.Window.cleanup_skew_margin_seconds()
+    deadline = cutoff |> DateTime.add(1, :second) |> DateTime.truncate(:second)
+    lagging_now = DateTime.add(deadline, -horizon, :second)
     Clock.freeze(lagging_now)
 
     {:ok, request} =
