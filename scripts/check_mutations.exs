@@ -3891,7 +3891,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "dsl_idempotency_mutation",
       test_name: "idempotency requires replay contracts",
       assertion: "assert status != 0, output",
-      assertion_line: 835,
+      assertion_line: 836,
       probe: {"excessive_bounds.exs", "AshOnetime.CompileFixtures.ExcessiveBounds"}
     },
     "dsl-nonce" => %{
@@ -3900,7 +3900,7 @@ defmodule AshOnetime.MutationCheck do
         "  defp verify_nonce(protection, context), do: verify_nonce_details(protection, context)",
       mutated: "  defp verify_nonce(protection, _context), do: {:ok, protection}",
       test: "test/compile_fixtures_test.exs",
-      assertion_line: 835,
+      assertion_line: 836,
       tag: "dsl_nonce_mutation",
       test_name: "nonce rejects replay response configuration",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3912,7 +3912,7 @@ defmodule AshOnetime.MutationCheck do
         "  defp verify_nonce_key(protection, context), do: verify_nonce_key_details(protection, context)",
       mutated: "  defp verify_nonce_key(_protection, _context), do: :ok",
       test: "test/compile_fixtures_test.exs",
-      assertion_line: 835,
+      assertion_line: 836,
       tag: "dsl_nonce_key_mutation",
       test_name: "nonce requires trusted key sources",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3924,7 +3924,7 @@ defmodule AshOnetime.MutationCheck do
         "  defp verify_lifecycle(protection, context), do: verify_lifecycle_details(protection, context)",
       mutated: "  defp verify_lifecycle(_protection, _context), do: :ok",
       test: "test/compile_fixtures_test.exs",
-      assertion_line: 835,
+      assertion_line: 836,
       tag: "dsl_lifecycle_mutation",
       test_name: "idempotency rejects replay-unsafe lifecycle callbacks",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3950,7 +3950,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "dsl_references_mutation",
       test_name: "key sources must reference declared action inputs",
       assertion: "assert status != 0, output",
-      assertion_line: 835,
+      assertion_line: 836,
       probe: {"missing_key_reference.exs", "AshOnetime.CompileFixtures.MissingKeyReference"}
     },
     "dsl-builtin-options" => %{
@@ -3959,7 +3959,7 @@ defmodule AshOnetime.MutationCheck do
         "  defp verify_replay_ref(ref, allowlist), do: verify_replay_ref_details(ref, allowlist)",
       mutated: "  defp verify_replay_ref(_ref, _allowlist), do: :ok",
       test: "test/compile_fixtures_test.exs",
-      assertion_line: 835,
+      assertion_line: 836,
       tag: "dsl_builtin_options_mutation",
       test_name: "replay-safe built-ins require literal options",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3971,7 +3971,7 @@ defmodule AshOnetime.MutationCheck do
         "  defp verify_replay_validation(validation), do: verify_replay_validation_details(validation)",
       mutated: "  defp verify_replay_validation(_validation), do: :ok",
       test: "test/compile_fixtures_test.exs",
-      assertion_line: 835,
+      assertion_line: 836,
       tag: "dsl_validations_mutation",
       test_name: "idempotency rejects replay-unsafe validations",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3983,7 +3983,7 @@ defmodule AshOnetime.MutationCheck do
         "  defp verify_tenant_scope(scope, protection, context),\n    do: verify_tenant_scope_details(scope, protection, context)",
       mutated: "  defp verify_tenant_scope(_scope, _protection, _context), do: :ok",
       test: "test/compile_fixtures_test.exs",
-      assertion_line: 835,
+      assertion_line: 836,
       tag: "dsl_attribute_tenant_scope_mutation",
       test_name: "attribute multitenancy requires the tenant discriminator in scope",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -3996,7 +3996,7 @@ defmodule AshOnetime.MutationCheck do
       original: "not is_nil(tenant_attribute) and attribute == tenant_attribute",
       mutated: "not is_nil(tenant_attribute) and is_atom(attribute)",
       test: "test/compile_fixtures_test.exs",
-      assertion_line: 835,
+      assertion_line: 836,
       tag: "dsl_attribute_tenant_scope_equality_mutation",
       test_name: "attribute multitenancy rejects a non-tenant attribute in scope",
       assertion: "ASH_ONETIME_FIXTURE_RESULT=compiled",
@@ -11123,67 +11123,67 @@ defmodule AshOnetime.MutationCheck do
                  test_name:
                    "plain: without maintenance an unprivileged role cannot execute ash_onetime_expire_responses",
                  assertion: "assert {:error",
-                 assertion_line: 338,
+                 assertion_line: 340,
                  required_failures: [
                    %{
                      test_name:
                        "plain: without maintenance an unprivileged role cannot execute ash_onetime_expire_responses",
                      assertion: "assert {:error",
-                     assertion_line: 338
+                     assertion_line: 340
                    },
                    %{
                      test_name:
                        "plain: without maintenance an unprivileged role cannot execute ash_onetime_cleanup_idempotency",
                      assertion: "assert {:error",
-                     assertion_line: 338
+                     assertion_line: 340
                    },
                    %{
                      test_name:
                        "plain: without maintenance an unprivileged role cannot execute ash_onetime_cleanup_nonce",
                      assertion: "assert {:error",
-                     assertion_line: 338
+                     assertion_line: 340
                    },
                    %{
                      test_name:
                        "plain: without maintenance an unprivileged role cannot execute ash_onetime_reap_idempotency",
                      assertion: "assert {:error",
-                     assertion_line: 338
+                     assertion_line: 340
                    },
                    %{
                      test_name:
                        "plain: without maintenance an unprivileged role cannot execute ash_onetime_cleanup_eligible",
                      assertion: "assert {:error",
-                     assertion_line: 338
+                     assertion_line: 340
                    },
                    %{
                      test_name:
                        "2: without maintenance an unprivileged role cannot execute ash_onetime_expire_responses",
                      assertion: "assert {:error",
-                     assertion_line: 338
+                     assertion_line: 340
                    },
                    %{
                      test_name:
                        "2: without maintenance an unprivileged role cannot execute ash_onetime_cleanup_idempotency",
                      assertion: "assert {:error",
-                     assertion_line: 338
+                     assertion_line: 340
                    },
                    %{
                      test_name:
                        "2: without maintenance an unprivileged role cannot execute ash_onetime_cleanup_nonce",
                      assertion: "assert {:error",
-                     assertion_line: 338
+                     assertion_line: 340
                    },
                    %{
                      test_name:
                        "2: without maintenance an unprivileged role cannot execute ash_onetime_reap_idempotency",
                      assertion: "assert {:error",
-                     assertion_line: 338
+                     assertion_line: 340
                    },
                    %{
                      test_name:
                        "2: without maintenance an unprivileged role cannot execute ash_onetime_cleanup_eligible",
                      assertion: "assert {:error",
-                     assertion_line: 338
+                     assertion_line: 340
                    }
                  ]
                },
