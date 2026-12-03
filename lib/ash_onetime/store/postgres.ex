@@ -2469,6 +2469,7 @@ defmodule AshOnetime.Store.Postgres do
 
     with {:ok, remaining, bound} <- store_time(deadline),
          # rule:store-statement-timeout
+         # rule:pc_o4_store_bound_copy
          {:ok, %{rows: [[previous]]}} <-
            SQL.query(repo, @arm_statement_timeout, [bound], [timeout: remaining] ++ options) do
       remaining = Deadline.time_left(deadline)

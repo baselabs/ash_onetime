@@ -344,12 +344,26 @@ defmodule AshOnetime.DeliveryComparatorControls do
       path: "lib/ash_onetime/store/postgres.ex",
       original: "      [partition_date, codec, digest] ++\n",
       mutated:
-        "      [if(claim.operation_hash == COMPARATOR_DATE_OPERATION, do: Date.add(partition_date, 1), else: partition_date), codec, digest] ++\n",
+        "      [if(claim.operation_hash == COMPARATOR_RUN_OPERATION, do: Date.add(partition_date, 1), else: partition_date), codec, digest] ++\n",
       action: :external_issue,
       branch: :execute,
       fault: nil,
       kind: :comparison,
       rules: [:o4, :o4_date_copy],
+      opts: []
+    },
+    %{
+      id: :pc_o4_store_bound_copy,
+      path: "lib/ash_onetime/store/postgres.ex",
+      original:
+        "SQL.query(repo, @arm_statement_timeout, [bound], [timeout: remaining] ++ options)",
+      mutated:
+        "SQL.query(repo, @arm_statement_timeout, [if(COMPARATOR_RUN_OPERATION in parameters, do: bound - 1, else: bound)], [timeout: remaining] ++ options)",
+      action: :external_issue,
+      branch: :execute,
+      fault: nil,
+      kind: :comparison,
+      rules: [:o4, :o4_bound_copy],
       opts: []
     },
     %{

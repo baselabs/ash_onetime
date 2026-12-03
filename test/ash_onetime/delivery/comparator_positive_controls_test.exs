@@ -57,6 +57,18 @@ defmodule AshOnetime.Delivery.ComparatorPositiveControlsTest do
                "the altered date copy must be the first native divergence"
       end
 
+      if control.id == :pc_o4_store_bound_copy and errors != [] do
+        assert match?(
+                 %{
+                   at: %{mfa: {Ecto.Adapters.SQL, :query, 4}},
+                   rule: :o4,
+                   path: [{:store_bound_bind_copy, [2, 2, 2, 0]}]
+                 },
+                 hd(errors)
+               ),
+               "the altered arm bind must be the first native divergence"
+      end
+
       if errors != [] do
         IO.puts(
           "QUALIFIED_ORIGIN_CONTROL" <>
@@ -81,14 +93,15 @@ defmodule AshOnetime.Delivery.ComparatorPositiveControlsTest do
     end
   end
 
-  defp with_runtime(%{id: :pc_o4_date_copy, path: path, action: action}, callback) do
+  # A run-only control names the withheld resource's operation in its mutated source.
+  defp with_runtime(%{kind: :comparison, path: path, action: action}, callback) do
     source = File.read!(path)
 
-    if String.contains?(source, "COMPARATOR_DATE_OPERATION") do
+    if String.contains?(source, "COMPARATOR_RUN_OPERATION") do
       {:ok, operation} = AshOnetime.Test.ExitBoundary.Registry.operation(Withheld, action)
 
       source =
-        String.replace(source, "COMPARATOR_DATE_OPERATION", inspect(operation, limit: :infinity))
+        String.replace(source, "COMPARATOR_RUN_OPERATION", inspect(operation, limit: :infinity))
 
       Compiled.with_source(source, path, callback)
     else
