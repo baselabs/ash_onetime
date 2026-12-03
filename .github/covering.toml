@@ -17,9 +17,6 @@ gate = [
 setup = [
   "actions/checkout",
   "erlef/setup-beam",
-  "actions/cache/restore",
-  "actions/cache/save",
-  "actions/upload-artifact",
 ]
 
 [[ci_only]]
@@ -54,13 +51,8 @@ reason = "Runs erl and elixir against the runner's installed toolchain; mix, eli
 
 [[ci_only]]
 job = "gate"
-step = "Refuse an unknown mode, and a save off the default branch"
-reason = "Validates the cache step's inputs and reads the runner's ref; the cache exists only on hosted runners."
-
-[[ci_only]]
-job = "gate"
-step = "Name the cache"
-reason = "Derives the Actions cache key from runner context and writes it to the step outputs."
+step = "Restore the release build"
+reason = "Restores the Actions cache, which exists only on hosted runners."
 
 [[ci_only]]
 job = "gate"
@@ -99,33 +91,5 @@ reason = "Runs mix with the floor version from step outputs and a deps directory
 
 [[ci_only]]
 job = "gate"
-step = "Check formatting"
-reason = "Runs mix, which runs only on hosted runners."
-
-[[ci_only]]
-job = "gate"
-step = "Check the lock for unused entries"
-reason = "Runs mix, which runs only on hosted runners."
-
-[[ci_only]]
-job = "gate"
-step = "Credo"
-reason = "Runs mix, which runs only on hosted runners."
-
-[[ci_only]]
-job = "gate"
-step = "Sobelow"
-reason = "Runs mix, which runs only on hosted runners."
-
-[[ci_only]]
-job = "gate"
-step = "Capture the formatter's proposed diff"
-reason = "Runs mix after a failed format check and writes the diff to the runner's temporary directory for upload."
-
-[[ignore_env]]
-name = "DATABASE_URL"
-reason = "Workflow-level fixture URL for the database jobs; no gate step reads it."
-
-[[ignore_env]]
-name = "ASH_ONETIME_SUPERUSER_URL"
-reason = "Workflow-level fixture URL for the database jobs; no gate step reads it."
+step = "Run the edit checks"
+reason = "Runs mix for formatting, unused lock entries, Credo and Sobelow, and uploads the formatter's diff as a run artifact; mix runs only on hosted runners."

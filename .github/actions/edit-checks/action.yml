@@ -5,7 +5,7 @@
 name: Edit checks
 description: >-
   Run the static checks whose result follows from the checkout and its fetched lock alone:
-  formatting, unused lock entries, strict Credo, Sobelow and REUSE. None compiles this
+  formatting, unused lock entries, strict Credo and Sobelow. None compiles this
   project or needs a database. Qualification and work runs call it from their gate job; the
   drift report calls it on its fresh upstream resolution.
 
@@ -37,10 +37,6 @@ runs:
       if: ${{ !cancelled() }}
       shell: bash
       run: mix sobelow --exit low --skip --router :none --include-mix-tasks
-    - name: REUSE
-      if: ${{ !cancelled() }}
-      shell: bash
-      run: pipx run --spec 'reuse[charset-normalizer]==6.3.0' reuse lint -q
 
     # Last, because it rewrites the checkout.
     - name: Capture the formatter's proposed diff

@@ -22,10 +22,6 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  DATABASE_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
-  ASH_ONETIME_SUPERUSER_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
-
 # Hosted parallelism: at most 30 runners per run. The gate and the verdict each run
 # alone. Native and controls share 2 slots because controls waits for native.
 # Before proofs: quality + Hex archives, then release gates + 1 test suite + 4 small-matrix
@@ -94,6 +90,8 @@ jobs:
       - name: Read defaults and service pins at the branch head
         id: versions
         uses: ./.github/actions/toolchain
+      - name: REUSE
+        run: pipx run --spec 'reuse[charset-normalizer]==6.3.0' reuse lint -q
       - name: Read shared test partitions
         id: test-shards
         env:
@@ -106,7 +104,8 @@ jobs:
           otp: ${{ steps.versions.outputs.otp }}
       # Restore only; the cache warmer on the default branch writes the release cache. It holds
       # the dependency builds the formatter plugin, Credo and Sobelow load.
-      - uses: ./.github/actions/mix-cache
+      - name: Restore the release build
+        uses: ./.github/actions/mix-cache
         with:
           mode: restore
           cell: release
@@ -120,8 +119,7 @@ jobs:
             exit 1
           fi
       # The offline advisory scan of every committed lock, and both audits of mix.lock.
-      - if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        uses: ./.github/actions/security
+      - uses: ./.github/actions/security
       # The floor cell fetches into its own directory, so the release cell's deps stay as
       # restored. Its deps.audit reads the floor lock through the release cell's mix_audit build.
       - name: Check and audit the Ash floor cell's committed lock
@@ -138,7 +136,8 @@ jobs:
           mix hex.audit
           lock_dir=$(mix run --no-start --no-compile --no-deps-check -e 'IO.write(Path.dirname(Mix.Project.config()[:lockfile]))')
           env -u ASH_ONETIME_ASH_VERSION -u MIX_DEPS_PATH mix deps.audit --path "$lock_dir"
-      - if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+      - name: Run the edit checks
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         uses: ./.github/actions/edit-checks
         with:
           format-diff-artifact: format-diff
@@ -150,6 +149,9 @@ jobs:
     # Slowest green: 8 min 6 s warm, run 46746430011, whose Dialyzer PLTs build cold (the
     # release cache holds none). Add 3 min cold; about twice 11 min 6 s.
     timeout-minutes: 23
+    env:
+      DATABASE_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
+      ASH_ONETIME_SUPERUSER_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -177,6 +179,8 @@ jobs:
     timeout-minutes: 69
 
     env:
+      DATABASE_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
+      ASH_ONETIME_SUPERUSER_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-work-tests"
       ASH_ONETIME_RLS_PRUNE_TESTS: "1"
 
@@ -233,6 +237,8 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.gate.outputs.qualification_shards) }}
     env:
+      DATABASE_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
+      ASH_ONETIME_SUPERUSER_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-proofs-${{ strategy.job-index }}"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -274,6 +280,8 @@ jobs:
         postgres: ${{ fromJSON(needs.gate.outputs.postgres_all_lanes) }}
         shard: ${{ fromJSON(needs.gate.outputs.native_shards) }}
     env:
+      DATABASE_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
+      ASH_ONETIME_SUPERUSER_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-comparator-native-${{ strategy.job-index }}"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -305,6 +313,8 @@ jobs:
         postgres: ${{ fromJSON(needs.gate.outputs.postgres_all_lanes) }}
         shard: ${{ fromJSON(needs.gate.outputs.control_shards) }}
     env:
+      DATABASE_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
+      ASH_ONETIME_SUPERUSER_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-comparator-controls-${{ strategy.job-index }}"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -335,6 +345,8 @@ jobs:
         postgres: ${{ fromJSON(needs.gate.outputs.postgres_lanes) }}
 
     env:
+      DATABASE_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
+      ASH_ONETIME_SUPERUSER_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-postgres-${{ strategy.job-index }}"
       ASH_ONETIME_POSTGRES_COMPAT_MAJOR: ${{ matrix.postgres.major }}
       ASH_ONETIME_RLS_PRUNE_TESTS: "1"
@@ -397,6 +409,8 @@ jobs:
         ash: ${{ fromJSON(format('["{0}","latest"]', needs.gate.outputs.ash_floor)) }}
 
     env:
+      DATABASE_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
+      ASH_ONETIME_SUPERUSER_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-compat-${{ strategy.job-index }}"
       ASH_ONETIME_ASH_VERSION: ${{ matrix.ash }}
 
@@ -446,6 +460,8 @@ jobs:
     timeout-minutes: 36
 
     env:
+      DATABASE_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
+      ASH_ONETIME_SUPERUSER_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
       # Remove when the pinned Elixir fixes Mix's process lock waiting on itself.
       MIX_OS_CONCURRENCY_LOCK: "0"
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-release"
@@ -477,6 +493,8 @@ jobs:
         include: ${{ fromJSON(needs.gate.outputs.beam_lanes != '[]' && needs.gate.outputs.beam_lanes || '[{"elixir":"","otp":""}]') }}
 
     env:
+      DATABASE_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
+      ASH_ONETIME_SUPERUSER_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-lane-${{ strategy.job-index }}"
 
     steps:

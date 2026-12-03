@@ -37,14 +37,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# Tests require the dedicated loopback ash_onetime_test database as postgres.
+# Tests require the dedicated loopback ash_onetime_test database as postgres. Every job
+# that loads the test config sets DATABASE_URL and ASH_ONETIME_SUPERUSER_URL in its env.
 # The shared postgres action publishes the platform engine on loopback port 18841.
 # Observer connections use the Repo URL. Each job's PostgreSQL is its own superuser
 # container, so the privileged operation-hold tests run against it rather than skipping.
-env:
-  DATABASE_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
-  ASH_ONETIME_SUPERUSER_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
-
 jobs:
   # .tool-versions lists defaults first, followed by the compatibility pairs.
   # mix.exs owns the Ash security floor used by the compatibility matrix.
@@ -109,6 +106,8 @@ jobs:
         ash: ${{ fromJSON(format('["{0}","latest"]', needs.toolchain.outputs.ash_floor)) }}
 
     env:
+      DATABASE_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
+      ASH_ONETIME_SUPERUSER_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-compat-${{ strategy.job-index }}"
       ASH_ONETIME_ASH_VERSION: ${{ matrix.ash }}
 
@@ -160,6 +159,8 @@ jobs:
     timeout-minutes: 35
 
     env:
+      DATABASE_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
+      ASH_ONETIME_SUPERUSER_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
       # Remove when the pinned Elixir fixes Mix's process lock waiting on itself.
       MIX_OS_CONCURRENCY_LOCK: "0"
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-release"
@@ -187,6 +188,8 @@ jobs:
       matrix:
         route: ${{ fromJSON(needs.toolchain.outputs.matrix_routes) }}
     env:
+      DATABASE_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
+      ASH_ONETIME_SUPERUSER_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-comparator-matrix-${{ strategy.job-index }}"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -214,6 +217,8 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.toolchain.outputs.scheduling_shards) }}
     env:
+      DATABASE_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
+      ASH_ONETIME_SUPERUSER_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-comparator-scheduling-${{ strategy.job-index }}"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -242,6 +247,8 @@ jobs:
         postgres: ${{ fromJSON(needs.toolchain.outputs.postgres_all_lanes) }}
         shard: ${{ fromJSON(needs.toolchain.outputs.native_shards) }}
     env:
+      DATABASE_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
+      ASH_ONETIME_SUPERUSER_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-comparator-native-${{ strategy.job-index }}"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -272,6 +279,8 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.toolchain.outputs.control_shards) }}
     env:
+      DATABASE_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
+      ASH_ONETIME_SUPERUSER_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-comparator-controls-${{ strategy.job-index }}"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -301,6 +310,8 @@ jobs:
         shard: ${{ fromJSON(needs.toolchain.outputs.mutation_shards) }}
 
     env:
+      DATABASE_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
+      ASH_ONETIME_SUPERUSER_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-mutations-${{ strategy.job-index }}"
 
     steps:
@@ -333,6 +344,8 @@ jobs:
         include: ${{ fromJSON(needs.toolchain.outputs.beam_lanes != '[]' && needs.toolchain.outputs.beam_lanes || '[{"elixir":"","otp":""}]') }}
 
     env:
+      DATABASE_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
+      ASH_ONETIME_SUPERUSER_URL: "ecto://postgres:postgres@127.0.0.1:18841/ash_onetime_test"
       ASH_ONETIME_TEST_SERVER: "ao-${{ github.run_id }}-${{ github.run_attempt }}-lane-${{ strategy.job-index }}"
 
     steps:
