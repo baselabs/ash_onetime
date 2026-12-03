@@ -41,8 +41,10 @@ defmodule AshOnetime.MaintenanceColdTest do
       unless Process.whereis(AshOnetime.Test.Repo), do: raise("Repo was not started")
       """
 
+      # The cold VM runs this build: mix test does not export MIX_ENV to the child.
       {output, code} =
         System.cmd("mix", ["run", "--no-start", "--no-compile", "-e", script],
+          env: [{"MIX_ENV", Atom.to_string(Mix.env())}],
           stderr_to_stdout: true
         )
 
