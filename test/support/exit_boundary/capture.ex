@@ -69,7 +69,7 @@ defmodule AshOnetime.Test.ExitBoundary.Capture do
   # match specification, or its declared module is traced whole and does not
   # turn it off as a pure BIF. Setting a covered frame changes nothing, and
   # clearing one would untrace what the session must keep.
-  def covered?({module, function, arity} = mfa, frames, options) do
+  def covered?({module, function, _arity} = mfa, frames, options) do
     MapSet.member?(frames, mfa) or MapSet.member?(frames, {module, :_, :_}) or
       MapSet.member?(frames, {module, function, :_}) or
       (module in Classifier.traced_modules() and not pure_off?(mfa, options))
