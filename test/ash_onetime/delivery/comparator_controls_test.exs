@@ -7474,6 +7474,11 @@ defmodule AshOnetime.Delivery.ComparatorControlsTest do
         pair = observe(context, row!(:issue, :execute), Values.set()[:va])
         result = Comparator.compare(pair)
         locations = Enum.map(result.errors, &{&1.at, &1.rule, &1.path})
+
+        for error <- result.errors do
+          Diagnostics.emit("TLS_ARM_BOUND_DIFFERENCE", Map.take(error, [:at, :rule, :path]))
+        end
+
         assert locations == [], "comparator differences: #{Diagnostics.render(locations)}"
         {run_clocks, twin_clocks} = result.clocks
         bounds = Enum.map([run_clocks, twin_clocks], &Map.values(&1.arm_bounds))
