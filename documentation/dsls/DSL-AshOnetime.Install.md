@@ -12,6 +12,7 @@ Declares the Repo, schemas and database roles for a store.
 
 
 
+
 ### Options
 
 | Name | Type | Default | Docs |
@@ -29,6 +30,7 @@ Declares the Repo, schemas and database roles for a store.
 
 ## maintenance
 Declares scheduling, work bounds and admission deadlines.
+
 
 
 
