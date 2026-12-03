@@ -312,17 +312,21 @@ defmodule AshOnetime.Store.StatementDeadlineTest do
 
     {_, gateways} =
       Macro.prewalk(source, [], fn
-        {kind, _, [{name, _, _}, [do: body]]} = function, gateways when kind in [:def, :defp] ->
+        {kind, _, [head, [do: body]]} = function, gateways when kind in [:def, :defp] ->
           if has_native_query?(body),
-            do: {function, [name | gateways]},
+            do: {function, [function_name(head) | gateways]},
             else: {function, gateways}
 
         node, gateways ->
           {node, gateways}
       end)
 
-    assert Enum.sort(gateways) == [:maintenance_query, :restore_statement_timeout, :store_query]
+    assert Enum.sort(gateways) == [:maintenance_query, :reset_statement_timeout, :store_query]
   end
+
+  # A guarded head nests the call under :when.
+  defp function_name({:when, _, [head | _guards]}), do: function_name(head)
+  defp function_name({name, _, _}), do: name
 
   defp has_native_query?(body) do
     {_, found?} =
