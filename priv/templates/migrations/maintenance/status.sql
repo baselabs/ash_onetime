@@ -73,12 +73,14 @@ BEGIN
     SELECT count(*), extract(epoch FROM (transaction_timestamp()-min(retain_until)))::bigint
       INTO idempotency_count,idempotency_age FROM (
       SELECT retain_until FROM @schema@.ash_onetime_idempotency_claims
+      -- rule:status-retention-cutoff
       WHERE state='complete' AND hold_reference IS NULL AND retain_until<transaction_timestamp()
       ORDER BY retain_until LIMIT 10001
     ) eligible;
     SELECT count(*), extract(epoch FROM (transaction_timestamp()-min(retain_until)))::bigint
       INTO nonce_count,nonce_age FROM (
       SELECT retain_until FROM @schema@.ash_onetime_nonce_claims
+      -- rule:status-nonce-retention-cutoff
       WHERE retain_until<transaction_timestamp()
       ORDER BY retain_until LIMIT 10001
     ) eligible;
@@ -86,8 +88,10 @@ BEGIN
     SELECT cutoff INTO nonce_bound FROM @schema@.ash_onetime_nonce_cleanup_bound;
     cleanup_backlog := jsonb_build_object(
       'idempotency',jsonb_build_object('count',least(idempotency_count,10000),
+        -- rule:status-idempotency-cap
         'capped',idempotency_count>10000,'oldest_age_seconds',idempotency_age),
       'nonce',jsonb_build_object('count',least(nonce_count,10000),
+        -- rule:status-nonce-cap
         'capped',nonce_count>10000,'oldest_age_seconds',nonce_age));
     SELECT extract(epoch FROM (transaction_timestamp()-min(inserted_at)))::bigint,
       extract(epoch FROM (transaction_timestamp()-min(greatest(
@@ -120,6 +124,7 @@ BEGIN
       EXECUTE format('SELECT count(*) FROM (SELECT 1 FROM %s LIMIT 10001) sample',
                      default_oid::regclass) INTO default_count;
     END IF;
+    -- rule:status-default-cap
     default_rows := jsonb_build_object('count',least(default_count,10000),'capped',default_count>10000);
   END IF;
   FOR part IN SELECT pg_get_expr(c.relpartbound,c.oid) AS boundary
@@ -128,6 +133,7 @@ BEGIN
     ORDER BY pg_get_expr(c.relpartbound,c.oid)
   LOOP
     bounds := regexp_match(part.boundary,'^FOR VALUES FROM [(]''([0-9]{4}-[0-9]{2}-[0-9]{2})''[)] TO [(]''([0-9]{4}-[0-9]{2}-[0-9]{2})''[)]$');
+    -- rule:status-contiguous-coverage
     IF bounds IS NOT NULL AND bounds[1]::date<=coverage_until AND bounds[2]::date>coverage_until THEN
       coverage_until := bounds[2]::date;
     END IF;

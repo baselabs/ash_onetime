@@ -268,8 +268,10 @@ defmodule AshOnetime.Boundary do
              # Materialize the legacy acquisition before taking the bigint key for this tag.
              """
              WITH legacy AS MATERIALIZED (
+               -- rule:boundary-lock-no-legacy
                SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext($1::text), pg_catalog.hashtext($2::text))
              )
+             -- rule:boundary-lock-two-int
              SELECT pg_catalog.pg_advisory_xact_lock(
                (pg_catalog.hashtext($1::text)::bigint << 32) |
                (pg_catalog.hashtext($2::text)::bigint & 4294967295)

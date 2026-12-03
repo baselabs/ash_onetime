@@ -159,6 +159,7 @@ defmodule AshOnetime.Store.Postgres do
     Install.when_enforced do
       case Install.Server.admit(target) do
         :ok -> :ok
+        # rule:maintenance-registration
         {:error, reason} -> {:error, Result.failure(reason, :not_started, :not_applicable)}
       end
     else
@@ -1793,12 +1794,14 @@ defmodule AshOnetime.Store.Postgres do
   # Roll and prune reuse the classes already taken by their SQL routines.
   @maintenance_lock_classes %{
     roll: 0x414F524C,
+    # rule:maintenance-step-lock-duplicate-class
     cleanup: 0x414F434C,
     reap: 0x414F5241,
     prune: 0x414F5052
   }
 
   @doc false
+  # rule:maintenance-parent-oid-cast
   def maintenance_parent_oid_cast, do: "parent.oid::integer"
 
   @doc false
@@ -1807,6 +1810,7 @@ defmodule AshOnetime.Store.Postgres do
 
     # Resolve the physical parent without requiring privileges on its schema or table.
     lock_sql = """
+    -- rule:maintenance-step-lock-waits
     SELECT pg_catalog.pg_try_advisory_xact_lock($1::integer, #{maintenance_parent_oid_cast()})
     FROM pg_catalog.pg_class AS parent
     JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid = parent.relnamespace
@@ -2463,6 +2467,7 @@ defmodule AshOnetime.Store.Postgres do
     repo = target.dynamic_repo
 
     with {:ok, remaining, bound} <- store_time(deadline),
+         # rule:store-statement-timeout
          {:ok, %{rows: [[previous, _]]}} <-
            SQL.query(repo, @arm_statement_timeout, [bound], [timeout: remaining] ++ options) do
       remaining = Deadline.time_left(deadline)

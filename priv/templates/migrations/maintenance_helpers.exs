@@ -263,6 +263,7 @@ defp install_maintenance(mode) when mode in [:fresh, :upgrade] do
       IF routine->>'grant_class'='step' OR routine->>'name'='ash_onetime_maintenance_active' THEN
         EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO %I',routine_oid::regprocedure,pg_get_userbyid(maintenance_oid));
       END IF;
+      -- rule:maintenance-status-role-only
       IF routine->>'name'='ash_onetime_maintenance_status' THEN
         FOR status_role IN SELECT pg_get_userbyid(oid) FROM unnest(status_oids) AS reader(oid) LOOP
           EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO %I',routine_oid::regprocedure,status_role);

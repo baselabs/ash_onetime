@@ -32,6 +32,7 @@ defmodule AshOnetime.Maintenance.Deadline do
 
   def start({timeout, cap}), do: {System.monotonic_time(:millisecond) + timeout, cap}
 
+  # rule:maintenance-budget-floor
   def valid_budget?(timeout),
     do: is_integer(timeout) and timeout > @headroom and timeout <= @maximum
 

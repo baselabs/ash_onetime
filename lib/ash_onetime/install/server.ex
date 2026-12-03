@@ -61,6 +61,7 @@ defmodule AshOnetime.Install.Server do
       not running_repo?(target.repo_module, identity) ->
         {:error, :maintenance_unverified}
 
+      # rule:maintenance-verdict-expiry
       verdict.expires_at <= System.monotonic_time(:millisecond) ->
         {:error, :maintenance_unverified}
 
