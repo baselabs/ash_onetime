@@ -759,8 +759,9 @@ defmodule AshOnetime.CompileFixturesTest do
 
     error =
       Spark.Test.assert_dsl_error %Spark.Error.DslError{path: [:actions, :action, :redeem]} do
-        AshOnetime.CompileFixture.resource AshOnetime.CompileFixtures.MissingReactorInput,
-          actions: :inferred_reactor do
+        # A name without the AshOnetime prefix: the nested module would alias AshOnetime to
+        # this test's namespace and hide the fixture key module below.
+        AshOnetime.CompileFixture.resource MissingReactorInput, actions: :inferred_reactor do
           onetime do
             protect :redeem do
               strategy :one_time_nonce
