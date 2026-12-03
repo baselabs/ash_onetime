@@ -4,7 +4,7 @@
 
 defmodule AshOnetime.Test.ExitBoundary.Derivations do
   @moduledoc false
-  alias AshOnetime.Test.ExitBoundary.{Comparator, Faults, References, Registry}
+  alias AshOnetime.Test.ExitBoundary.{Faults, References, Registry}
 
   @contract {AshOnetime.Response, :contract, 4}
 
@@ -21,15 +21,14 @@ defmodule AshOnetime.Test.ExitBoundary.Derivations do
   def build(indexed, side) do
     initial = %{active: %{}, slots: %{}, sources: prior_sources(side), errors: []}
     session = if Enum.any?(indexed.events, &capturing_root?/1), do: References.open_session()
-    memo = %{references: %{}, inputs: MapSet.new(), session: session}
+    memo = %{references: %{}, session: session}
 
     try do
-      {state, memo} =
+      {state, _memo} =
         Enum.reduce(indexed.events, {initial, memo}, fn e, {state, memo} ->
           event(e, state, side, memo)
         end)
 
-      Comparator.counted(:derivation_captures_distinct, MapSet.size(memo.inputs))
       state
     after
       if session, do: References.close_session(session)
@@ -107,11 +106,9 @@ defmodule AshOnetime.Test.ExitBoundary.Derivations do
 
   defp reference(root, args, side, memo) do
     input = {root, args, side.row.fault}
-    memo = %{memo | inputs: MapSet.put(memo.inputs, input)}
 
     case Map.fetch(memo.references, input) do
       {:ok, reference} when root not in @fresh ->
-        Comparator.counted(:derivation_memo_hits, 1)
         {reference, memo}
 
       _missing ->
@@ -132,14 +129,7 @@ defmodule AshOnetime.Test.ExitBoundary.Derivations do
     fault = side.row.fault
     setup = fn -> Faults.put(fault) end
     invoke = fn -> apply(elem(root, 0), elem(root, 1), args) end
-    Comparator.counted(:derivation_captures, 1)
-
-    events =
-      Comparator.timed(:derivation_capture, fn ->
-        References.capture(invoke, root, setup, session)
-      end)
-
-    References.index(events)
+    invoke |> References.capture(root, setup, session) |> References.index()
   end
 
   defp interior(e, state) do

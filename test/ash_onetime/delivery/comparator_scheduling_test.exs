@@ -40,14 +40,14 @@ defmodule AshOnetime.Delivery.ComparatorSchedulingTest do
       # The first real path prepares Ecto/Postgrex's query cache. U11 measures
       # repeated execution on that prepared substrate; each observation still
       # captures its actual historical cache and compares every generated origin.
-      {_warm, warmup} = measured(unquote(name), :warmup, row, values, context)
-      assert_comparison(warmup, :warmup)
+      warm = Scenarios.observe(row, values, context)
+      assert_comparison(Comparator.compare(warm), :warmup)
       started = System.monotonic_time(:millisecond)
 
       profiles =
         for repetition <- 1..20 do
-          {pair, result} = measured(unquote(name), repetition, row, values, context)
-          assert_comparison(result, repetition)
+          pair = Scenarios.observe(row, values, context)
+          assert_comparison(Comparator.compare(pair), repetition)
 
           for side <- [:run, :twin],
               into: %{},
@@ -73,17 +73,6 @@ defmodule AshOnetime.Delivery.ComparatorSchedulingTest do
           )
       )
     end
-  end
-
-  # Each observation's capture and comparison time in whole milliseconds. A
-  # duration carries no captured value, so it prints directly.
-  defp measured(path, repetition, row, values, context) do
-    {observe, pair} = :timer.tc(fn -> Scenarios.observe(row, values, context) end, :millisecond)
-    {compare, result} = :timer.tc(fn -> Comparator.compare(pair) end, :millisecond)
-    IO.puts("U9_OBSERVATION_MS: #{path} #{repetition} observe=#{observe} compare=#{compare}")
-    phases = Enum.map_join(Enum.sort(result.phases), " ", fn {phase, ms} -> "#{phase}=#{ms}" end)
-    IO.puts("U9_PHASE_MS: #{path} #{repetition} #{phases}")
-    {pair, result}
   end
 
   defp assert_comparison(result, repetition) do
