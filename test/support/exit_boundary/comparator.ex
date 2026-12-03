@@ -475,9 +475,12 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
         twin: DatabaseOrigins.sql_contexts(tw)
       })
 
+    # Each O4 error keeps the side whose event it names.
     state =
-      Enum.reduce(rdb.errors ++ tdb.errors, state, fn e, s ->
-        error(%{s | at: Map.put(e.at, :run_index, e.index)}, :o4, [e.rule], e.actual, e.expected)
+      Enum.reduce([run_index: rdb, twin_index: tdb], state, fn {side, database}, state ->
+        Enum.reduce(database.errors, state, fn e, s ->
+          error(%{s | at: Map.put(e.at, side, e.index)}, :o4, [e.rule], e.actual, e.expected)
+        end)
       end)
 
     left =

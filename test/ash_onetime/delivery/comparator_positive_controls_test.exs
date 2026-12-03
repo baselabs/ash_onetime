@@ -58,15 +58,22 @@ defmodule AshOnetime.Delivery.ComparatorPositiveControlsTest do
       end
 
       if control.id == :pc_o4_store_bound_copy and errors != [] do
+        first = hd(errors)
+
         assert match?(
                  %{
-                   at: %{mfa: {Ecto.Adapters.SQL, :query, 4}},
+                   at: %{mfa: {Ecto.Adapters.SQL, :query, 4}, run_index: _},
                    rule: :o4,
                    path: [{:store_bound_bind_copy, [2, 2, 2, 0]}]
                  },
-                 hd(errors)
+                 first
                ),
                "the altered arm bind must be the first native divergence"
+
+        refute Map.has_key?(first.at, :twin_index), "the first divergence must be the run's bind"
+
+        assert is_integer(first.twin) and first.run == first.twin - 1,
+               "the run's arm bind must be one below its own bound"
       end
 
       if errors != [] do
