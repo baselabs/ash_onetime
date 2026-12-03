@@ -17,6 +17,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionDecoders do
   def build(indexed, native, streams, historical, origins \\ []) do
     replies = Map.new(native.reads ++ native.active, &{&1.returned.index, &1})
     cursors = Map.get_lazy(indexed, :connection_decoders, fn -> initial_cursors(historical) end)
+    events = Map.get(indexed, :connection_program_events, indexed.events)
 
     initial = %{
       ports: %{},
@@ -45,7 +46,8 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionDecoders do
       replay_sends: MapSet.new(),
       replay_receives: MapSet.new(),
       errors: [],
-      events: Map.get(indexed, :connection_program_events, indexed.events),
+      events: events,
+      event_groups: event_groups(events),
       pairs: native.pairs,
       pair_index: PairIndex.build(native.pairs),
       returns: Map.new(native.pairs, fn {index, pair} -> {pair.returned.index, index} end),
@@ -103,6 +105,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionDecoders do
     |> Map.drop([
       :native,
       :events,
+      :event_groups,
       :pairs,
       :pair_index,
       :returns,
@@ -359,6 +362,21 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionDecoders do
          index
        ),
        do: child_program(context, events, {Postgrex.Protocol, :rows_recv, 5}, prefix, [index])
+
+  # The program's events by process, and by process and kind (an event's second
+  # element), each in capture order. A lookup that pins them returns the
+  # events a scan of every event selects, in the same order.
+  defp event_groups(events) do
+    %{
+      processes: Enum.group_by(events, & &1.pid),
+      owned: Enum.group_by(events, &event_group/1)
+    }
+  end
+
+  defp event_group(%{pid: pid, event: event}) when is_tuple(event) and tuple_size(event) >= 2,
+    do: {pid, elem(event, 1)}
+
+  defp event_group(_event), do: :none
 
   defp row_terminal({:return_from, :ok, 3}), do: {:return_from, :ok, 4}
   defp row_terminal(terminal), do: terminal
@@ -1339,7 +1357,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionDecoders do
     message = {tag, socket, buffer}
 
     program =
-      Enum.filter(state.events, fn event ->
+      Enum.filter(Map.get(state.event_groups.processes, pid, []), fn event ->
         event.pid == pid and event.index >= e.index and event.index <= pair.returned.index
       end)
 
@@ -1354,7 +1372,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionDecoders do
     state = exact(state, e, :decoder_replay_program, Enum.map(program, & &1.event), expected)
 
     received =
-      Enum.find(state.events, fn event ->
+      Enum.find(Map.get(state.event_groups.owned, {pid, :receive}, []), fn event ->
         event.index > pair.returned.index and event.event === {pid, :receive, message} and
           not MapSet.member?(state.replay_receives, event.index)
       end)

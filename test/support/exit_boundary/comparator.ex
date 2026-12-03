@@ -389,6 +389,7 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
       query_contexts: %{},
       attribute_copies: attribute_copies,
       current: nil,
+      histories: %{run: history_index(run), twin: history_index(twin)},
       errors: [],
       queries: {rq, tq},
       clocks: {rc, tc},
@@ -1295,8 +1296,7 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
   defp exact_return(_projected, state) do
     # Per-side return equality uses the untouched native term. The sequence
     # comparison separately checks its statement-grounded database projections.
-    source =
-      Enum.find(state.run.connection_history.indexed.events, &(&1.index == state.at.run_index)).event
+    source = Map.fetch!(state.histories.run.positions, state.at.run_index).event
 
     value =
       case source do
@@ -2103,30 +2103,62 @@ defmodule AshOnetime.Test.ExitBoundary.Comparator do
     end
   end
 
+  # The process's events at or before the source, newest first, up to its
+  # latest valid_entry?/3 event: that event must be the call, and exactly one
+  # fixed_equal?/2 call lies after it.
   defp cache_fingerprint_side?(state, side) do
     source = state.current[side]
-    events = state[side].connection_history.indexed.events
-    validation = {AshOnetime.Cache, :valid_entry?, 3}
-    equality = {AshOnetime.Cache, :fixed_equal?, 2}
 
     if source do
-      calls =
-        events
-        |> Enum.filter(&(&1.pid == source.pid and &1.index <= source.index))
-        |> Enum.reverse()
-
-      {scope, boundary} = Enum.split_while(calls, &(&1.mfa != validation))
-
-      case boundary do
-        [%{event: {_, :call, _}} | _] ->
-          Enum.count(scope, &(&1.mfa == equality and elem(&1.event, 1) == :call)) == 1
-
-        _ ->
-          false
-      end
+      group = Map.get(state.histories[side].processes, source.pid, {})
+      fingerprint_scope(group, history_beyond(group, source.index) - 1, 0)
     else
       false
     end
+  end
+
+  defp fingerprint_scope(_group, position, _count) when position < 0, do: false
+
+  defp fingerprint_scope(group, position, count) do
+    event = elem(group, position)
+
+    cond do
+      event.mfa == {AshOnetime.Cache, :valid_entry?, 3} ->
+        match?({_, :call, _}, event.event) and count == 1
+
+      event.mfa == {AshOnetime.Cache, :fixed_equal?, 2} and elem(event.event, 1) == :call ->
+        fingerprint_scope(group, position - 1, count + 1)
+
+      true ->
+        fingerprint_scope(group, position - 1, count)
+    end
+  end
+
+  # A side's raw capture by process, each in index order, and its first event
+  # at each index.
+  defp history_index(side) do
+    events = side.connection_history.indexed.events
+
+    %{
+      processes:
+        events
+        |> Enum.group_by(& &1.pid)
+        |> Map.new(fn {pid, group} -> {pid, List.to_tuple(group)} end),
+      positions: Enum.reduce(events, %{}, &Map.put_new(&2, &1.index, &1))
+    }
+  end
+
+  # The first position whose event index exceeds `index`.
+  defp history_beyond(group, index), do: history_beyond(group, index, 0, tuple_size(group))
+
+  defp history_beyond(_group, _index, low, low), do: low
+
+  defp history_beyond(group, index, low, high) do
+    middle = div(low + high, 2)
+
+    if elem(group, middle).index > index,
+      do: history_beyond(group, index, low, middle),
+      else: history_beyond(group, index, middle + 1, high)
   end
 
   defp wire_state_column({:data_column, _, _, _, "state", _, _, _, _, value}), do: value

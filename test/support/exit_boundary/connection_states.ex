@@ -197,6 +197,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
     tables = initial_tables(indexed, historical)
     machines = Map.get(indexed, :connection_owners, owner_machines(historical))
     pair_index = PairIndex.build(native.pairs)
+    events = Map.get(indexed, :connection_program_events, indexed.events)
     births = owner_births(indexed.events, native.pairs, pair_index)
 
     {type_roots, type_events} =
@@ -250,7 +251,8 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
         ),
       service_queues: %{},
       service_current: %{},
-      events: Map.get(indexed, :connection_program_events, indexed.events),
+      events: events,
+      event_groups: event_groups(events),
       reload_spawns: %{},
       reload_children: %{},
       versions: Map.values(holders),
@@ -303,6 +305,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
       :events,
       :pairs,
       :pair_index,
+      :event_groups,
       :returns,
       :decoders,
       :fixture,
@@ -1886,14 +1889,14 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
     with {reference, :after_connect} <- data.client,
          true <- reference === task.reference,
          [death] <-
-           Enum.filter(state.events, fn event ->
+           Enum.filter(owned_events(state, task.pid, :exit), fn event ->
              event.pid == task.pid and elem(event.event, 1) == :exit and
                event.index < source.index
            end),
          {_, :exit, reason} <- death.event,
          message = {:DOWN, reference, :process, task.pid, reason},
          [receipt] <-
-           Enum.filter(state.events, fn event ->
+           Enum.filter(owned_events(state, source.pid, :receive), fn event ->
              event.event === {source.pid, :receive, message} and
                death.index < event.index and event.index < source.index
            end) do
@@ -2247,7 +2250,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
            flush.source.event,
          {^owner, :return_from, {DBConnection.Connection, :flush_timer, 1}, :ok} <-
            flush.returned.event do
-      Enum.count(state.events, fn event ->
+      Enum.count(owned_events(state, owner, :receive), fn event ->
         started < event.index and event.index < flush.returned.index and
           event.event === {owner, :receive, {:timeout, timer, message}}
       end) == 1
@@ -2346,7 +2349,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
          {_, :return_from, _, startup_ref} when is_reference(startup_ref) <-
            identity.returned.event,
          [birth] <-
-           Enum.filter(state.events, fn
+           Enum.filter(kind_events(state, :spawn), fn
              %{
                event: {_, :spawn, _, {Task.Supervised, :reply, [{_, _, ^owner}, _, :monitor]}},
                index: index
@@ -2358,7 +2361,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
            end),
          {_, :spawn, child, _} <- birth.event,
          [sent] <-
-           Enum.filter(state.events, fn
+           Enum.filter(owned_events(state, owner, :send), fn
              %{
                event:
                  {^owner, :send,
@@ -2373,7 +2376,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
            end),
          {_, :send, message, _} <- sent.event,
          [_receipt] <-
-           Enum.filter(state.events, fn event ->
+           Enum.filter(owned_events(state, child, :receive), fn event ->
              sent.index < event.index and event.event === {child, :receive, message}
            end),
          [monitor] <-
@@ -2731,7 +2734,7 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
 
   defp owner_program_calls(state, source, after_index, mfa) do
     Enum.filter(
-      state.events,
+      owned_events(state, source.pid, :call),
       &(&1.pid == source.pid and &1.index > after_index and &1.index < source.index and
           &1.mfa == mfa and elem(&1.event, 1) == :call)
     )
@@ -3525,6 +3528,29 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
     end
   end
 
+  # The program's events by process and kind (an event's second element), and
+  # by kind alone, each in capture order. A lookup that pins both returns the
+  # events a scan of every event selects, in the same order.
+  defp event_groups(events) do
+    %{
+      owned: Enum.group_by(events, &event_group/1),
+      kinds: Enum.group_by(events, &event_kind/1)
+    }
+  end
+
+  defp event_group(%{pid: pid, event: event}) when is_tuple(event) and tuple_size(event) >= 2,
+    do: {pid, elem(event, 1)}
+
+  defp event_group(_event), do: :none
+
+  defp event_kind(%{event: event}) when is_tuple(event) and tuple_size(event) >= 2,
+    do: elem(event, 1)
+
+  defp event_kind(_event), do: :none
+
+  defp owned_events(state, pid, kind), do: Map.get(state.event_groups.owned, {pid, kind}, [])
+  defp kind_events(state, kind), do: Map.get(state.event_groups.kinds, kind, [])
+
   defp native_type_calls(state, source, returned, mfa),
     do: PairIndex.within(state.pair_index, source.pid, mfa, source.index, returned.index)
 
@@ -3542,25 +3568,32 @@ defmodule AshOnetime.Test.ExitBoundary.ConnectionStates do
     caller = source.pid
 
     requests =
-      for %{event: {^caller, :send, envelope, ^server}} = sent <- state.events,
+      for %{event: {^caller, :send, envelope, ^server}} = sent <-
+            owned_events(state, caller, :send),
           {:"$gen_call", {^caller, _} = from, ^request} <- [envelope],
           sent.index > source.index and sent.index < pair.returned.index,
           do: {sent, from, envelope}
 
     with [{sent, from, envelope}] <- requests,
-         [received] <- Enum.filter(state.events, &(&1.event === {server, :receive, envelope})),
+         [received] <-
+           Enum.filter(
+             owned_events(state, server, :receive),
+             &(&1.event === {server, :receive, envelope})
+           ),
          true <- sent.index < received.index,
          [callback] <- type_server_callbacks(state, pair, received, server, request, from, module),
          {_, tag} <- from,
          [{reply_event, result}] <-
            for(
-             %{event: {^caller, :receive, {^tag, result}}} = reply <- state.events,
+             %{event: {^caller, :receive, {^tag, result}}} = reply <-
+               owned_events(state, caller, :receive),
              reply.index > callback.source.index and reply.index < pair.returned.index,
              do: {reply, result}
            ),
          [sent_reply] <-
            for(
-             %{event: {^server, :send, {^tag, ^result}, _}} = reply <- state.events,
+             %{event: {^server, :send, {^tag, ^result}, _}} = reply <-
+               owned_events(state, server, :send),
              reply.index > callback.source.index and reply.index < reply_event.index,
              do: reply
            ),
