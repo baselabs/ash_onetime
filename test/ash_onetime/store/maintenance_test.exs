@@ -4471,6 +4471,12 @@ defmodule AshOnetime.Store.MaintenanceTest do
   end
 
   defp shipped_data(c) do
+    # The external-state upgrade adds these columns to existing claims; every other
+    # column must survive the upgrade and its rollback unchanged.
+    added =
+      ~w(effect_local effect_attempt response_retain_until response_expired_at recovery_context
+         recovery_tenant recovery_codec recovery_response_digest recovery_binding_digest)
+
     for table <- [
           "ash_onetime_idempotency_claims",
           "ash_onetime_nonce_claims",
@@ -4478,8 +4484,8 @@ defmodule AshOnetime.Store.MaintenanceTest do
         ] do
       SQL.query!(
         Repo,
-        "SELECT to_jsonb(t) - ARRAY['effect_local','effect_attempt','response_retain_until','response_expired_at'] FROM #{rel(c, table)} t ORDER BY to_jsonb(t)::text",
-        []
+        "SELECT to_jsonb(t) - $1::text[] FROM #{rel(c, table)} t ORDER BY to_jsonb(t)::text",
+        [added]
       ).rows
     end
   end
