@@ -7,15 +7,25 @@ defmodule AshOnetime.Test.ExitBoundary.Derivations do
   alias AshOnetime.Test.ExitBoundary.{Comparator, Faults, References, Registry}
 
   @contract {AshOnetime.Response, :contract, 4}
+
+  # A reference capture runs its root in a fresh process whose only planted
+  # state is the fault. Its events then depend on the root, its arguments, the
+  # fault, and code and configuration that stay fixed for one comparison. This
+  # side's build reuses the reference of an identical input. Binding.capture/4
+  # draws a random cursor salt when a context callback is declared, so it is
+  # captured on every call.
+  @fresh [{AshOnetime.Recovery.Binding, :capture, 4}]
+
   def build(indexed, side) do
     initial = %{active: %{}, slots: %{}, sources: prior_sources(side), errors: []}
+    memo = %{references: %{}, inputs: MapSet.new()}
 
-    {state, captured} =
-      Enum.reduce(indexed.events, {initial, MapSet.new()}, fn e, {state, captured} ->
-        event(e, state, side, captured)
+    {state, memo} =
+      Enum.reduce(indexed.events, {initial, memo}, fn e, {state, memo} ->
+        event(e, state, side, memo)
       end)
 
-    Comparator.counted(:derivation_captures_distinct, MapSet.size(captured))
+    Comparator.counted(:derivation_captures_distinct, MapSet.size(memo.inputs))
     state
   end
 
@@ -36,29 +46,21 @@ defmodule AshOnetime.Test.ExitBoundary.Derivations do
     {{root, -1}, value}
   end
 
-  # Each root call outside an active frame captures its reference; the
-  # measurement counts the distinct root, argument and fault inputs captured.
-  defp event(%{event: {pid, :call, {m, f, args}}} = e, state, side, captured) do
+  defp event(%{event: {pid, :call, {m, f, args}}} = e, state, side, memo) do
     root = {m, f, length(args)}
 
     if root in Registry.derivations() and not Map.has_key?(state.active, pid) do
-      reference = root |> reference(args, side) |> List.to_tuple()
+      {reference, memo} = reference(root, args, side, memo)
       frame = %{root: root, reference: reference, position: 0, input: args, index: e.index}
       state = put_in(state.active[pid], frame)
-
-      captured =
-        if root == @contract,
-          do: captured,
-          else: MapSet.put(captured, :erlang.phash2({root, args, side.row.fault}))
-
       # Source inputs remain in the paired comparison.
-      {advance(e, state, false), captured}
+      {advance(e, state, false), memo}
     else
-      {interior(e, state), captured}
+      {interior(e, state), memo}
     end
   end
 
-  defp event(e, state, _side, captured), do: {event(e, state), captured}
+  defp event(e, state, _side, memo), do: {event(e, state), memo}
 
   defp event(%{event: {pid, :return_from, root, _value}} = e, state) do
     case Map.get(state.active, pid) do
@@ -86,9 +88,31 @@ defmodule AshOnetime.Test.ExitBoundary.Derivations do
 
   defp event(e, state), do: interior(e, state)
 
-  defp reference(@contract, _args, side), do: side.contract_reference.events
+  defp reference(@contract, _args, side, memo),
+    do: {List.to_tuple(side.contract_reference.events), memo}
 
-  defp reference(root, args, side) do
+  defp reference(root, args, side, memo) do
+    input = {root, args, side.row.fault}
+    memo = %{memo | inputs: MapSet.put(memo.inputs, input)}
+
+    case Map.fetch(memo.references, input) do
+      {:ok, reference} when root not in @fresh ->
+        Comparator.counted(:derivation_memo_hits, 1)
+        {reference, memo}
+
+      _missing ->
+        reference = root |> capture(args, side) |> List.to_tuple()
+
+        references =
+          if root in @fresh,
+            do: memo.references,
+            else: Map.put(memo.references, input, reference)
+
+        {reference, %{memo | references: references}}
+    end
+  end
+
+  defp capture(root, args, side) do
     setup = fn -> Faults.put(side.row.fault) end
     Comparator.counted(:derivation_captures, 1)
 
