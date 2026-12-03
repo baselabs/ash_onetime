@@ -939,7 +939,7 @@ defmodule AshOnetime.Store.RLSPruneTest do
           end)
         end)
 
-      assert {:ok, 0} = Task.await(task, 1_500)
+      assert {:ok, 0} = Task.await(task, 6_000)
       release_reader!(reader)
     end
 

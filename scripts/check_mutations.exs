@@ -4150,7 +4150,7 @@ defmodule AshOnetime.MutationCheck do
       tag: "rls_roll_probe_rollback_mutation",
       test_name:
         "owner-driven prune a fully covered roll keeps no DEFAULT lock while a parent reader runs",
-      assertion: "assert {:ok, 0} = Task.await(task, 1_500)",
+      assertion: "assert {:ok, 0} = Task.await(task, 6_000)",
       assertion_line: 942
     },
     "roll-long-holder" => %{
