@@ -17,6 +17,7 @@ defmodule AshOnetime.Test.ExitBoundary do
   alias AshOnetime.Test.ExitBoundary.{
     Capture,
     Collector,
+    Comparator,
     ConnectionTls,
     ConnectionTypes,
     Diagnostics,
@@ -60,10 +61,15 @@ defmodule AshOnetime.Test.ExitBoundary do
     try do
       preexisting = Map.get(spec, :preexisting, fn _state -> [] end)
       send(root, {:setup, test, setup, invoke, control, preexisting})
-      {initial_state, preexisting} = await_ready(root, monitor)
+      {initial_state, preexisting} =
+        step(spec, :capture_ready, fn -> await_ready(root, monitor) end)
 
-      tls = ConnectionTls.pooled_services()
-      services = Map.merge(tls.services, observation_services(spec, initial_state))
+      tls = step(spec, :capture_services, fn -> ConnectionTls.pooled_services() end)
+
+      services =
+        step(spec, :capture_services, fn ->
+          Map.merge(tls.services, observation_services(spec, initial_state))
+        end)
 
       service_frames =
         Enum.flat_map(services, fn
@@ -78,13 +84,15 @@ defmodule AshOnetime.Test.ExitBoundary do
           Map.fetch!(spec, :frames)
 
       probe = pattern_probe(spec, frames, services, root, preexisting)
-      collector = start_collector(spec, frames, services)
-      :ok = Collector.arm(collector, root, preexisting)
-      {result, :post_drain} = await_result(root, monitor)
+      collector =
+        step(spec, :capture_collector, fn -> start_collector(spec, frames, services) end)
 
-      case Collector.snapshot(collector, @deadline) do
+      :ok = Collector.arm(collector, root, preexisting)
+      {result, :post_drain} = step(spec, :capture_run, fn -> await_result(root, monitor) end)
+
+      case step(spec, :capture_drain, fn -> Collector.snapshot(collector, @deadline) end) do
         {:ok, snapshot} ->
-          events = Capture.annotate(snapshot, spec)
+          events = step(spec, :capture_annotate, fn -> Capture.annotate(snapshot, spec) end)
           pattern_probe = probe_events(probe, spec)
 
           %Run{
@@ -137,6 +145,11 @@ defmodule AshOnetime.Test.ExitBoundary do
         raise "U10 pattern probe did not drain: #{Diagnostics.render(reason)}"
     end
   end
+
+  # A capture in a shared session reports where its time goes; the session's
+  # release of the previous capture is part of the next one's `collector` step.
+  defp step(%{session: _session}, phase, callback), do: Comparator.timed(phase, callback)
+  defp step(_spec, _phase, callback), do: callback.()
 
   defp start_collector(spec, frames, services) do
     case Map.get(spec, :session) do

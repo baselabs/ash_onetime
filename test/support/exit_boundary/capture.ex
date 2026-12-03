@@ -64,15 +64,35 @@ defmodule AshOnetime.Test.ExitBoundary.Capture do
   end
 
   @doc false
-  # Removes a shared session's run frames. A declared module stays traced
-  # whole, as a fresh session traces it.
+  # Whether a shared session already gives a run frame the pattern a fresh
+  # session gives it: one of the session's frames covers it with the same
+  # match specification, or its declared module is traced whole and does not
+  # turn it off as a pure BIF. Setting a covered frame changes nothing, and
+  # clearing one would untrace what the session must keep.
+  def covered?({module, function, arity} = mfa, frames, options) do
+    MapSet.member?(frames, mfa) or MapSet.member?(frames, {module, :_, :_}) or
+      MapSet.member?(frames, {module, function, :_}) or
+      (module in Classifier.traced_modules() and not pure_off?(mfa, options))
+  end
+
+  defp pure_off?({module, function, arity}, options) do
+    table =
+      case module do
+        :erlang -> Classifier.erlang_table()
+        :erts_internal -> Classifier.erts_internal_table()
+        _module -> %{}
+      end
+
+    Map.get(table, {function, arity}) == :pure and
+      not Keyword.get(options, :include_pure?, false) and
+      {module, function, arity} not in (Registry.generators() ++ Registry.clocks())
+  end
+
+  @doc false
+  # Removes a shared session's uncovered run frames. Without the frame, a fresh
+  # session leaves each of them untraced.
   def clear_frame_patterns(session, frames) do
-    declared = MapSet.new(Classifier.traced_modules())
-
-    for {module, function, arity} <- frames, not MapSet.member?(declared, module) do
-      :trace.function(session, {module, function, arity}, false, [:local])
-    end
-
+    for mfa <- frames, do: :trace.function(session, mfa, false, [:local])
     :ok
   end
 

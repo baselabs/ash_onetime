@@ -221,7 +221,7 @@ defmodule AshOnetime.Test.ExitBoundary.Collector do
         session: session,
         test: test,
         monitor: monitor,
-        frames: frames,
+        frames: MapSet.new(frames),
         deadline: deadline,
         options: options,
         loaded: loaded()
@@ -239,7 +239,7 @@ defmodule AshOnetime.Test.ExitBoundary.Collector do
       {:run, ^test, frames, options} ->
         shared = forget_loaded(shared)
         loaded_before = shared.loaded
-        added = Enum.reject(frames, &(&1 in shared.frames))
+        added = Enum.reject(frames, &Capture.covered?(&1, shared.frames, shared.options))
         Capture.frame_patterns(session, added)
         send(test, {:collector_ready, self()})
 
@@ -252,7 +252,6 @@ defmodule AshOnetime.Test.ExitBoundary.Collector do
             finish(test, result, loaded_before)
             release(session, elem(result, tuple_size(result) - 1))
             Capture.clear_frame_patterns(session, added)
-            Capture.frame_patterns(session, shared.frames)
 
             # A run consumes every monitor message, so the test's exit is
             # checked directly before the next one.
