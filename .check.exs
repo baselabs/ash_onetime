@@ -25,9 +25,16 @@ test_command =
     {:test_compiler, command: "mix compile --warnings-as-errors", env: %{"MIX_ENV" => "test"}},
     {:ex_unit,
      command: test_command, env: %{"MIX_ENV" => "test"}, deps: [{:test_compiler, exit_status: 0}]},
+    # Temporary: regenerates the sheets and fails on any tree change, printing the diff that
+    # --check hides. Restored to --check once the Install sheet's drift is known.
     {:check_cheat_sheets,
-     command:
-       "mix spark.cheat_sheets --check --extensions AshOnetime.Resource,AshOnetime.Install.Dsl"},
+     command: [
+       "sh",
+       "-c",
+       "mix spark.cheat_sheets --yes " <>
+         "--extensions AshOnetime.Resource,AshOnetime.Install.Dsl && " <>
+         "git status --porcelain && git diff --exit-code"
+     ]},
     {:ex_doc, command: "mix docs --warnings-as-errors", env: %{"MIX_ENV" => "dev"}},
     {:dialyzer, env: %{"MIX_ENV" => "dev"}},
     {:test_dialyzer,
