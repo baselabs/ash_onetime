@@ -333,6 +333,7 @@ defmodule AshOnetime.Test.ExitBoundary.ClockExpressions do
         settle_unknown_execute: 5,
         ambiguous_recovery: 2,
         publish_outcome: 4,
+        record_outcome: 3,
         finalize: 4,
         lock_replay: 2,
         resolve_finalization_claim: 2
