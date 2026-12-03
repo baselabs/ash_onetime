@@ -306,7 +306,7 @@ defmodule AshOnetime.Test.ExitBoundary.DatabaseOrigins do
   end
 
   def sql({_, :call, {AshOnetime.Store.Postgres, f, [_target, sql | _]}})
-      when f in [:query_claim, :dispatched_query] and is_binary(sql), do: sql
+      when f in [:query_claim, :dispatched_query, :store_query] and is_binary(sql), do: sql
 
   def sql({_, :call, {AshOnetime.Store.Postgres, :select_claim_result, [_, _, sql, _]}}),
     do: sql
@@ -374,7 +374,7 @@ defmodule AshOnetime.Test.ExitBoundary.DatabaseOrigins do
   defp query_frame?({DBConnection, f, 4}) when f in [:prepare_execute, :execute], do: true
 
   defp query_frame?({AshOnetime.Store.Postgres, f, _})
-       when f in [:query_claim, :dispatched_query, :select_claim_result], do: true
+       when f in [:query_claim, :dispatched_query, :store_query, :select_claim_result], do: true
 
   defp query_frame?(_), do: false
 
@@ -394,7 +394,7 @@ defmodule AshOnetime.Test.ExitBoundary.DatabaseOrigins do
   end
 
   def parameter_paths({AshOnetime.Store.Postgres, f, _})
-      when f in [:query_claim, :dispatched_query], do: [[2, 2, 2]]
+      when f in [:query_claim, :dispatched_query, :store_query], do: [[2, 2, 2]]
 
   def parameter_paths({AshOnetime.Store.Postgres, :select_claim_result, 4}), do: [[2, 2, 3]]
 

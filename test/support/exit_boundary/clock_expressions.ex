@@ -19,6 +19,52 @@ defmodule AshOnetime.Test.ExitBoundary.ClockExpressions do
   # plus the call's budget, kept under this process-dictionary key while Store SQL runs.
   @deadline_key {AshOnetime.Store.Postgres, :query_deadline}
   @deadline_headroom 5_000
+  @store AshOnetime.Store.Postgres
+  @deadline_callbacks ["-with_checkout/3-fun-", "-with_worker_deadline/2-fun-"]
+
+  # The Store's statement arm (store_query) sets statement_timeout to its bound.
+  @arm_statement "'statement_timeout', LEAST($1::bigint,"
+
+  # PostgreSQL shows a millisecond setting in the largest unit that divides it evenly
+  # (guc.c: time_unit_conversion_table, convert_int_from_base_unit, ShowGUCOption), and
+  # set_config returns that text.
+  @setting_units [{"d", 86_400_000}, {"h", 3_600_000}, {"min", 60_000}, {"s", 1_000}]
+
+  # Driver frames that receive the options of a Store call: the argument holding them.
+  # Their first :timeout is the time left that Store frame computed; Ecto's log closure
+  # in those options carries the same options in its environment.
+  @driver_options %{
+    {Ecto.Adapters.SQL, :query, 4} => 3,
+    {Ecto.Adapters.SQL, :query!, 4} => 3,
+    {Ecto.Adapters.SQL, :log, 5} => 4,
+    {Postgrex, :query, 4} => 3,
+    {Postgrex, :query!, 4} => 3,
+    {Postgrex, :prepare_execute, 5} => 4,
+    {Postgrex, :execute, 4} => 3,
+    {DBConnection, :prepare_execute, 4} => 3,
+    {DBConnection, :execute, 4} => 3,
+    {DBConnection, :checkout, 3} => 2,
+    {DBConnection, :meter, 1} => 0,
+    {DBConnection.Holder, :checkout, 3} => 2,
+    {Postgrex.Protocol, :handle_prepare, 3} => 1,
+    {Postgrex.Protocol, :handle_execute, 4} => 2,
+    {Postgrex.Protocol, :handle_close, 3} => 1,
+    {Postgrex.Protocol, :handle_declare, 4} => 2,
+    {Postgrex.Protocol, :handle_fetch, 4} => 2,
+    {Postgrex.Protocol, :handle_deallocate, 4} => 2,
+    {Postgrex.Protocol, :handle_begin, 2} => 0,
+    {Postgrex.Protocol, :handle_commit, 2} => 0,
+    {Postgrex.Protocol, :handle_rollback, 2} => 0,
+    {Postgrex.Protocol, :handle_status, 2} => 0
+  }
+
+  # DBConnection's meter ({log, times}) holds Ecto's log closure: the argument holding it.
+  @driver_meters %{
+    {DBConnection, :checkout, 3} => 1,
+    {DBConnection, :event, 2} => 0,
+    {DBConnection, :past_event, 3} => 0,
+    {DBConnection, :log, 5} => 0
+  }
 
   def build(indexed, side) do
     initial = %{
@@ -44,6 +90,8 @@ defmodule AshOnetime.Test.ExitBoundary.ClockExpressions do
       holder_clocks: side.historical.pool_clocks,
       deadlines: %{},
       time_left: %{},
+      remaining: %{},
+      frame_values: %{},
       connected: Map.new(side.historical.connections, fn {holder, c} -> {holder, c.clock} end)
     }
 
@@ -98,14 +146,18 @@ defmodule AshOnetime.Test.ExitBoundary.ClockExpressions do
     frame = %{mfa: mfa, args: args, index: e.index, started: nil}
     s = put_in(s.active[pid], [frame | active])
     s = put_in(s.pending[{pid, mfa}], [frame | Map.get(s.pending, {pid, mfa}, [])])
-    call(e, mfa, args, s) |> then(&exits(e, &1))
+    call(e, mfa, args, s) |> driver_call(e, mfa, args) |> then(&exits(e, &1))
   end
 
   defp event(%{event: {pid, tag, mfa, value}} = e, s)
        when tag in [:return_from, :exception_from] do
     {frame, pending} = pop(s.pending, {pid, mfa})
     s = %{s | pending: pending}
-    s = if tag == :return_from, do: returned(e, mfa, frame, value, s), else: s
+    s =
+      if tag == :return_from,
+        do: returned(e, mfa, frame, value, s) |> driver_return(e, mfa, value),
+        else: s
+
     {_inner, rest} = Enum.split_while(Map.get(s.active, pid, []), &(&1.mfa != mfa))
     put_in(s.active[pid], Enum.drop(rest, 1)) |> then(&exits(e, &1))
   end
@@ -382,9 +434,61 @@ defmodule AshOnetime.Test.ExitBoundary.ClockExpressions do
        when is_integer(deadline),
        do: deadline_copy(s, e, [2, 2, 3, 0], deadline)
 
+  defp call(
+         e,
+         {AshOnetime.Store.Postgres, :reset_statement_timeout, 5} = mfa,
+         [_repo, _previous, _options, timeout, _result],
+         s
+       )
+       when is_integer(timeout) do
+    expected = frame_value(s, caller_frame(s, e.pid, mfa), :time_left)
+    s = check(s, e, [2, 2, 3], timeout, expected, :store_time_left_copy)
+    put_frame_value(s, e.index, :time_left, expected)
+  end
+
+  defp call(
+         e,
+         {AshOnetime.Store.Postgres, :with_store_deadline, 3} = mfa,
+         [_target, timeout, _callback],
+         s
+       )
+       when is_integer(timeout) do
+    case nested_store_timeout(s, caller_frame(s, e.pid, mfa)) do
+      {:ok, _} = expected ->
+        check(s, e, [2, 2, 1], timeout, expected, :store_timeout)
+        |> put_frame_value(e.index, :store_timeout, expected)
+
+      :constant ->
+        s
+    end
+  end
+
+  defp call(e, {AshOnetime.Maintenance.Deadline, :store, 1} = mfa, [timeout], s)
+       when is_integer(timeout) do
+    case frame_value(s, caller_frame(s, e.pid, mfa), :store_timeout) do
+      {:ok, _} = expected -> check(s, e, [2, 2, 0], timeout, expected, :store_timeout)
+      :error -> s
+    end
+  end
+
+  defp call(e, {AshOnetime.Maintenance.Deadline, :start, 1}, [{timeout, _cap}], s)
+       when is_integer(timeout) do
+    case store_frame_value(s, e.pid, :store_timeout) do
+      {:ok, _} = expected -> check(s, e, [2, 2, 0, 0], timeout, expected, :store_timeout)
+      :error -> s
+    end
+  end
+
+  defp call(e, {Ecto.Adapters.SQL, :query, 4}, [_repo, sql, [bound], _options], s)
+       when is_binary(sql) and is_integer(bound) do
+    if String.contains?(sql, @arm_statement),
+      do: check(s, e, [2, 2, 2, 0], bound, store_frame_value(s, e.pid, :bound), :store_bound),
+      else: s
+  end
+
   defp call(e, {AshOnetime.Store.Postgres, function, _}, [{deadline, _cap} | _] = args, s)
        when is_integer(deadline) do
-    if String.starts_with?(Atom.to_string(function), "-with_checkout/3-fun-"),
+    if String.starts_with?(Atom.to_string(function), @deadline_callbacks),
       do: deadline_copy(s, e, [2, 2, 0, 0], deadline),
       else: postgres_call(e, function, args, s)
   end
@@ -619,12 +723,13 @@ defmodule AshOnetime.Test.ExitBoundary.ClockExpressions do
        when is_integer(d),
        do: deadline_copy(s, e, [3, 1, 0], d)
 
-  defp returned(e, {AshOnetime.Maintenance.Deadline, :time_left, 1}, frame, left, s)
+  defp returned(e, {AshOnetime.Maintenance.Deadline, :time_left, 1} = mfa, frame, left, s)
        when is_integer(left) do
     [{deadline, _cap}] = frame.args
     expected = with {:ok, now} <- millisecond_read(s, e.role), do: {:ok, deadline - now}
     s = check(s, e, [3], left, expected, :store_time_left)
-    put_in(s.time_left[e.role], expected)
+    s = put_in(s.time_left[e.role], expected)
+    attribute(s, e, mfa, :time_left, expected)
   end
 
   defp returned(
@@ -641,6 +746,42 @@ defmodule AshOnetime.Test.ExitBoundary.ClockExpressions do
     s
     |> check(e, [3, 1], available, expected, :store_available)
     |> check(e, [3, 2], bound, remaining_bound(expected, cap), :store_bound)
+    |> put_in([:remaining, e.role], {expected, remaining_bound(expected, cap)})
+  end
+
+  # store_time returns Deadline.remaining's value to store_query, which arms the
+  # statement with the bound and passes the time left as the arm's :timeout.
+  defp returned(
+         e,
+         {AshOnetime.Store.Postgres, :store_time, 1} = mfa,
+         _frame,
+         {:ok, available, bound},
+         s
+       )
+       when is_integer(available) do
+    {expected_available, expected_bound} = Map.get(s.remaining, e.role, {:error, :error})
+
+    s
+    |> check(e, [3, 1], available, expected_available, :store_available)
+    |> check(e, [3, 2], bound, expected_bound, :store_bound)
+    |> attribute(e, mfa, :time_left, expected_available)
+    |> attribute(e, mfa, :bound, expected_bound)
+  end
+
+  defp returned(
+         e,
+         {Ecto.Adapters.SQL, :query, 4},
+         %{args: [_repo, sql, [bound], _options]},
+         {:ok, %{rows: [[previous, setting]]}},
+         s
+       )
+       when is_binary(sql) and is_integer(bound) and is_integer(previous) do
+    if String.contains?(sql, @arm_statement) do
+      armed = if previous == 0, do: bound, else: min(bound, previous)
+      check(s, e, [3, 1, :rows, 0, 1], setting, {:ok, setting_text(armed)}, :store_setting)
+    else
+      s
+    end
   end
 
   defp returned(e, {module, :get, arity}, %{args: [{@deadline_key, _} | _]}, {d, _}, s)
@@ -662,6 +803,156 @@ defmodule AshOnetime.Test.ExitBoundary.ClockExpressions do
        do: deadline_copy(s, e, [3, 0], d)
 
   defp returned(_e, _mfa, _frame, _value, s), do: s
+
+  defp setting_text(0), do: "0"
+
+  defp setting_text(milliseconds) do
+    Enum.find_value(@setting_units, "#{milliseconds}ms", fn {unit, size} ->
+      if rem(milliseconds, size) == 0, do: "#{div(milliseconds, size)}#{unit}"
+    end)
+  end
+
+  # with_checkout_deadline narrows an inherited deadline to min(the call's timeout,
+  # the time left it just read); any other with_store_deadline timeout is a constant.
+  defp nested_store_timeout(
+         s,
+         %{mfa: {@store, :with_checkout_deadline, 3}, args: [target, options, _]} = frame
+       ) do
+    option =
+      case Keyword.fetch(options, :timeout) do
+        :error -> Map.get(target, :query_timeout)
+        {:ok, timeout} -> timeout
+      end
+
+    case frame_value(s, frame, :time_left) do
+      {:ok, left} when is_integer(option) -> {:ok, min(option, left)}
+      _ -> :constant
+    end
+  end
+
+  defp nested_store_timeout(_s, _frame), do: :constant
+
+  # The frame that called mfa's innermost open frame on this process.
+  defp caller_frame(s, pid, mfa) do
+    case Enum.split_while(Map.get(s.active, pid, []), &(&1.mfa != mfa)) do
+      {_inner, [_self, caller | _]} -> caller
+      _ -> nil
+    end
+  end
+
+  # A value a Store frame computed and passes on: kept against that frame.
+  defp attribute(s, e, mfa, field, {:ok, _} = value) do
+    case caller_frame(s, e.pid, mfa) do
+      %{mfa: {@store, _, _}, index: index} -> put_frame_value(s, index, field, value)
+      _ -> s
+    end
+  end
+
+  defp attribute(s, _e, _mfa, _field, _value), do: s
+
+  # A frame is keyed by the index of the event that opened it.
+  defp put_frame_value(s, index, field, {:ok, value}) do
+    values = Map.get(s.frame_values, index, %{})
+    put_in(s.frame_values[index], Map.put(values, field, value))
+  end
+
+  defp put_frame_value(s, _index, _field, _value), do: s
+
+  defp frame_value(s, %{index: index}, field),
+    do: s.frame_values |> Map.get(index, %{}) |> Map.fetch(field)
+
+  defp frame_value(_s, nil, _field), do: :error
+
+  # The innermost open Store frame on this process and the value it computed.
+  defp store_frame_value(s, pid, field) do
+    case Enum.find(Map.get(s.active, pid, []), &match?(%{mfa: {@store, _, _}}, &1)) do
+      nil -> :error
+      frame -> frame_value(s, frame, field)
+    end
+  end
+
+  defp driver_call(s, e, mfa, args) do
+    s =
+      case Map.fetch(@driver_options, mfa) do
+        {:ok, n} -> options_copy(s, e, [2, 2, n], Enum.at(args, n))
+        :error -> s
+      end
+
+    s =
+      case Map.fetch(@driver_meters, mfa) do
+        {:ok, n} -> meter_closure(s, e, [2, 2, n], Enum.at(args, n))
+        :error -> s
+      end
+
+    case {mfa, args} do
+      {{DBConnection, :log, 4}, [result | _]} when is_tuple(result) and tuple_size(result) > 0 ->
+        last = tuple_size(result) - 1
+        meter_closure(s, e, [2, 2, 0, last], elem(result, last))
+
+      {{DBConnection, :log, 2}, [log, _entry]} ->
+        closure_copy(s, e, [2, 2, 0], log)
+
+      _ ->
+        s
+    end
+  end
+
+  defp driver_return(s, e, mfa, value) do
+    case {mfa, value} do
+      {{DBConnection, :checkout, 3}, {:ok, _conn, meter}} ->
+        meter_closure(s, e, [3, 2], meter)
+
+      {{DBConnection, f, _}, meter} when f in [:meter, :event, :past_event] ->
+        meter_closure(s, e, [3], meter)
+
+      _ ->
+        s
+    end
+  end
+
+  defp meter_closure(s, e, path, {log, _times}) when is_function(log),
+    do: closure_copy(s, e, path ++ [0], log)
+
+  defp meter_closure(s, _e, _path, _meter), do: s
+
+  defp closure_copy(s, e, path, log) when is_function(log) do
+    with {:module, Ecto.Adapters.SQL} <- Function.info(log, :module),
+         {:name, :"-with_log/4-fun-0-"} <- Function.info(log, :name),
+         {:env, [_telemetry, _stacktrace, _params, options | _]} <- Function.info(log, :env) do
+      options_copy(s, e, path ++ [:function, :env, 3], options)
+    else
+      _ -> s
+    end
+  end
+
+  defp closure_copy(s, _e, _path, _log), do: s
+
+  defp options_copy(s, e, path, options) when is_list(options) do
+    case store_frame_value(s, e.pid, :time_left) do
+      {:ok, _} = expected ->
+        options
+        |> Enum.with_index()
+        |> Enum.reduce({s, false}, fn
+          {{:timeout, timeout}, n}, {acc, false} when is_integer(timeout) ->
+            {check(acc, e, path ++ [n, 1], timeout, expected, :store_time_left_copy), true}
+
+          {{:timeout, _timeout}, _n}, {acc, false} ->
+            {acc, true}
+
+          {{:log, log}, n}, {acc, seen} ->
+            {closure_copy(acc, e, path ++ [n, 1], log), seen}
+
+          _entry, acc ->
+            acc
+        end)
+        |> elem(0)
+
+      :error ->
+        s
+    end
+  end
+
+  defp options_copy(s, _e, _path, _options), do: s
 
   # Deadline reads System.monotonic_time(:millisecond) inside the frame that returns.
   defp millisecond_read(s, role) do
