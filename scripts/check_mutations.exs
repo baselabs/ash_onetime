@@ -10790,19 +10790,19 @@ defmodule AshOnetime.MutationCheck do
                  test: "test/ash_onetime/external_state/review_upgrade_test.exs",
                  tag: "external_state_review_upgrade",
                  test_name: "plain: rollback restores every prior routine definition and grant",
-                 assertion: "assert routines(c) == before",
-                 assertion_line: 56,
+                 assertion: "assert :ok = migrate(c, 13, source, :down)",
+                 assertion_line: 55,
                  required_failures: [
                    %{
                      test_name:
                        "plain: rollback restores every prior routine definition and grant",
-                     assertion: "assert routines(c) == before",
-                     assertion_line: 56
+                     assertion: "assert :ok = migrate(c, 13, source, :down)",
+                     assertion_line: 55
                    },
                    %{
                      test_name: "2: rollback restores every prior routine definition and grant",
-                     assertion: "assert routines(c) == before",
-                     assertion_line: 56
+                     assertion: "assert :ok = migrate(c, 13, source, :down)",
+                     assertion_line: 55
                    }
                  ]
                },
