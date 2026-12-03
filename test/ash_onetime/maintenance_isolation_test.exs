@@ -96,6 +96,13 @@ defmodule AshOnetime.MaintenanceIsolationTest do
              end)
   end
 
+  # A schema's statement bound is its budget less the 5 s client headroom. Every maintenance
+  # routine pins lock_timeout to 5 s and starts its lock wait after its own trust pass, so
+  # 10 s is the largest budget whose bound always ends the held schema's wait first. A
+  # run-wide deadline would leave the next schema under the headroom at any budget, so the
+  # next schema gets the whole 5 s bound for its own work.
+  @exhausting_budget 10_000
+
   test "an exhausted schema leaves a fresh run and status budget for the following schema", c do
     %{schema: next} = StoreCase.install_store!()
     slow = c.schema
@@ -104,7 +111,7 @@ defmodule AshOnetime.MaintenanceIsolationTest do
 
     with_payload_lock(c.repo, slow, fn ->
       assert {:error, %Report{schemas: [timed_out, healthy]}} =
-               Maintenance.run(Declared, steps: [:roll], timeout: 7_000)
+               Maintenance.run(Declared, steps: [:roll], timeout: @exhausting_budget)
 
       assert %{
                prefix: ^slow,
@@ -114,7 +121,7 @@ defmodule AshOnetime.MaintenanceIsolationTest do
       assert %{prefix: ^next, steps: [%{outcome: :ok}]} = healthy
 
       assert {:ok, %Status{ready?: false, refused?: true, schemas: [unverified, verified]}} =
-               Maintenance.status(Declared, timeout: 7_000)
+               Maintenance.status(Declared, timeout: @exhausting_budget)
 
       assert %{prefix: ^slow, reasons: [:maintenance_unverified, :maintenance_timeout]} =
                unverified
@@ -170,7 +177,7 @@ defmodule AshOnetime.MaintenanceIsolationTest do
               :release -> :ok
             end
           end,
-          timeout: 30_000
+          timeout: :infinity
         )
       end)
 

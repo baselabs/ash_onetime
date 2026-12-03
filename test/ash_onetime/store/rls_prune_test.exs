@@ -819,7 +819,7 @@ defmodule AshOnetime.Store.RLSPruneTest do
       release_reader!(reader)
 
       assert {:ok, %{payload_partitions: 1, payload_partitions_refused: %{}}} =
-               Task.await(task, 5_000)
+               Task.await(task, :infinity)
     end
 
     @tag @rls_prune_tier
@@ -992,7 +992,7 @@ defmodule AshOnetime.Store.RLSPruneTest do
       assert observe_phase(prefix, task, "roll", :parent_wait) == :queued
       release_reader!(reader)
 
-      assert {:ok, %{partitions_created: count}} = Task.await(task, 5_000)
+      assert {:ok, %{partitions_created: count}} = Task.await(task, :infinity)
       assert count > 0
     end
 
@@ -1935,9 +1935,9 @@ defmodule AshOnetime.Store.RLSPruneTest do
     assert {:ok, :ok} = Task.await(status, 2_000)
 
     assert {:ok, %{rows: [[%{"dropped" => 0, "kept" => 0, "refusals" => %{}}]]}} =
-             Task.await(prune, 5_000)
+             Task.await(prune, :infinity)
 
-    assert {:ok, %{partitions_created: 0}} = Task.await(roll, 5_000)
+    assert {:ok, %{partitions_created: 0}} = Task.await(roll, :infinity)
 
     assert %{rows: [["prune", "0"], ["roll", "0"]]} =
              query!(

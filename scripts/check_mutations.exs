@@ -4285,7 +4285,7 @@ defmodule AshOnetime.MutationCheck do
       test: "test/ash_onetime/maintenance_test.exs",
       tag: "maintenance_step_lock_mutation",
       test_name: "each maintenance lock skips only its step and schema while held",
-      assertion: "assert {:ok, {:ok, %Report{schemas: [held, free]}}} = reply"
+      assertion: "assert {:ok, %Report{schemas: [held, free]}} = reply"
     },
     "maintenance-parent-oid-cast" => %{
       path: "lib/ash_onetime/store/postgres.ex",

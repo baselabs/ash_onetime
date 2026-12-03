@@ -382,6 +382,9 @@ defmodule AshOnetime.MaintenanceTest do
 
   @tag :maintenance_step_lock_mutation
   @tag :second_schema
+  # Each schema pass ends by the install's 65 s run budget, so four two-schema runs are
+  # bounded by the product rather than by the runner.
+  @tag timeout: 4 * 2 * 65_000
   test "each maintenance lock skips only its step and schema while held", c do
     # Start with cleanup, which had no step lock before orchestration took these keys.
     classes = [
@@ -394,33 +397,38 @@ defmodule AshOnetime.MaintenanceTest do
     successful = [roll: :ok, cleanup: :ok, reap: :ok, prune: :ok]
 
     for {step, class} <- classes do
+      # The key stays held until the run replies, so a run that queued on it could never
+      # reply; it shows instead as a waiter that this transaction blocks.
       assert {:ok, :checked} =
-               Repo.transaction(fn ->
-                 assert %{rows: [[true]]} =
-                          SQL.query!(
-                            c.repo,
-                            "SELECT pg_try_advisory_xact_lock($1::integer, $2::text::regclass::oid::integer)",
-                            [class, ~s("#{c.schema}".ash_onetime_response_payloads)]
-                          )
+               Repo.transaction(
+                 fn ->
+                   assert %{rows: [[true]]} =
+                            SQL.query!(
+                              c.repo,
+                              "SELECT pg_try_advisory_xact_lock($1::integer, $2::text::regclass::oid::integer)",
+                              [class, ~s("#{c.schema}".ash_onetime_response_payloads)]
+                            )
 
-                 runner =
-                   Task.async(fn ->
-                     Repo.put_dynamic_repo(c.repo)
-                     Maintenance.run(Declared)
-                   end)
+                   runner =
+                     Task.async(fn ->
+                       Repo.put_dynamic_repo(c.repo)
+                       Maintenance.run(Declared)
+                     end)
 
-                 reply = Task.yield(runner, 10_000) || Task.shutdown(runner, :brutal_kill)
-                 assert {:ok, {:ok, %Report{schemas: [held, free]}}} = reply
-                 assert held.prefix == c.schema
-                 assert free.prefix == c.other
-                 outcomes = Enum.map(held.steps, &{&1.step, &1.outcome})
-                 assert outcomes == Keyword.replace!(successful, step, :skipped)
-                 assert Enum.map(free.steps, &{&1.step, &1.outcome}) == successful
-                 skipped = Enum.find(held.steps, &(&1.step == step))
-                 assert skipped.counts == %{}
-                 assert skipped.refusals == %{}
-                 :checked
-               end)
+                   reply = await_without_lock_wait(runner, c.repo, class, c.schema)
+                   assert {:ok, %Report{schemas: [held, free]}} = reply
+                   assert held.prefix == c.schema
+                   assert free.prefix == c.other
+                   outcomes = Enum.map(held.steps, &{&1.step, &1.outcome})
+                   assert outcomes == Keyword.replace!(successful, step, :skipped)
+                   assert Enum.map(free.steps, &{&1.step, &1.outcome}) == successful
+                   skipped = Enum.find(held.steps, &(&1.step == step))
+                   assert skipped.counts == %{}
+                   assert skipped.refusals == %{}
+                   :checked
+                 end,
+                 timeout: :infinity
+               )
     end
   end
 
@@ -433,6 +441,40 @@ defmodule AshOnetime.MaintenanceTest do
     """
 
     assert {:ok, %{rows: [[-1], [-2_147_483_648]]}} = SQL.query(repo, sql, [])
+  end
+
+  defp await_without_lock_wait(runner, repo, class, prefix) do
+    case Task.yield(runner, 50) do
+      {:ok, reply} ->
+        reply
+
+      nil ->
+        if step_lock_waiter?(repo, class, prefix) do
+          Task.shutdown(runner, :brutal_kill)
+          :waited_on_held_lock
+        else
+          await_without_lock_wait(runner, repo, class, prefix)
+        end
+    end
+  end
+
+  defp step_lock_waiter?(repo, class, prefix) do
+    %{rows: [[waiting?]]} =
+      SQL.query!(
+        repo,
+        """
+        SELECT EXISTS (
+          SELECT 1 FROM pg_locks AS waiting
+          WHERE waiting.locktype = 'advisory' AND waiting.objsubid = 2 AND NOT waiting.granted
+            AND waiting.classid = $1::integer::oid
+            AND waiting.objid = $2::text::regclass::oid
+            AND pg_backend_pid() = ANY(pg_blocking_pids(waiting.pid))
+        )
+        """,
+        [class, ~s("#{prefix}".ash_onetime_response_payloads)]
+      )
+
+    waiting?
   end
 
   defp capture_retention_events do
