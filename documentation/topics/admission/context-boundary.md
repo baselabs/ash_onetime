@@ -32,10 +32,24 @@ context_boundary do
 end
 ```
 
-Create the table with the migration generator:
+A fresh install creates the table with the migration generator:
 
 ```sh
 mix ash_onetime.gen.migrations --repo MyApp.Repo --fact-tables refund_facts
+```
+
+The generator refuses a migration directory that already holds an AshOnetime install. For
+an existing install, write the fact-table migration from
+`Mix.Tasks.AshOnetime.Gen.Migrations.render_fact_tables/2` into the migrations directory
+under a new timestamp, then apply it with `mix ecto.migrate`:
+
+```elixir
+source =
+  Mix.Tasks.AshOnetime.Gen.Migrations.render_fact_tables(MyApp.Repo,
+    fact_tables: ["refund_facts"]
+  )
+
+File.write!("priv/repo/migrations/20270101000000_add_refund_facts.exs", source)
 ```
 
 ## Conditional appends

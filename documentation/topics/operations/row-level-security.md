@@ -18,15 +18,18 @@ as empty. The prune establishes emptiness under the table owner.
 
 **The prune decides as the table owner, inside a per-partition savepoint.** Only the table
 owner can `DROP TABLE` anyway, so the owner uses its own exemption, scoped to a
-subtransaction no other session can observe. Per past-retention partition it takes the
-DROP's own `ACCESS EXCLUSIVE` lock on the parent first, then the child and the `_default`
-partition without waiting, re-verifies by OID that the relation is a plain-heap
-child of the schema's payload parent owned by the routine owner, applies an uncommitted
+subtransaction no other session can observe. Each past-retention partition is probed twice.
+The first probe locks only the child, without waiting, and keeps an occupied or busy child
+without requesting the parent lock. A child that probes empty is probed again under the
+DROP's own `ACCESS EXCLUSIVE` lock on the parent, taken first within the pass budget, then
+the child and the `_default` partition without waiting. Each probe re-verifies by OID that
+the relation is a plain-heap child of the schema's payload parent owned by the routine
+owner, applies an uncommitted
 `ALTER TABLE … NO FORCE ROW LEVEL SECURITY`, refuses if FORCE is still on (a DDL hook
 can reapply it), and probes emptiness with `EXISTS` while `row_security` is disabled.
 `row_security=off` is armed before the ALTER and remains a required fail-closed defense
-through the probe. The probe stops at the first live row, so an occupied partition holds
-the parent lock only briefly rather than for a full scan.
+through the probe. The probe stops at the first live row, and an occupied child is kept
+by the first probe without the parent lock.
 PostgreSQL exempts the owner of a non-FORCEd table before it consults `row_security`
 (`check_enable_rls`). The probe sees every row or raises. If the partition is empty,
 the routine drops it. On a live row or statement error, rollback to the savepoint

@@ -30,6 +30,20 @@ and `:one_time_nonce`.
 | `[:ash_onetime, :store_uncertainty]` | `:count` (always 1) | `:sent` `:unknown` `:disconnected` `:lock_timeout` `:worker_timeout` |
 | `[:ash_onetime, :untracked_execution]` | `:count` (always 1) | `:checkout_unavailable` |
 
+## Maintenance events
+
+`AshOnetime.Maintenance.run/2` and the scheduled runner emit
+`[:ash_onetime, :maintenance, :step]` once per step and schema. Measurements are the
+step's `:duration` in native units plus its counts: `:responses_expired`, `:idempotency`
+and `:nonce` for cleanup, `:reaped` for reap, `:partitions_created` for roll, and
+`:payload_partitions` and `:payload_partitions_kept` for prune. Metadata carries `:install`,
+`:prefix`, `:step` and `:outcome` (`:ok`, `:skipped` or `{:error, error}`).
+`AshOnetime.Maintenance.status/2` emits `[:ash_onetime, :maintenance, :status]` with
+`%{schemas: count}` and `:install`, `:ready?`, `:refused?` and `:reasons`. The
+`[:ash_onetime, :cleanup]` and `[:ash_onetime, :reap]` events above come only from direct
+`AshOnetime.Store` calls, so dashboards for scheduled maintenance read the step event.
+`AshOnetime.Telemetry.attach/0` does not forward the maintenance events.
+
 ## Store diagnostics
 
 `[:ash_onetime, :uncertain_exception]` reports an exception from the committed-claim
@@ -50,8 +64,9 @@ import Telemetry.Metrics
     tags: [:strategy, :resource, :action, :result_class],
     unit: {:native, :millisecond}
   ),
-  counter("ash_onetime.admission.total",
+  counter("ash_onetime.admission.count",
     event_name: [:ash_onetime, :admission],
+    measurement: :duration,
     tags: [:strategy, :resource, :action, :result_class]
   )
 ]

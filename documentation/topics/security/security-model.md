@@ -85,7 +85,7 @@ The DELETE guards fire ALWAYS and refuse held claims in origin mode even for an 
 or superuser. In replica mode they admit only a writer that can SET ROLE to the relation
 owner; other writers face the full origin rules. Fact triggers still refuse mutations.
 The guards do not stop TRUNCATE, DROP, or a privileged role disabling them. See
-[Operation holds](../strategies/idempotency.md#keep-an-open-operation-s-record) for the complete contract.
+[Operation holds](../strategies/idempotency.md#hold-an-open-operation-record) for the complete contract.
 
 External completion arms the protection's `external_lock_timeout_ms` for each package
 payload INSERT and claims UPDATE. A `55P03` lock timeout rolls completion back and returns
@@ -223,14 +223,17 @@ routine after its digest was checked. Relation locks cannot serialize that repla
 the migrator must coordinate function changes with maintenance.
 
 
-Package routines live in a dedicated schema owned by the table owner. Only the owner and
-configured maintenance role have schema USAGE; PUBLIC has neither USAGE nor CREATE.
+Package routines live in a dedicated schema owned by the table owner. Only the owner, the
+configured maintenance role and any configured status readers have schema USAGE; PUBLIC has
+neither USAGE nor CREATE.
 Every step audits effective CREATE with `has_schema_privilege`. Runtime retains CREATE only
 in the table schema, so it cannot add a defaulted overload beside a package routine.
 The EXECUTE ACL audit checks that dedicated routine schema. Only the owner and the
 configured maintenance role may execute package routines, and the maintenance role must
-not hold grant options. The sole exception is `ash_onetime_claim_visible`, a SECURITY INVOKER
-visibility helper with PUBLIC EXECUTE. Bound RLS policies invoke it without public schema
+not hold grant options. Configured status readers may execute
+`ash_onetime_maintenance_status()` only; revoking that grant or their schema USAGE makes the
+status read fail its privilege check. The other exception is `ash_onetime_claim_visible`, a
+SECURITY INVOKER visibility helper with PUBLIC EXECUTE. Bound RLS policies invoke it without public schema
 USAGE. Before optional maintenance is installed, the external-state upgrade grants EXECUTE
 on maintenance steps and cleanup eligibility only to their owner. Same-named functions in the table schema do not enter this audit.
 All package calls are schema-qualified and explicitly typed. The routine manifest checks the
@@ -261,13 +264,15 @@ Reconcile through the external-effect recovery protocol; a committed effect's lo
 cannot be re-derived. Revoke the associated credential and reissue under a new key.
 
 The proven limit: code in your own action pipeline that is handed the built changeset or
-input before the package's entry and outside the action's transaction (a
-`before_transaction` hook) can run the same action on it. That spends the claim. The effect
+input before the package's entry and outside the action's transaction (a policy check, a
+calculation or `prepare_query/3` it loads, or a `before_transaction` hook) can run the same
+action on it. Every action authorizes outside its transaction: create, update and destroy
+always have, and generic actions do in every supported Ash release (since 3.39.2). That spends the claim. The effect
 happens once, nobody receives the value, and the `deliver/2` call returns
 `:executing_only_lost` (or the error Ash returns for the row that effect changed); revoke and
 reissue. If that code itself calls `deliver/2`, it is the caller that receives the value, and
-your outer call replays with none. Code that runs inside the action's transaction (a policy
-check) cannot call `deliver/2`: it is refused as above.
+your outer call replays with none. Code that runs inside the action's transaction (a
+`before_action` hook) cannot call `deliver/2`: it is refused as above.
 
 Timing is outside these guarantees. Sealing and opening process
 `sum(4 + byte_size(value))` plaintext bytes, so their duration depends on the values' total

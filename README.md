@@ -22,7 +22,11 @@ This development version is unpublished, and [HexDocs](https://hexdocs.pm/ash_on
 ## Guarantees
 
 - Idempotency executes a local effect once per scoped key and replays its stored result
-  within the configured retention. A different request under the same key fails.
+  until its response retention ends; the claim keeps refusing a second execution until its
+  own retention ends. A different request under the same key fails. An action that declares
+  `on_definite_store_failure :execute_untracked` trades this guarantee for availability:
+  it runs without a claim when a connection checkout fails before anything reaches
+  PostgreSQL ([failure direction](documentation/topics/strategies/idempotency.md#failure-direction)).
 - One-time nonce protection consumes a verified proof and refuses reuse. It fails closed
   when PostgreSQL cannot confirm admission.
 - The PostgreSQL uniqueness constraint decides concurrent admission. An optional cache

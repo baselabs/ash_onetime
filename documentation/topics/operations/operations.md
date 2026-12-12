@@ -234,7 +234,7 @@ The payload prune retains an occupied month even when its held claim's deadline 
 Existing installations need the [operation-hold upgrade](upgrading.md#database-migrations).
 References are unique within the installation's logical partition; release clears every visible
 claim sharing the reference, so use a UUID per operation. See
-[Idempotency](../strategies/idempotency.md#keep-an-open-operation-s-record) for the transaction and Ash change
+[Idempotency](../strategies/idempotency.md#hold-an-open-operation-record) for the transaction and Ash change
 APIs and the settle-before-commit race.
 
 ## Claim cleanup and forward response partitions
@@ -264,7 +264,9 @@ maintenance role. The routine moves the bound only forward, refuses `NULL` and i
 values, and returns the bound. It lives in the routine schema once maintenance is
 installed, and in the install schema before that.
 
-Inspect coverage and the `_default` backlog with the live doctor. For scheduling and
+Read coverage and the `_default` backlog from `AshOnetime.Maintenance.status/1` facts
+(`coverage_until`, `default_rows`). The live doctor checks schema shape, the held and
+external backlogs, and install readiness. For scheduling and
 pool failures, use the [operational runbooks](../../how-to/operational-runbooks.md).
 
 ## Runtime settings

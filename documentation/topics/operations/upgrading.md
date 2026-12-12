@@ -56,7 +56,9 @@ refuse an extra trigger on a package relation.
 3. As the maintenance role, pass the latest recorded cutoff to
    `ash_onetime_raise_nonce_cleanup_bound(timestamptz)` in the routine schema. Then drop the
    application's table.
-4. Resume nonce admission.
+4. Resume nonce admission once every node that admits nonces runs 2.0. A 1.9.2 node
+   admits without consulting the bound, so it can admit again a proof whose claim the
+   application removed under the handed-over cutoff.
 
 Use `--prefix` for a named schema and `--tenants` for a tenant migration directory.
 Apply the files with `mix ecto.migrate` or your application's tenant migration command.
@@ -104,15 +106,20 @@ prerequisites before the new chain.
    use `AshOnetime.Oban.config/2` to schedule `AshOnetime.Oban.MaintenanceWorker` on
    `:ash_onetime_maintenance`. See [Operations](operations.md#install-and-schedule-maintenance).
 5. Run `mix ash_onetime.doctor --live --install MyApp.Onetime` to verify each schema's
-   readiness. Run `mix ash_onetime.doctor --live --repo MyApp.Repo` as each runtime role
-   to verify schema shape, trigger modes, and role boundaries after migration or restore.
+   readiness. Run `mix ash_onetime.doctor --live --repo MyApp.Repo --prefix SCHEMA` as each
+   runtime role and for each installed schema to verify schema shape, trigger modes, and
+   role boundaries after migration or restore. Without `--prefix` it checks `public`.
 6. Roll request nodes from 1.9.2 or start the stopped application on the new release.
    Protected requests require a current maintenance verdict. Handle
    `:maintenance_undeclared`, `:maintenance_unverified`, `:maintenance_overdue`, and
    `:install_mismatch` using the [error catalog](../../reference/errors.md).
 
 Request nodes still on 1.9.2 admit nonces without consulting the nonce cleanup bound.
-Replace them before relying on the bound after a database clock correction.
+Replace them before relying on the bound after a database clock correction or a handover.
+
+A 1.9.2 node reads a completed claim whose response the 2.0 cleanup expired as
+`:corrupt_payload`. Declare no `response_retention` shorter than `retention` until every
+request node runs 2.0, so each response expires at its claim's deadline.
 
 Move host advisory locks away from the [package's keys](operations.md#advisory-lock-keys).
 Maintenance uses the two-integer space for each step class and payload-parent OID.
@@ -189,8 +196,11 @@ the [held backlog](operations.md#operation-holds).
   as `:failure` (500). Treat `:store_failure` and `:lock_unavailable` as retryable
   `:unavailable` (503) results. Reconcile `:disconnected` and `:dispatched_unknown`
   before retrying an effect. See the [catalog](../../reference/errors.md) for Ash classes.
-- Replace the old token material resolver with `AshOnetime.KeyCustody`. Pass
-  `custody_context:` to both `AshOnetime.Token.sign/3` and `verify/3`. Tag local
+- Replace `AshOnetime.KeyResolver` and its `resolve/4` callback with an
+  `AshOnetime.KeyCustody` module (`algorithms/0`, `sign/4`, `verify/5`), or with
+  `AshOnetime.KeyCustody.Local` and a material module. `Token.sign/3` now takes a keyword
+  list instead of the positional resolver context, and `verify/3` takes `custody_context:`
+  instead of `resolver_context:`; the old shapes return `:invalid_options`. Tag local
   material by algorithm and purpose. Keep existing verification keys for tokens still
   inside their window. Custody, verifier, and minter callbacks run in supervised workers
   with bounded deadlines. See [Tokens and key custody](../strategies/tokens.md).

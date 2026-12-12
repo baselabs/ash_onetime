@@ -74,7 +74,10 @@ if lock waits or checkout failures recur.
 
 **Symptom.** Prune reports a `:lock_unavailable` refusal or roll fails with
 `:lock_unavailable`. Empty months remain attached or forward monthly coverage stops
-advancing. Claim cleanup still enforces retention.
+advancing. Claim cleanup still enforces retention: the cleanup step commits before prune
+runs, so a prune refusal never undoes it. A permanent refusal (`:force_reapplied`,
+`:not_owner`, `:not_plain_child`, `:missing` or `:ddl_blocked`) is not lock contention; it
+appears in the prune step's `refusals` and needs the schema fixed, not a quieter window.
 
 **Diagnose.** Replace `your_schema` and run this query during the maintenance window.
 

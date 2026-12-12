@@ -106,16 +106,10 @@ selects an existing PostgreSQL schema; it does not replace logical partitioning.
 
 ## Installation and upgrade
 
-Fresh install migrations include logical partitions. Existing v1.0 installations run:
-
-```sh
-mix ash_onetime.gen.logical_partitions --repo MyApp.Repo
-mix ecto.migrate
-```
-
-The upgrade backfills existing rows to `global`. Its down migration refuses while non-global
-claims or payloads exist, preventing a rollback from merging distinct authorities. See
-[Upgrading](../operations/upgrading.md) and [Operations](../operations/operations.md).
+Fresh install migrations include logical partitions. An installation from before logical
+partitions takes the historical prerequisites under "Existing installations before 1.9.2"
+in [Upgrading](../operations/upgrading.md). See
+[Operations](../operations/operations.md) for maintenance.
 
 ## Operation holds
 
@@ -132,6 +126,6 @@ transaction cannot release an uncommitted hold on another connection; coordinate
 ordering with admission's commit.
 
 If the caller never releases, records remain forever by design. Monitor `Store.held_backlog/1`
-and the live doctor. See [Idempotency](../strategies/idempotency.md#keep-an-open-operation-s-record) for the
+and the live doctor. See [Idempotency](../strategies/idempotency.md#hold-an-open-operation-record) for the
 Ash-native change and the DELETE guard's administrative boundary, and
 [Upgrading](../operations/upgrading.md#database-migrations) for existing installations.

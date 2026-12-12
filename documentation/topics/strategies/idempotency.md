@@ -131,7 +131,7 @@ end
 See [Security](../security/security-model.md#executing-only-values) for the guarantees and their limit, and
 [Errors](../../reference/errors.md) for the codes.
 
-## Keep an open operation's record
+## Hold an open operation record
 
 A request can finish while the operation it opened continues. Set a hold at completion so
 retries keep replaying the same record, even after its `retain_until` has passed. The hold
@@ -183,9 +183,12 @@ transaction API, supply the exact installation and logical partition:
 
 `release/2` never begins or commits a transaction and requires READ COMMITTED. Unknown
 references return `{:ok, 0}`. A rollback of the settling transaction leaves the hold in place.
-Release clears the reference and sets
-`retain_until = GREATEST(retain_until, statement_timestamp() + (retain_until - admitted_at))`:
-the normal retention window counted from release, never a shorter deadline.
+Release clears the reference and extends `retain_until` to at least the release time plus
+the claim's retention window, measured in elapsed seconds; it never shortens the deadline.
+`response_retain_until` moves by the same amount, so the response keeps its own window
+counted from release. With 24-hour retention and one-hour response retention, a released
+claim replays for one hour and is kept for 24. When the claim's deadline was already later,
+neither deadline moves, and a response already past its deadline expires at the next cleanup.
 
 An Ash settling create, update, or destroy action can declare:
 
@@ -229,7 +232,10 @@ administrative destruction.
 
 Set `response_retention` below `retention` when replay bytes should expire sooner. Response
 expiry preserves the authoritative claim and fingerprint, clears its response locator and
-sets `response_expired_at`. A matching retry gets `:response_expired`; a different fingerprint
-still gets `:key_reused_with_different_request`. Held responses do not expire. Claim cleanup
+sets `response_expired_at`. The cleanup step does this, so a same-key retry still replays the
+stored bytes after `response_retain_until` until the next cleanup expires them. After that a
+matching retry gets `:response_expired`; a different fingerprint still gets
+`:key_reused_with_different_request`. Recovery by claim ID compares the deadline itself and
+returns `:response_expired` as soon as it passes. Held responses do not expire. Claim cleanup
 later removes a completed, unheld claim and its per-attempt outcomes. Unresolved external
 processing claims survive all maintenance regardless of either deadline.

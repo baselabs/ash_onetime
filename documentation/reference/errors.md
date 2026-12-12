@@ -120,7 +120,7 @@ records the catalog and its versioning rule.
 | `:outcome_unrecorded` | `:unavailable` | 503 | `:unknown` | A recorded effect outcome could not be confirmed. Reconcile using the same logical key. |
 | `:outside_window` | `:rejected` | 422 | `:forbidden` | A well-formed proof is outside its acceptance window. |
 | `:prefix_enumeration_failed` | `:failure` | 500 | `:framework` | The install's schema callback failed or returned invalid schema identifiers. |
-| `:prune_blocked` | `:failure` | 500 | `:framework` | Prune reported a permanent refusal. Inspect the installation's status. |
+| `:prune_blocked` | `:failure` | 500 | `:framework` | A direct `AshOnetime.Store.cleanup` call found a permanent prune refusal after its cleanup committed, or roll found FORCE row-level security reapplied to `_default` and rolled back. Scheduled maintenance reports prune refusals in the prune step's `refusals` instead. |
 | `:recovery_context_invalid` | `:failure` | 500 | `:framework` | The trusted recovery context callback returned an invalid version or value. |
 | `:replay_relationship_change` | `:failure` | 500 | `:framework` | A relationship change reached completion on a replay; the action's transaction was explicitly rolled back. |
 | `:request_in_progress` | `:conflict` | 409 | `:invalid` | A `processing` claim is still in flight for this key — including, on external-effect actions, a same-key retry refused by the pre-peer claim lock within its configured wait (ADR-0010). |

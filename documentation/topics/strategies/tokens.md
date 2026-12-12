@@ -48,10 +48,13 @@ Implement `AshOnetime.KeyCustody` when keys stay in a holder process, HSM or rem
 
 ```elixir
 # MyApp.HolderCustody implements algorithms/0, sign/4 and verify/5.
-context = %{holder: MyApp.TokenHolder, permission: :verify}
-AshOnetime.Token.verify(wire, MyApp.HolderCustody,
+{:ok, token} = AshOnetime.Token.mint(nonce,
+  algorithm: :hmac_sha256, key_id: "holder-active", namespace: "redemption")
+{:ok, wire} = AshOnetime.Token.sign(token, MyApp.HolderCustody,
+  custody_context: %{holder: MyApp.TokenHolder, permission: :sign})
+{:ok, verified_token} = AshOnetime.Token.verify(wire, MyApp.HolderCustody,
   algorithm: :hmac_sha256, namespace: "redemption", max_age: 300,
-  custody_context: context)
+  custody_context: %{holder: MyApp.TokenHolder, permission: :verify})
 ```
 
 Custody signs exactly the supplied bytes using raw HMAC-SHA256 or pure RFC 8032 Ed25519.

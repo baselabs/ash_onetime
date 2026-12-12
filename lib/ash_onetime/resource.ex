@@ -240,8 +240,9 @@ defmodule AshOnetime.Resource do
         type: :keyword_list,
         keys: @fingerprint_options,
         doc:
-          "Optional content fingerprint (`arguments:` / `attributes:` lists) that " <>
-            "distinguishes distinct effects under the same key."
+          "Content fingerprint (`arguments:` / `attributes:` lists, at least one input) that " <>
+            "distinguishes distinct effects under the same key. Required for `:idempotency`; " <>
+            "refused for `:one_time_nonce`."
       ],
       retention: [
         type: @retention_type,

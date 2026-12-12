@@ -304,7 +304,8 @@ with `mix ash_onetime.doctor --live --install MyApp.Onetime`. See the
 - **Installation and upgrade.** Install templates include the hold CHECK, delete refusal,
   cleanup exclusion, and partial cleanup/release indexes. `--operation-hold` generates a
   reversible upgrade with concurrent index builds, hash-child attachment, and invalid-index
-  recovery. The DEFAULT drain excludes held claims.
+  recovery. The DEFAULT drain moves every payload of a month, held or not, and keeps its
+  locator.
 - **Hold visibility.** `Store.held_backlog/1` reports count and oldest admission age; the live
   doctor checks the new schema shape and prints the backlog with an explicit visible-row
   caveat when row security applies. Unreleased holds are retained forever by design.

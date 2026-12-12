@@ -147,13 +147,15 @@ retry can proceed from proven absence to execution.
 
 The ledger reports `:unresolved`, `:held`, `:absent_proven`, or `:finalized`. A completed
 claim takes precedence over attempt outcomes. A successful recovery of a finalized claim
-returns its stored response projection while a state read omits it. See the
+returns its stored response projection while a state read omits it. Once the response
+deadline passes, recovery of an unheld claim returns `:response_expired` (410), even before
+cleanup removes the payload. See the
 [reconciliation example](../../livebooks/external-recovery.livemd).
 
 ## Response retention and holds
 
 Completed claims use the same [response lifetime](../strategies/idempotency.md#retain-the-claim-after-its-response)
-and [operation holds](../strategies/idempotency.md#keep-an-open-operation-s-record)
+and [operation holds](../strategies/idempotency.md#hold-an-open-operation-record)
 as local idempotency. Completion commits the hold and stored response together.
 Processing external claims remain recovery points until finalization. See
 [Maintenance](../operations/maintenance.md) for their retention rules.
