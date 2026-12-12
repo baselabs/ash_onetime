@@ -42,7 +42,13 @@ defmodule AshOnetime.MixDependencySecurityTest do
       # EEF-CVE-2026-126333 and EEF-CVE-2026-135701 affect Ash >= 3.4.44 and < 3.39.0;
       # EEF-CVE-2026-137159 affects Ash >= 2.17.20 and < 3.39.0.
       refute Version.match?("3.38.1", requirement)
-      assert Version.match?("3.39.0", requirement)
+      # EEF-CVE-2026-140867 affects Ash < 3.39.1; EEF-CVE-2026-137446 affects Ash < 3.39.2;
+      # EEF-CVE-2026-141127 affects Ash < 3.40.0; EEF-CVE-2026-118894 affects Ash >= 3.37.0
+      # and < 3.40.1.
+      refute Version.match?("3.39.0", requirement)
+      refute Version.match?("3.39.2", requirement)
+      refute Version.match?("3.40.0", requirement)
+      assert Version.match?("3.40.1", requirement)
     end
   end
 
@@ -60,12 +66,16 @@ defmodule AshOnetime.MixDependencySecurityTest do
   test "ash_sql consumer requirement rejects advised versions" do
     requirement = requirement!(:ash_sql)
     refute Version.match?("0.7.0", requirement)
-    # Hex retires 0.8.4/0.8.5 for query-cache security; 0.8.6 is the patched floor.
+    # Hex retires 0.8.4/0.8.5 for query-cache security.
     refute Version.match?("0.7.1", requirement)
     refute Version.match?("0.8.3", requirement)
     refute Version.match?("0.8.4", requirement)
     refute Version.match?("0.8.5", requirement)
-    assert Version.match?("0.8.6", requirement)
+    # EEF-CVE-2026-128360 affects 0.8.6 and every release before 0.9.1.
+    refute Version.match?("0.8.6", requirement)
+    refute Version.match?("0.8.9", requirement)
+    refute Version.match?("0.9.0", requirement)
+    assert Version.match?("0.9.1", requirement)
   end
 
   @tag :deps_db_connection_floor_mutation

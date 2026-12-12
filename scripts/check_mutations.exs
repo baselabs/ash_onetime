@@ -4549,19 +4549,19 @@ defmodule AshOnetime.MutationCheck do
     },
     "doctor-ash-floor" => %{
       path: "lib/mix/tasks/ash_onetime.doctor.ex",
-      original: "@ash_floor Version.parse!(\"3.39.0\")",
-      mutated: "@ash_floor Version.parse!(\"3.38.1\")",
+      original: "@ash_floor Version.parse!(\"3.40.1\")",
+      mutated: "@ash_floor Version.parse!(\"3.40.0\")",
       test: "test/mix/tasks/ash_onetime.doctor_test.exs",
       tag: "doctor_ash_floor_mutation",
       test_name:
-        "ash floor verdict (pure seam) rejects the last Ash release affected by EEF-CVE-2026-126333, -135701 and -137159",
-      assertion: "assert {:fail, message} = Doctor.floor_status(Version.parse!(\"3.38.1\"))",
+        "ash floor verdict (pure seam) rejects the last Ash release affected by EEF-CVE-2026-118894",
+      assertion: "assert {:fail, message} = Doctor.floor_status(Version.parse!(\"3.40.0\"))",
       assertion_line: 70
     },
     "mixpin-ash-floor" => %{
       path: "mix.exs",
-      original: "@ash_floor \"3.39.0\"",
-      mutated: "@ash_floor \"3.38.1\"",
+      original: "@ash_floor \"3.40.1\"",
+      mutated: "@ash_floor \"3.40.0\"",
       test: "test/mix/ash_pin_validation_test.exs",
       tag: "mixpin_ash_floor_mutation",
       test_name: "rejects a below-floor pin at config evaluation",
@@ -4578,12 +4578,12 @@ defmodule AshOnetime.MutationCheck do
     },
     "deps-ash-sql-floor" => %{
       path: "mix.exs",
-      original: "{:ash_sql, \"~> 0.8 and >= 0.8.6\", runtime: false}",
-      mutated: "{:ash_sql, \"~> 0.8 and >= 0.8.5\", runtime: false}",
+      original: "{:ash_sql, \"~> 0.9 and >= 0.9.1\", runtime: false}",
+      mutated: "{:ash_sql, \"~> 0.9 and >= 0.9.0\", runtime: false}",
       test: "test/mix/dependency_security_test.exs",
       tag: "deps_ash_sql_floor_mutation",
       test_name: "ash_sql consumer requirement rejects advised versions",
-      assertion: "refute Version.match?(\"0.8.5\", requirement)"
+      assertion: "refute Version.match?(\"0.9.0\", requirement)"
     },
     "deps-db-connection-floor" => %{
       path: "mix.exs",

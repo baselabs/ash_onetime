@@ -40,12 +40,13 @@ defmodule AshOnetime.MixProject do
     [
       {:ash, ash_requirement()},
       # Security floors (ADR 0004): AshPostgres 2.15.2 fixes tenant-isolation issues;
-      # AshSql 0.8.6 fixes query-cache security. AshPostgres owns AshSql startup,
-      # so ash_sql stays runtime: false.
+      # AshSql 0.9.1 fixes tenant-scoped aggregates (EEF-CVE-2026-128360) and includes
+      # the 0.8.6 query-cache fix. AshPostgres owns AshSql startup, so ash_sql stays
+      # runtime: false.
       # rule:deps-ash-postgres-floor
       {:ash_postgres, "~> 2.15 and >= 2.15.2"},
       # rule:deps-ash-sql-floor
-      {:ash_sql, "~> 0.8 and >= 0.8.6", runtime: false},
+      {:ash_sql, "~> 0.9 and >= 0.9.1", runtime: false},
       {:spark, "~> 2.7"},
       {:ecto_sql, "~> 3.14"},
       # Postgrex 0.22.4 fixes stream comment escaping (EEF-CVE-2026-66838).
@@ -85,11 +86,11 @@ defmodule AshOnetime.MixProject do
     ]
   end
 
-  # Consumer Ash support is >= 3.39.0 and < 4.0.0 (security floors: ADR 0004).
+  # Consumer Ash support is >= 3.40.1 and < 4.0.0 (security floors: ADR 0004).
   # ASH_ONETIME_ASH_VERSION may pin only a plain release inside that range;
   # latest or unset preserves the floating consumer requirement.
   # rule:mixpin-ash-floor
-  @ash_floor "3.39.0"
+  @ash_floor "3.40.1"
 
   def consumer_ash_requirement, do: ">= #{@ash_floor} and < 4.0.0"
 

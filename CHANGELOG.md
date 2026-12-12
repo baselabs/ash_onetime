@@ -51,15 +51,16 @@ All notable changes to this project are documented in this file.
   verification, Plug initialization and action changes reject unknown options. Malformed
   boundary option lists return `:invalid_request`.
 
-- Raise the Ash security floor to `>= 3.39.0 and < 4.0.0` for
-  [EEF-CVE-2026-126333](https://cna.erlef.org/osv/EEF-CVE-2026-126333.html) and
-  [EEF-CVE-2026-135701](https://cna.erlef.org/osv/EEF-CVE-2026-135701.html), which let runtime
-  policy checks allow records they should forbid, and
-  [EEF-CVE-2026-137159](https://cna.erlef.org/osv/EEF-CVE-2026-137159.html), which let atomic bulk
-  update and destroy filters skip the read policies of related records. This floor also includes
-  the `Ash.Type.Keyword` input validation fix for
-  [EEF-CVE-2026-120299](https://cna.erlef.org/osv/EEF-CVE-2026-120299.html) and the keyset
-  pagination cursor fix for [GHSA-m5v6-3qwf-6w9r (CVE-2026-124283)](https://github.com/ash-project/ash/security/advisories/GHSA-m5v6-3qwf-6w9r).
+- Raise the Ash security floor to `>= 3.40.1 and < 4.0.0` for the policy fixes in
+  [EEF-CVE-2026-126333](https://cna.erlef.org/osv/EEF-CVE-2026-126333.html), [EEF-CVE-2026-135701](https://cna.erlef.org/osv/EEF-CVE-2026-135701.html),
+  [EEF-CVE-2026-137159](https://cna.erlef.org/osv/EEF-CVE-2026-137159.html), [EEF-CVE-2026-140867](https://cna.erlef.org/osv/EEF-CVE-2026-140867.html),
+  [EEF-CVE-2026-137446](https://cna.erlef.org/osv/EEF-CVE-2026-137446.html), [EEF-CVE-2026-141127](https://cna.erlef.org/osv/EEF-CVE-2026-141127.html) and
+  [EEF-CVE-2026-118894](https://cna.erlef.org/osv/EEF-CVE-2026-118894.html). This floor also includes the `Ash.Type.Keyword` input validation
+  fix for [EEF-CVE-2026-120299](https://cna.erlef.org/osv/EEF-CVE-2026-120299.html) and the keyset pagination cursor fix for
+  [GHSA-m5v6-3qwf-6w9r (CVE-2026-124283)](https://github.com/ash-project/ash/security/advisories/GHSA-m5v6-3qwf-6w9r).
+- Raise the AshSql security floor to `~> 0.9 and >= 0.9.1` for
+  [EEF-CVE-2026-128360](https://cna.erlef.org/osv/EEF-CVE-2026-128360.html), which let an aggregate given a tenant read
+  another tenant's rows.
 
 - Require DBConnection `~> 2.10 and >= 2.10.3` for
   [EEF-CVE-2026-133555](https://cna.erlef.org/osv/EEF-CVE-2026-133555.html), which affects
@@ -311,9 +312,10 @@ with `mix ash_onetime.doctor --live --install MyApp.Onetime`. See the
   relation, so an empty connecting-user schema first on `search_path` cannot silently skip
   pruning an installation in `public`. The DEFAULT drain and its monthly partition creation
   use that same authoritative namespace. Explicit prefixes remain authoritative.
-- **Dependencies and toolchain.** The development lock moves to Ash 3.37.4 and Spark 2.7.10, and
-  the pinned toolchain to Erlang/OTP 29.1.2 and Elixir 1.20.5. Published dependency ranges are
-  unchanged.
+- **Dependencies and toolchain.** The development lock moves to Ash 3.41.0, AshSql 0.9.2 and
+  Spark 2.7.12, the floor lock to Ash 3.40.1, and the pinned toolchain to Erlang/OTP 29.1.2
+  and Elixir 1.20.5. The published Ash and AshSql ranges change as the floor entries above
+  describe.
 - **Advisory scan.** CI scans `mix.lock` with osv-scanner, offline against the public Hex
   advisory database, and fails on any advisory affecting a locked version, or when the scan
   does not cover every `:hex` and `:git` lock entry.

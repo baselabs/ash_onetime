@@ -147,8 +147,8 @@ Never commit secrets, provider-specific signature implementations, or reference-
 ## Dependency compatibility
 
 The consumer `mix.exs` bounds (`ash_postgres ~> 2.15 and >= 2.15.2`, `spark ~> 2.7`, and the
-Ash floor `>= 3.39.0`) allow forward drift within their major lines. AshSql additionally requires
-`~> 0.8 and >= 0.8.6`, DBConnection requires `~> 2.10 and >= 2.10.3`, and Postgrex requires
+Ash floor `>= 3.40.1`) allow forward drift within their major lines. AshSql additionally requires
+`~> 0.9 and >= 0.9.1`, DBConnection requires `~> 2.10 and >= 2.10.3`, and Postgrex requires
 `~> 0.22 and >= 0.22.4`. Optional Plug, Igniter and Mint require `~> 1.20 and >= 1.20.4`,
 `~> 0.8 and >= 0.8.4` and `~> 1.10 and >= 1.10.2`, respectively. These security floors follow
 ADR 0004. The dependency advisory test checks declared requirements against Hex releases and

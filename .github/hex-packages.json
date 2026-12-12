@@ -172,7 +172,7 @@
       "ash": {
         "app": "ash",
         "optional": false,
-        "requirement": ">= 3.39.0 and < 4.0.0",
+        "requirement": ">= 3.40.1 and < 4.0.0",
         "repository": "hexpm"
       },
       "ash_postgres": {
@@ -184,7 +184,7 @@
       "ash_sql": {
         "app": "ash_sql",
         "optional": false,
-        "requirement": "~> 0.8 and >= 0.8.6",
+        "requirement": "~> 0.9 and >= 0.9.1",
         "repository": "hexpm"
       },
       "db_connection": {

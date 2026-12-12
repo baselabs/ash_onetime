@@ -8,8 +8,8 @@ SPDX-License-Identifier: MIT
 
 Published consumer requirements enforce patched minimums, independently of the development lock:
 
-- Ash `>= 3.39.0 and < 4.0.0`;
-- AshPostgres `~> 2.15 and >= 2.15.2`, AshSql `~> 0.8 and >= 0.8.6`;
+- Ash `>= 3.40.1 and < 4.0.0`;
+- AshPostgres `~> 2.15 and >= 2.15.2`, AshSql `~> 0.9 and >= 0.9.1`;
 - DBConnection `~> 2.10 and >= 2.10.3`, Postgrex `~> 0.22 and >= 0.22.4`;
 - optional Plug `~> 1.20 and >= 1.20.4`, Igniter `~> 0.8 and >= 0.8.4`, Mint `~> 1.10 and >= 1.10.2`.
 
@@ -62,3 +62,15 @@ which affect Ash `>= 3.4.44 and < 3.39.0`, and
 which affects Ash `>= 2.17.20 and < 3.39.0`. The fixes decide a runtime policy check by the value
 its policy needs and give the check the whole record, and authorize the related records an atomic
 bulk update or destroy filter references.
+
+## December 12, 2026 amendment — Ash policy fixes and AshSql tenant-scoped aggregates
+
+The minimum Ash version rose from 3.39.0 to 3.40.1 to address [EEF-CVE-2026-140867](https://cna.erlef.org/osv/EEF-CVE-2026-140867.html) (fixed in 3.39.1),
+[EEF-CVE-2026-137446](https://cna.erlef.org/osv/EEF-CVE-2026-137446.html) (3.39.2), [EEF-CVE-2026-141127](https://cna.erlef.org/osv/EEF-CVE-2026-141127.html) (3.40.0) and [EEF-CVE-2026-118894](https://cna.erlef.org/osv/EEF-CVE-2026-118894.html) (3.40.1). The fixes apply read
+policies to aggregates and to bulk updates that fall back from atomic to stream, run generic
+action transaction hooks after authorization, and authorize relationships that `authorize? true`
+calculations load.
+
+The AshSql floor rose from 0.8.6 to 0.9.1 to address [EEF-CVE-2026-128360](https://cna.erlef.org/osv/EEF-CVE-2026-128360.html), which affects AshSql
+`>= 0.1.0 and < 0.9.1`: an aggregate given a tenant through `Ash.Query.aggregate/5` was read
+partly outside that tenant.
