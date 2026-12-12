@@ -63,6 +63,8 @@ defmodule <%= inspect(module) %> do
   end
 
   defp remove_logical_partitions do
+    lock_restore_journal()
+
     execute("DO " <> sql_literal("""
     BEGIN
       LOCK TABLE #{q("ash_onetime_idempotency_claims")}, #{q("ash_onetime_nonce_claims")},
@@ -110,7 +112,13 @@ defmodule <%= inspect(module) %> do
     execute("DO " <> sql_literal("""
     DECLARE
       grantee oid;
+      identifier_quoting text := pg_catalog.current_setting('quote_all_identifiers');
+      string_quoting text := pg_catalog.current_setting('standard_conforming_strings');
+      caller_path text := pg_catalog.current_setting('search_path');
     BEGIN
+      PERFORM pg_catalog.set_config('search_path', 'pg_catalog, pg_temp', true);
+      PERFORM pg_catalog.set_config('quote_all_identifiers', 'off', true);
+      PERFORM pg_catalog.set_config('standard_conforming_strings', 'on', true);
       CREATE TABLE #{q(@restore)} AS
         SELECT pg_catalog.pg_get_functiondef(p.oid) AS definition
         FROM pg_catalog.pg_proc p
@@ -130,18 +138,102 @@ defmodule <%= inspect(module) %> do
           #{sql_literal(q(@restore))},
           CASE WHEN grantee=0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(grantee)) END);
       END LOOP;
+      PERFORM pg_catalog.set_config('quote_all_identifiers', identifier_quoting, true);
+      PERFORM pg_catalog.set_config('standard_conforming_strings', string_quoting, true);
+      PERFORM pg_catalog.set_config('search_path', caller_path, true);
+    END
+    """))
+  end
+
+  defp lock_restore_journal do
+    execute("DO " <> sql_literal("""
+    DECLARE
+      journal oid := pg_catalog.to_regclass(#{sql_literal(q(@restore))});
+      journal_owner oid;
+      routine record;
+      header text;
+      body_source text;
+      body_start text[];
+      body_parts text[];
+      identifier_quoting text := pg_catalog.current_setting('quote_all_identifiers');
+      caller_path text := pg_catalog.current_setting('search_path');
+    BEGIN
+      PERFORM pg_catalog.set_config('search_path', 'pg_catalog, pg_temp', true);
+      PERFORM pg_catalog.set_config('quote_all_identifiers', 'off', true);
+
+      -- Qualify the relation in the catalog before locking or reading it.
+      SELECT c.relowner INTO journal_owner FROM pg_catalog.pg_class c
+      WHERE c.oid = journal AND c.relkind = 'r' AND (
+        pg_catalog.pg_get_userbyid(c.relowner) = current_user OR
+        c.relowner = (SELECT relowner FROM pg_catalog.pg_class
+          WHERE oid = #{sql_literal(q(@claims))}::pg_catalog.regclass)
+      );
+      IF NOT FOUND THEN RAISE check_violation; END IF;
+
+      LOCK TABLE ONLY #{q(@restore)} IN ACCESS EXCLUSIVE MODE;
+      IF journal IS DISTINCT FROM pg_catalog.to_regclass(#{sql_literal(q(@restore))})::oid OR NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid
+        WHERE c.oid = journal AND c.relkind = 'r' AND c.relowner = journal_owner
+          AND NOT c.relrowsecurity
+          AND a.attname = 'definition' AND NOT a.attisdropped
+          AND a.atttypid = 'pg_catalog.text'::pg_catalog.regtype AND a.attgenerated = ''
+          AND NOT EXISTS (
+            SELECT 1 FROM pg_catalog.aclexplode(c.relacl) acl WHERE acl.grantee <> journal_owner
+          ) AND NOT EXISTS (
+            SELECT 1 FROM pg_catalog.aclexplode(a.attacl) acl WHERE acl.grantee <> journal_owner
+          )
+      ) THEN RAISE check_violation; END IF;
+
+      IF (SELECT count(*) FROM ONLY #{q(@restore)}) <> 3 THEN RAISE check_violation; END IF;
+
+      FOR routine IN SELECT * FROM (VALUES
+        ('ash_onetime_guard_idempotency_delete', '', 'trigger'),
+        ('ash_onetime_guard_nonce_delete', '', 'trigger'),
+        ('ash_onetime_cleanup_idempotency', 'batch_size integer', 'bigint')
+      ) AS expected(name, arguments, result)
+      LOOP
+        header := pg_catalog.format('CREATE OR REPLACE FUNCTION %I.%I(%s)%s RETURNS %s%s LANGUAGE plpgsql',
+          #{sql_literal(install_schema())}, routine.name, routine.arguments, chr(10), routine.result, chr(10));
+
+        SELECT pg_catalog.substr(definition, pg_catalog.length(header) + 1) INTO body_source
+        FROM ONLY #{q(@restore)} WHERE pg_catalog.starts_with(definition COLLATE pg_catalog."C", header);
+        IF NOT FOUND THEN RAISE check_violation; END IF;
+
+        -- After the signature, allow the deparser's option tokens and quoted values up to AS.
+        -- Separators and comment openers cannot occur in the unquoted options.
+        body_start := pg_catalog.regexp_match(body_source COLLATE pg_catalog."C",
+          $pattern$^((?:[[:alnum:][:space:]_.,+]|-(?!-)|"(?:[^"]|"")*"| '(?:[^']|'')*')*\\nAS )(\\$functionx*\\$)$pattern$);
+        IF body_start IS NULL THEN RAISE check_violation; END IF;
+
+        -- The first matching dollar tag ends the body. Only the deparser's final newline may follow.
+        body_parts := pg_catalog.string_to_array(
+          pg_catalog.substr(body_source, pg_catalog.length(body_start[1]) + 1) COLLATE pg_catalog."C",
+          body_start[2]);
+        IF pg_catalog.cardinality(body_parts) <> 3 OR body_parts[3] <> chr(10) THEN
+          RAISE check_violation;
+        END IF;
+      END LOOP;
+
+      PERFORM pg_catalog.set_config('quote_all_identifiers', identifier_quoting, true);
+      PERFORM pg_catalog.set_config('search_path', caller_path, true);
+    EXCEPTION
+      WHEN check_violation OR undefined_table OR wrong_object_type OR insufficient_privilege THEN
+        RAISE EXCEPTION 'logical-partition rollback journal is not trusted' USING ERRCODE = '23514';
     END
     """))
   end
 
   defp restore_previous_routines do
     execute("DO " <> sql_literal("""
-    DECLARE previous record;
+    DECLARE
+      previous record;
+      string_quoting text := pg_catalog.current_setting('standard_conforming_strings');
     BEGIN
-      LOCK TABLE #{q(@restore)} IN ACCESS EXCLUSIVE MODE;
-      FOR previous IN SELECT definition FROM #{q(@restore)} LOOP
+      PERFORM pg_catalog.set_config('standard_conforming_strings', 'on', true);
+      FOR previous IN SELECT definition FROM ONLY #{q(@restore)} LOOP
         EXECUTE previous.definition;
       END LOOP;
+      PERFORM pg_catalog.set_config('standard_conforming_strings', string_quoting, true);
       DROP TABLE #{q(@restore)};
     END
     """))

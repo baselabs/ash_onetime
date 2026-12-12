@@ -13,6 +13,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.UpgradeTest do
   @install_version 20_260_101_000_000
   @timestamp "20260102000000"
   @claims "ash_onetime_idempotency_claims"
+  @logical_restore "ash_onetime_logical_partitions_restore"
   @partition_tables ~w(
     ash_onetime_idempotency_claims
     ash_onetime_nonce_claims
@@ -47,6 +48,14 @@ defmodule Mix.Tasks.AshOnetime.Gen.UpgradeTest do
       assert [@install_version] ==
                Ecto.Migrator.run(Repo, c.path, :up, opts ++ [prefix: ledger, all: true])
 
+      SQL.query!(
+        c.owner_repo,
+        "ALTER FUNCTION #{q(ledger)}.ash_onetime_cleanup_idempotency(integer) SET search_path TO pg_catalog, pg_temp",
+        []
+      )
+
+      routines = logical_routine_definitions(c, ledger)
+
       {journal, flags} =
         if @split do
           SQL.query!(
@@ -76,6 +85,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.UpgradeTest do
       assert Ecto.Migrator.run(Repo, path, :down, opts ++ [step: 4]) == Enum.reverse(versions)
       assert_rolled_back(c, ledger)
       assert logical_partition_shape(%{c | schema: ledger}) == []
+      assert logical_routine_definitions(c, ledger) == routines
       assert catalog(c, "public") == primary
 
       assert [[@install_version]] ==
@@ -120,6 +130,71 @@ defmodule Mix.Tasks.AshOnetime.Gen.UpgradeTest do
     assert catalog(c, c.schema) == objects
     assert logical_partition_shape(c) == partitions
     assert Ecto.Migrator.migrated_versions(Repo, opts) == [@install_version]
+  end
+
+  test "logical rollback refuses a journal owned by the runtime role", c do
+    write_install!(c.path, "v1.9.2", Repo)
+    opts = [prefix: c.schema, dynamic_repo: c.owner_repo, log: false]
+    assert [@install_version] == Ecto.Migrator.run(Repo, c.path, :up, [all: true] ++ opts)
+    partitions = logical_partition_shape(c)
+    definitions = logical_routine_definitions(c, c.schema)
+    staging = Path.join(c.path, "staging")
+    File.mkdir_p!(staging)
+    generate_chain!(c, generator_args(staging, Repo))
+    versions = upgrade_versions(staging, @upgrade_steps)
+    [logical | _] = versions
+
+    assert Ecto.Migrator.run(Repo, staging, :up, [all: true] ++ opts) == versions
+    refute @logical_restore in catalog(c, c.schema)
+
+    SQL.query!(c.owner_repo, "GRANT CREATE ON SCHEMA #{q(c.schema)} TO #{q(c.runtime)}", [])
+
+    SQL.query!(
+      c.runtime_repo,
+      "CREATE TABLE #{rel(c, @logical_restore)} AS SELECT unnest($1::text[]) AS definition",
+      [definitions]
+    )
+
+    assert_logical_rollback_refused(fn ->
+      Ecto.Migrator.run(Repo, staging, :down, [all: true] ++ opts)
+    end)
+
+    assert logical_partition_shape(c) == partitions
+    assert @logical_restore in catalog(c, c.schema)
+    assert Ecto.Migrator.migrated_versions(Repo, opts) == [@install_version, logical]
+  end
+
+  test "logical rollback refuses a journal with a trailing separator or an extra row", c do
+    write_install!(c.path, "v1.0.0", Repo)
+    opts = [prefix: c.schema, dynamic_repo: c.owner_repo, log: false]
+    assert [@install_version] == Ecto.Migrator.run(Repo, c.path, :up, [all: true] ++ opts)
+    LogicalPartitions.run(generator_args(c.path, Repo))
+    [logical] = upgrade_versions(c.path, ~w(logical_partitions))
+    assert Ecto.Migrator.run(Repo, c.path, :up, [all: true] ++ opts) == [logical]
+    partitions = logical_partition_shape(c)
+    journal = rel(c, @logical_restore)
+    rollback = fn -> Ecto.Migrator.run(Repo, c.path, :down, [step: 1] ++ opts) end
+
+    assert %{num_rows: 3} =
+             SQL.query!(c.owner_repo, "UPDATE #{journal} SET definition = definition || ';'", [])
+
+    assert_logical_rollback_refused(rollback)
+    assert logical_partition_shape(c) == partitions
+
+    assert %{num_rows: 3} =
+             SQL.query!(c.owner_repo, "UPDATE #{journal} SET definition = left(definition, -1)", [])
+
+    assert %{num_rows: 1} =
+             SQL.query!(
+               c.owner_repo,
+               "INSERT INTO #{journal} (definition) SELECT definition FROM #{journal} LIMIT 1",
+               []
+             )
+
+    assert_logical_rollback_refused(rollback)
+    assert logical_partition_shape(c) == partitions
+    assert @logical_restore in catalog(c, c.schema)
+    assert Ecto.Migrator.migrated_versions(Repo, opts) == [@install_version, logical]
   end
 
   test "logical migration refuses a partially partitioned install without changing it", c do
@@ -344,6 +419,31 @@ defmodule Mix.Tasks.AshOnetime.Gen.UpgradeTest do
     versions
   end
 
+  defp assert_logical_rollback_refused(rollback) do
+    error = assert_raise Postgrex.Error, rollback
+    assert error.postgres.pg_code == "23514"
+    assert error.postgres.message == "logical-partition rollback journal is not trusted"
+  end
+
+  defp logical_routine_definitions(c, schema) do
+    SQL.query!(
+      c.owner_repo,
+      """
+      SELECT pg_get_functiondef(routine::regprocedure)
+      FROM unnest($1::text[]) WITH ORDINALITY AS expected(routine, ordinal)
+      ORDER BY ordinal
+      """,
+      [
+        [
+          "#{q(schema)}.ash_onetime_guard_idempotency_delete()",
+          "#{q(schema)}.ash_onetime_guard_nonce_delete()",
+          "#{q(schema)}.ash_onetime_cleanup_idempotency(integer)"
+        ]
+      ]
+    ).rows
+    |> List.flatten()
+  end
+
   defp logical_partition_shape(c) do
     SQL.query!(
       c.owner_repo,
@@ -396,7 +496,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.UpgradeTest do
     assert "ash_onetime_guard_idempotency_delete" in objects
     assert catalog(c, Postgres.routine_schema(schema)) == []
     refute "ash_onetime_idempotency_claims_hold_check" in claim_constraints(c, schema)
-    refute "ash_onetime_logical_partitions_restore" in objects
+    refute @logical_restore in objects
 
     assert SQL.query!(
              c.owner_repo,
