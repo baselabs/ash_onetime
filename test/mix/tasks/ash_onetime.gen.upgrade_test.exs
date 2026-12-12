@@ -182,7 +182,11 @@ defmodule Mix.Tasks.AshOnetime.Gen.UpgradeTest do
     assert logical_partition_shape(c) == partitions
 
     assert %{num_rows: 3} =
-             SQL.query!(c.owner_repo, "UPDATE #{journal} SET definition = left(definition, -1)", [])
+             SQL.query!(
+               c.owner_repo,
+               "UPDATE #{journal} SET definition = left(definition, -1)",
+               []
+             )
 
     assert %{num_rows: 1} =
              SQL.query!(

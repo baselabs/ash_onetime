@@ -2371,8 +2371,7 @@ defmodule AshOnetime.MutationCheck do
     },
     "M-fact-upgrade-schema" => %{
       path: "priv/templates/migrations/operation_hold.exs",
-      original:
-        "        AND t.tgparentid=0 AND t.tgenabled<>'A'",
+      original: "        AND t.tgparentid=0 AND t.tgenabled<>'A'",
       mutated:
         "        AND t.tgparentid=0 AND t.tgenabled<>'A'\n        AND c.relnamespace=ledger.relnamespace",
       test: "test/ash_onetime/store/maintenance_test.exs",

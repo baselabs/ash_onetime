@@ -263,7 +263,10 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
   end
 
   defp install_paths(path) do
-    Enum.filter(migration_paths(path), &String.ends_with?(Path.rootname(&1), "_install_ash_onetime"))
+    Enum.filter(
+      migration_paths(path),
+      &String.ends_with?(Path.rootname(&1), "_install_ash_onetime")
+    )
   end
 
   defp migration_paths(path) do
