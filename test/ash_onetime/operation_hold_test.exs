@@ -117,6 +117,30 @@ defmodule AshOnetime.OperationHoldTest do
     assert row(ctx.prefix, id) == []
   end
 
+  test "after release, a retry whose response expired returns response_expired", ctx do
+    id = complete!(ctx.prefix, "released-expired")
+
+    restore_fixture!(
+      Repo,
+      "UPDATE #{claims(ctx.prefix)} SET admitted_at = transaction_timestamp() - interval '2 days', inserted_at = transaction_timestamp() - interval '2 days', response_retain_until = transaction_timestamp() - interval '1 second' WHERE id = $1",
+      [uuid(id)]
+    )
+
+    assert {:ok, {:ok, 1}} = release(ctx.prefix)
+    assert {:ok, %{responses_expired: 1, idempotency: 0}} = Store.cleanup(ctx.target, 100)
+
+    assert {:ok, {:error, %Error{code: :response_expired}}} =
+             Repo.transaction(fn ->
+               Transaction.idempotency(Repo, options(ctx.prefix, "released-expired"))
+             end)
+
+    changed =
+      Keyword.replace!(options(ctx.prefix, "released-expired"), :fingerprint, hash("other"))
+
+    assert {:ok, {:error, %Error{code: :key_reused_with_different_request}}} =
+             Repo.transaction(fn -> Transaction.idempotency(Repo, changed) end)
+  end
+
   test "hold reference bounds count UTF-8 bytes and accept exactly 255 bytes", ctx do
     reference = String.duplicate("é", 127) <> "x"
     assert byte_size(reference) == 255
