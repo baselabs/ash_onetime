@@ -94,7 +94,7 @@ runs:
       run: elixir scripts/check_livebooks.exs --local
     # Optional-integration matrix: which integrations compile per consumer dep set,
     # that no optional dep leaks into the runtime application closure, and two
-    # conflict proofs — exact advised pins (igniter == 0.8.3, mint == 1.10.1)
+    # conflict proofs — exact advised pins (igniter == 0.8.3, mint == 1.11.0)
     # must FAIL to resolve, proving the security floors bind in a real consumer
     # resolution (ADR 0004).
     - name: Optional integration matrix

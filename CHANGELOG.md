@@ -297,6 +297,12 @@ with `mix ash_onetime.doctor --live --install MyApp.Onetime`. See the
   logging on forged database streams.
 - Require optional Plug `~> 1.20 and >= 1.20.4` for the multipart length fix in
   [EEF-CVE-2026-120287](https://cna.erlef.org/osv/EEF-CVE-2026-120287.html).
+- Require optional Mint `~> 1.12`. Mint 1.12.0 restores the hostname check that the default
+  `partial_chain` handler skipped ([EEF-CVE-2026-144982](https://cna.erlef.org/osv/EEF-CVE-2026-144982.html)) and bounds
+  HTTP/1 and HTTP/2 parsing ([EEF-CVE-2026-140329](https://cna.erlef.org/osv/EEF-CVE-2026-140329.html),
+  [EEF-CVE-2026-134902](https://cna.erlef.org/osv/EEF-CVE-2026-134902.html), [EEF-CVE-2026-144881](https://cna.erlef.org/osv/EEF-CVE-2026-144881.html),
+  [EEF-CVE-2026-143856](https://cna.erlef.org/osv/EEF-CVE-2026-143856.html), [EEF-CVE-2026-142018](https://cna.erlef.org/osv/EEF-CVE-2026-142018.html)).
+  Every earlier Mint release is affected.
 - Require Postgrex `~> 0.22 and >= 0.22.4` for the stream comment fix in
   [EEF-CVE-2026-66838](https://cna.erlef.org/osv/EEF-CVE-2026-66838.html) and the earlier
   notification channel fixes in

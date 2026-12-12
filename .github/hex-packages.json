@@ -214,7 +214,7 @@
       "mint": {
         "app": "mint",
         "optional": true,
-        "requirement": "~> 1.10 and >= 1.10.2",
+        "requirement": "~> 1.12",
         "repository": "hexpm"
       },
       "oban": {

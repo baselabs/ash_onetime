@@ -108,7 +108,9 @@ defmodule AshOnetime.MixDependencySecurityTest do
     refute Version.match?("1.9.3", requirement)
     refute Version.match?("1.10.0", requirement)
     refute Version.match?("1.10.1", requirement)
-    assert Version.match?("1.10.2", requirement)
+    refute Version.match?("1.10.2", requirement)
+    refute Version.match?("1.11.0", requirement)
+    assert Version.match?("1.12.0", requirement)
   end
 
   @tag :deps_igniter_floor_mutation

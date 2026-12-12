@@ -4613,12 +4613,12 @@ defmodule AshOnetime.MutationCheck do
     },
     "deps-mint-floor" => %{
       path: "mix.exs",
-      original: "{:mint, \"~> 1.10 and >= 1.10.2\", optional: true, runtime: false}",
-      mutated: "{:mint, \"~> 1.10 and >= 1.10.1\", optional: true, runtime: false}",
+      original: "{:mint, \"~> 1.12\", optional: true, runtime: false}",
+      mutated: "{:mint, \"~> 1.11\", optional: true, runtime: false}",
       test: "test/mix/dependency_security_test.exs",
       tag: "deps_mint_floor_mutation",
       test_name: "mint consumer requirement rejects advised versions",
-      assertion: "refute Version.match?(\"1.10.1\", requirement)"
+      assertion: "refute Version.match?(\"1.11.0\", requirement)"
     },
     "deps-igniter-floor" => %{
       path: "mix.exs",

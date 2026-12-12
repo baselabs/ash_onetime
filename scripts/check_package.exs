@@ -407,7 +407,7 @@ defmodule AshOnetime.PackageCheck do
     ash_sql: {"~> 0.9 and >= 0.9.1", false},
     db_connection: {"~> 2.10 and >= 2.10.3", false},
     igniter: {"~> 0.8 and >= 0.8.4", true},
-    mint: {"~> 1.10 and >= 1.10.2", true},
+    mint: {"~> 1.12", true},
     plug: {"~> 1.20 and >= 1.20.4", true},
     postgrex: {"~> 0.22 and >= 0.22.4", false}
   }

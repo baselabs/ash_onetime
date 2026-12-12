@@ -16,7 +16,7 @@ defmodule AshOnetime.OptionalMatrix do
     {"all", [{:plug, "~> 1.20"}, {:oban, "~> 2.23"}, {:igniter, "~> 0.8"}],
      %{plug: true, oban: true, igniter: true}},
     {"mint-pin", [{:mint, "~> 1.9"}], %{plug: false, oban: false, igniter: false}},
-    {"mint-floor", [{:mint, "== 1.10.2"}], %{plug: false, oban: false, igniter: false}},
+    {"mint-floor", [{:mint, "== 1.12.0"}], %{plug: false, oban: false, igniter: false}},
     {"core-floors",
      [
        ash: "== 3.40.1",
@@ -33,7 +33,7 @@ defmodule AshOnetime.OptionalMatrix do
   @conflict_cases [
     {"ash-conflict", {:ash, "== 3.40.0"}},
     {"igniter-conflict", {:igniter, "== 0.8.3"}},
-    {"mint-conflict", {:mint, "== 1.10.1"}},
+    {"mint-conflict", {:mint, "== 1.11.0"}},
     {"ash-sql-0.8.4-conflict", {:ash_sql, "== 0.8.4"}},
     {"ash-sql-0.8.5-conflict", {:ash_sql, "== 0.8.5"}},
     {"ash-sql-0.9.0-conflict", {:ash_sql, "== 0.9.0"}},
@@ -192,20 +192,20 @@ defmodule AshOnetime.OptionalMatrix do
     end
 
     if Code.ensure_loaded?(Mint.HTTP) do
-      unless Version.match?(resolved.(:mint), ">= 1.10.2") do
+      unless Version.match?(resolved.(:mint), ">= 1.12.0") do
         raise("mint resolved to \#{resolved.(:mint)} — the security floor did not bind")
       end
     end
 
     if #{name == "mint-pin"} do
-      unless Code.ensure_loaded?(Mint.HTTP) and Version.match?(resolved.(:mint), ">= 1.10.2") do
-        raise("mint-pin case: mint must resolve to >= 1.10.2 over the consumer's ~> 1.9 pin")
+      unless Code.ensure_loaded?(Mint.HTTP) and Version.match?(resolved.(:mint), ">= 1.12.0") do
+        raise("mint-pin case: mint must resolve to >= 1.12.0 over the consumer's ~> 1.9 pin")
       end
     end
 
     if #{name == "mint-floor"} do
-      unless Code.ensure_loaded?(Mint.HTTP) and resolved.(:mint) == "1.10.2" do
-        raise("mint-floor case must execute the exact patched minimum 1.10.2")
+      unless Code.ensure_loaded?(Mint.HTTP) and resolved.(:mint) == "1.12.0" do
+        raise("mint-floor case must execute the exact patched minimum 1.12.0")
       end
     end
 

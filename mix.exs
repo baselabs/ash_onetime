@@ -71,10 +71,10 @@ defmodule AshOnetime.MixProject do
       # rule:deps-optional-runtime
       {:igniter, "~> 0.8 and >= 0.8.4", optional: true, runtime: false},
       # Optional Mint constrains the Igniter HTTP closure without adding HTTP to core.
-      # Mint 1.10.2 fixes HTTP/2 memory exhaustion and HTTP/1 response smuggling.
-      # Consumers retain the patched 1.10 line; the development lock uses current 1.x.
+      # Mint 1.12.0 fixes the partial_chain hostname check (EEF-CVE-2026-144982) and
+      # HTTP/1 and HTTP/2 resource exhaustion; every earlier Mint carries them.
       # rule:deps-mint-floor
-      {:mint, "~> 1.10 and >= 1.10.2", optional: true, runtime: false},
+      {:mint, "~> 1.12", optional: true, runtime: false},
       {:ex_doc, "~> 0.40", only: :dev, runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
