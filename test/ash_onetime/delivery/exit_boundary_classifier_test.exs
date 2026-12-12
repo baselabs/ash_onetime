@@ -106,12 +106,19 @@ defmodule AshOnetime.Delivery.ExitBoundaryClassifierTest do
 
     assert length(modules) > 100
 
+    # Disassembly dominates the test, so modules are scanned across the schedulers.
     loading =
-      for module <- modules,
-          path = :code.which(module),
-          is_list(path),
-          loads_nif?(path),
-          do: module
+      modules
+      |> Task.async_stream(
+        fn module ->
+          path = :code.which(module)
+          {module, is_list(path) and loads_nif?(path)}
+        end,
+        max_concurrency: System.schedulers_online(),
+        ordered: false,
+        timeout: :infinity
+      )
+      |> Enum.flat_map(fn {:ok, {module, loads?}} -> if loads?, do: [module], else: [] end)
 
     assert loading == [], "#{length(loading)} modules load a NIF: #{inspect(loading)}"
   end
