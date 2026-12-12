@@ -48,9 +48,10 @@ defmodule AshOnetime.Delivery.TransactionRollbackTest do
     end
 
     @tag executing_only_transaction: true
-    test "case B on #{route}: a nested deliver/2 in a before_action hook under Ash's transaction", %{
-      prefix: prefix
-    } do
+    test "case B on #{route}: a nested deliver/2 in a before_action hook under Ash's transaction",
+         %{
+           prefix: prefix
+         } do
       build = builder(prefix, @route, unique_key("policy-transaction"))
 
       Process.put({NestedDeliverHook, :subject}, build)

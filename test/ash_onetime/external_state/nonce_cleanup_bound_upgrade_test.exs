@@ -148,7 +148,9 @@ for partitioning <- [nil, 2] do
 
       assert {:ok, %{rows: [[1]]}} = step(c, "ash_onetime_cleanup_nonce", "100")
       assert scalar(c.owner_repo, "SELECT count(*) FROM #{claims}") == 0
-      assert DateTime.compare(scalar(c.owner_repo, "SELECT cutoff FROM #{relation}"), saved) != :lt
+
+      assert DateTime.compare(scalar(c.owner_repo, "SELECT cutoff FROM #{relation}"), saved) !=
+               :lt
 
       # (e) A proof the consumer spent and swept before the upgrade has no row left; its
       # acceptance deadline is at or before the handed-over cutoff, so it stays refused.
