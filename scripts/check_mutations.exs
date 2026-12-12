@@ -6763,6 +6763,53 @@ defmodule AshOnetime.MutationCheck do
                    }
                  ]
                },
+               "facts-tags-search-path" => %{
+                 path: "priv/templates/migrations/fact_tables.exs",
+                 original: "SET search_path = pg_catalog, pg_temp\n    AS $tags$",
+                 mutated: "SET search_path = public\n    AS $tags$",
+                 test: "test/ash_onetime/external_state/fact_routine_attributes_test.exs",
+                 tag: "enforcement_facts_tags_search_path_mutation",
+                 test_name: "plain: ash_onetime_fact_tags_valid fixes facts-tags-search-path",
+                 assertion: "assert",
+                 assertion_line: 33,
+                 required_failures: [
+                   %{
+                     test_name: "plain: ash_onetime_fact_tags_valid fixes facts-tags-search-path",
+                     assertion: "assert",
+                     assertion_line: 33
+                   },
+                   %{
+                     test_name: "2: ash_onetime_fact_tags_valid fixes facts-tags-search-path",
+                     assertion: "assert",
+                     assertion_line: 33
+                   }
+                 ]
+               },
+               "facts-append-only-search-path" => %{
+                 path: "priv/templates/migrations/fact_tables.exs",
+                 original: "SET search_path = pg_catalog, pg_temp\n    AS $append_only$",
+                 mutated: "SET search_path = public\n    AS $append_only$",
+                 test: "test/ash_onetime/external_state/fact_routine_attributes_test.exs",
+                 tag: "enforcement_facts_append_only_search_path_mutation",
+                 test_name:
+                   "plain: ash_onetime_fact_append_only fixes facts-append-only-search-path",
+                 assertion: "assert",
+                 assertion_line: 33,
+                 required_failures: [
+                   %{
+                     test_name:
+                       "plain: ash_onetime_fact_append_only fixes facts-append-only-search-path",
+                     assertion: "assert",
+                     assertion_line: 33
+                   },
+                   %{
+                     test_name:
+                       "2: ash_onetime_fact_append_only fixes facts-append-only-search-path",
+                     assertion: "assert",
+                     assertion_line: 33
+                   }
+                 ]
+               },
                "maintenance-runs-primary-key" => %{
                  path: "priv/templates/migrations/maintenance/runs.sql",
                  original: "step text PRIMARY KEY",
@@ -12344,6 +12391,8 @@ defmodule AshOnetime.MutationCheck do
             "facts-check-tags",
             "facts-primary-key",
             "facts-append-only-refusal",
+            "facts-tags-search-path",
+            "facts-append-only-search-path",
             "maintenance-runs-primary-key",
             "maintenance-runs-check-step",
             "maintenance-routine-support",

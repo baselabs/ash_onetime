@@ -11,6 +11,7 @@ defmodule <%= inspect(module) %> do
     RETURNS boolean
     LANGUAGE sql
     IMMUTABLE
+    -- rule:facts-tags-search-path
     SET search_path = pg_catalog, pg_temp
     AS $tags$
     SELECT coalesce(array_length(candidate_tags, 1), 0) BETWEEN 1 AND 16
@@ -24,6 +25,7 @@ defmodule <%= inspect(module) %> do
     execute("""
     CREATE FUNCTION #{q("ash_onetime_fact_append_only")}() RETURNS trigger
     LANGUAGE plpgsql
+    -- rule:facts-append-only-search-path
     SET search_path = pg_catalog, pg_temp
     AS $append_only$
     BEGIN
