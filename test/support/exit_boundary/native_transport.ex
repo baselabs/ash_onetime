@@ -1121,25 +1121,73 @@ defmodule AshOnetime.Test.ExitBoundary.NativeTransport do
          true <- shutdown.returned.index < source.index,
          {:ok, outer} <- Map.fetch(state.pairs, source.index),
          {:ok, {:error, :closed}} <- return_value(outer),
-         {:ok, socket} <- unique_call(state, outer, {:erlang, :port_get_data, 1}, [port]),
-         true <- closed_socket_lookup?(socket) do
-      pid = source.pid
-      controls = [{:erlang, :port_control, 3}, {:erts_internal, :port_control, 3}]
-
-      intermediates =
-        in_interval(state.event_index, outer, fn
-          %{pid: ^pid, mfa: {:prim_inet, _, _}} -> true
-          %{pid: ^pid, mfa: mfa} -> mfa in controls
-          _ -> false
-        end)
-
-      intermediates == [] and control_signals(state.event_index, outer, port) == {[], []}
+         {:ok, socket} <- unique_call(state, outer, {:erlang, :port_get_data, 1}, [port]) do
+      closed_port_read?(state, outer, port, socket) or
+        refused_read?(state, outer, port, timeout, socket)
     else
       _ -> false
     end
   end
 
   defp retired_tls_read?(_state, _source, _port, _length, _timeout), do: false
+
+  # The peer's close reached the port before the read looked it up.
+  defp closed_port_read?(state, outer, port, socket) do
+    pid = outer.source.pid
+    controls = [{:erlang, :port_control, 3}, {:erts_internal, :port_control, 3}]
+
+    intermediates =
+      in_interval(state.event_index, outer, fn
+        %{pid: ^pid, mfa: {:prim_inet, _, _}} -> true
+        %{pid: ^pid, mfa: mfa} -> mfa in controls
+        _ -> false
+      end)
+
+    closed_socket_lookup?(socket) and intermediates == [] and
+      control_signals(state.event_index, outer, port) == {[], []}
+  end
+
+  # The peer's close reached the inet driver after the lookup: the port is
+  # still open, and the driver refuses the receive control with `closed`. That
+  # program delivers no bytes and no inet_async reply.
+  defp refused_read?(state, outer, port, timeout, socket) do
+    native_timeout = if timeout == :infinity, do: -1, else: timeout
+    control = [uint32(native_timeout), uint32(0)]
+    native_args = [port, 0, native_timeout]
+    driver_args = [port, @control_magic + 42, control]
+    refused = {:error, :closed}
+
+    with {:ok, module} <- return_value(socket),
+         true <- module in [:inet_tcp, :inet6_tcp, :local_tcp],
+         {:ok, recv} <- unique_call(state, outer, {:prim_inet, :recv, 3}, [port, 0, timeout]),
+         {:ok, recv0} <- unique_call(state, outer, {:prim_inet, :recv0, 3}, native_args),
+         {:ok, async} <- unique_call(state, outer, {:prim_inet, :async_recv, 3}, native_args),
+         {:ok, time} <- unique_call(state, outer, {:prim_inet, :enc_time, 1}, [native_timeout]),
+         {:ok, expected_time} <- return_value(time),
+         true <- expected_time === uint32(native_timeout),
+         {:ok, ctl} <- unique_call(state, outer, {:prim_inet, :ctl_cmd, 3}, [port, 42, control]),
+         {:ok, erlang} <- unique_call(state, outer, {:erlang, :port_control, 3}, driver_args),
+         {:ok, internal} <-
+           unique_call(state, outer, {:erts_internal, :port_control, 3}, driver_args),
+         {:ok, [0 | ~c"closed"] = reply, _deferred} <- driver_reply(state, outer, internal, port),
+         {:ok, ^reply} <- return_value(erlang),
+         {:ok, ^refused} <- return_value(ctl),
+         {:ok, ^refused} <- return_value(async),
+         {:ok, ^refused} <- return_value(recv0),
+         {:ok, ^refused} <- return_value(recv),
+         true <-
+           program_order?([outer, socket, recv, recv0, async, time, ctl, erlang, internal]) do
+      pid = outer.source.pid
+
+      in_interval(state.event_index, outer, fn
+        %{event: {^pid, :receive, {:inet_async, ^port, _, _}}} -> true
+        %{event: {^port, :send, {:inet_async, ^port, _, _}, ^pid}} -> true
+        _ -> false
+      end) == []
+    else
+      _ -> false
+    end
+  end
 
   defp closed_socket_lookup?(%{returned: %{event: {_, :exception_from, _, {:error, :badarg}}}}),
     do: true
@@ -1357,7 +1405,7 @@ defmodule AshOnetime.Test.ExitBoundary.NativeTransport do
 
   defp driver_reply(state, outer, internal, port) do
     case return_value(internal) do
-      {:ok, [1 | _] = reply} ->
+      {:ok, [code | _] = reply} when code in [0, 1] ->
         {:ok, reply, []}
 
       {:ok, ref} when is_reference(ref) ->
