@@ -175,7 +175,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.MigrationsTest do
         ["--fact-tables", "ledger_facts,payment_facts", "--timestamp", "20261108000000"]
       )
 
-    assert Path.basename(facts_path) == "20261108000000_ash_onetime_context_boundary_facts.exs"
+    assert Path.basename(facts_path) == "20261108000001_ash_onetime_context_boundary_facts.exs"
 
     source = File.read!(facts_path)
     # The table names are emitted as a literal list and interpolated at
@@ -293,6 +293,54 @@ defmodule Mix.Tasks.AshOnetime.Gen.MigrationsTest do
 
     assert Path.basename(path) == "20260820143000_add_ash_onetime_logical_partitions.exs"
     assert File.read!(path) == GenerateMigrations.render_logical_partition_upgrade(Repo, [])
+  end
+
+  test "tenant migrations refuse a fixed install prefix", %{temporary: temporary} do
+    for {task, flags} <- [
+          {GenerateMigrations, ["--operation-hold"]},
+          {LogicalPartitions, []}
+        ] do
+      args = ["--repo", inspect(Repo), "--migrations-path", temporary, "--tenants"]
+
+      assert_raise Mix.Error,
+                   ~r/tenant migrations use each tenant's prefix.*--migrations-path/,
+                   fn -> task.run(args ++ ["--prefix", "store"] ++ flags) end
+
+      refute File.exists?(temporary)
+    end
+  end
+
+  test "generators refuse invalid PostgreSQL schema prefixes before writing", %{
+    temporary: path
+  } do
+    for task <- [GenerateMigrations, LogicalPartitions],
+        prefix <- ["", String.duplicate("é", 32), <<0>>, <<255>>] do
+      assert_raise Mix.Error, ~r/--prefix.*1.*63.*UTF-8/, fn ->
+        task.run(["--repo", inspect(Repo), "--migrations-path", path, "--prefix", prefix])
+      end
+
+      refute File.exists?(path)
+    end
+  end
+
+  test "upgrade renderers accept an install schema", %{temporary: path} do
+    schema = Path.basename(path)
+
+    for render <- [
+          &GenerateMigrations.render_logical_partition_upgrade/2,
+          &GenerateMigrations.render_operation_hold_upgrade/2
+        ] do
+      assert render.(Repo, prefix: schema) =~ "@install_prefix #{inspect(schema)}"
+    end
+  end
+
+  test "upgrade renderers name unsupported options" do
+    for render <- [
+          &GenerateMigrations.render_logical_partition_upgrade/2,
+          &GenerateMigrations.render_operation_hold_upgrade/2
+        ] do
+      assert_raise ArgumentError, ~r/:unsupported/, fn -> render.(Repo, unsupported: true) end
+    end
   end
 
   test "Hex package unpack contains exactly all migration templates", %{temporary: temporary} do

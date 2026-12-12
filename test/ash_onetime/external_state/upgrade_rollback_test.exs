@@ -115,7 +115,7 @@ defmodule AshOnetime.ExternalState.UpgradeGeneratorTest do
     end
   end
 
-  test "one operation-hold request generates both mandatory upgrades in order", c do
+  test "one operation-hold request generates all missing upgrades in order", c do
     Generator.run([
       "--repo",
       inspect(Repo),
@@ -129,8 +129,9 @@ defmodule AshOnetime.ExternalState.UpgradeGeneratorTest do
     files = Path.wildcard(Path.join(c.path, "*.exs")) |> Enum.map(&Path.basename/1)
 
     assert [
-             "20261116000000_add_ash_onetime_operation_hold.exs",
-             "20261116000001_add_ash_onetime_external_state.exs"
+             "20261116000000_add_ash_onetime_logical_partitions.exs",
+             "20261116000001_add_ash_onetime_operation_hold.exs",
+             "20261116000002_add_ash_onetime_external_state.exs"
            ] = files
   end
 end
@@ -145,10 +146,11 @@ defmodule AshOnetime.ExternalState.OperationHoldAtomicTest do
     source = Generator.render_operation_hold_upgrade(Repo, [])
     [_, down] = Regex.run(~r/def down do(.*?)defp constraint_exists/s, source)
 
-    assert Regex.match?(
-             ~r/DO \$down\$.*#\{install_previous_functions\(\)\}.*DROP COLUMN hold_reference.*\$down\$/s,
-             down
-           )
+    [_, block] =
+      Regex.run(~r/execute\(\s*"DO "\s*<>\s*sql_literal\(\s*"""(.*?)"""\s*\)\s*\)/s, down)
+
+    assert block =~ ~S|#{install_previous_functions()}|
+    assert block =~ "DROP COLUMN hold_reference"
 
     assert length(Regex.scan(~r/execute\(/, down)) == 1
     assert down =~ "ACCESS EXCLUSIVE"

@@ -487,6 +487,7 @@ defmodule AshOnetime.ArchitectureTest do
     Mix.Tasks.AshOnetime.Gen.LogicalPartitions => [run: 1],
     Mix.Tasks.AshOnetime.Gen.Migrations => [
       configure_roles: 2,
+      generate_logical_partitions: 1,
       render: 2,
       render_external_state_upgrade: 2,
       render_fact_tables: 2,
