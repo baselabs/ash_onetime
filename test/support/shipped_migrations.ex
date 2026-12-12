@@ -10,6 +10,8 @@ defmodule AshOnetime.Test.ShippedMigrations do
     "v0.1.0" => "initial",
     "v0.2.0" => "response_index",
     "v0.6.0" => "scoped_response_lookup",
+    # v1.0.0 shipped the same install templates as v0.6.0.
+    "v1.0.0" => "scoped_response_lookup",
     "v1.1.0" => "logical_partition",
     "v1.8.0" => "fact_tables",
     "v1.9.0" => "fact_generator",
