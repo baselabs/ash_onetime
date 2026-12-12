@@ -10,135 +10,87 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased — 2.0.0
 
-- Nonce cleanup can no longer reopen a spent proof when the database clock runs ahead of
-  the acceptance clock or later moves back. Each store keeps a nonce cleanup bound that
-  cleanup moves to its cutoff before deleting. Admission refuses a proof whose acceptance
-  deadline (`issued_at + max_age + clock_skew + cleanup margin`) is at or before the bound
-  with `:invalid_nonce_window`. A direct delete of a claim above the bound is refused, a
-  trusted replica delete moves the bound first, and the nonce guard refuses claim updates
-  outside a trusted replica session. Fresh installs and the external-state migration create
-  the bound; trust refuses a bound without its row, and maintenance status reports it as
-  `nonce_cleanup_bound`. The `ash_onetime_raise_nonce_cleanup_bound(timestamptz)` routine
-  hands over a cutoff recorded elsewhere and never lowers the bound.
-- Maintenance status reports capped cleanup and DEFAULT counts, per-store backlog
-  ages, and partition coverage on the UTC write calendar. Install refreshes emit
-  retention gauges and report when the observation is unavailable.
-- Use `--status-role-config OTP_APP:KEY` to grant status access from each installation's
-  deployed list of PostgreSQL roles. With Igniter, `--status-role` writes application
-  configuration. Both paths put only a configuration reference in the migration.
-- Move guides into the Ash documentation layout and document the 1.x to 2.0.0 upgrade,
-  including deployment role configuration and maintenance scheduling.
-- Prune keeps occupied months without locking the payload parent. Before taking the parent
-  lock, prune and roll detect persistent holders of the parent or DEFAULT and report
-  `:lock_unavailable`.
-- Maintenance skips a step when another transaction holds its per-schema key and
-  continues with the remaining work. Context-boundary appends take the legacy
-  two-integer key before the bigint key so 1.9.2 and 2.0 writers serialize during rolling upgrades.
-- Check documentation archives for stale pages, missing relative targets, and broken anchors.
-- Publish the qualified Hex archives through workload identity and verify the served bytes.
-- `executing_only` validates return fields through Ash NewTypes, every union member,
-  and arrays of those types.
-- A context-boundary change reads each reference from its declared Ash argument or attribute.
-  Missing references refuse the action. Boundary appends, admission, completion and hold release
-  forward the changeset timeout to caller-owned SQL. Direct boundary appends accept `:timeout`.
-- Protected generic Reactor actions retain Ash's runner and input checks. Resource declarations
-  validate option shapes through Spark and report the fact-table declaration's source location.
-  The formatter exports the extension's DSL calls for consumers.
-- Error leaves carry Ash's invalid, forbidden, framework or unknown class according to the
-  failure. Package codes and fixed messages remain stable. The HTTP guide maps unavailable
-  outcomes to 503 and persisted-response and signing faults to 500.
-- The ETS cache requires a positive entry cap. Cache startup returns Spark option errors. Token
-  verification, Plug initialization and action changes reject unknown options. Malformed
-  boundary option lists return `:invalid_request`.
+### Upgrade actions
 
-- Raise the Ash security floor to `>= 3.40.1 and < 4.0.0` for the policy fixes in
-  [EEF-CVE-2026-126333](https://cna.erlef.org/osv/EEF-CVE-2026-126333.html), [EEF-CVE-2026-135701](https://cna.erlef.org/osv/EEF-CVE-2026-135701.html),
-  [EEF-CVE-2026-137159](https://cna.erlef.org/osv/EEF-CVE-2026-137159.html), [EEF-CVE-2026-140867](https://cna.erlef.org/osv/EEF-CVE-2026-140867.html),
-  [EEF-CVE-2026-137446](https://cna.erlef.org/osv/EEF-CVE-2026-137446.html), [EEF-CVE-2026-141127](https://cna.erlef.org/osv/EEF-CVE-2026-141127.html) and
-  [EEF-CVE-2026-118894](https://cna.erlef.org/osv/EEF-CVE-2026-118894.html). This floor also includes the `Ash.Type.Keyword` input validation
-  fix for [EEF-CVE-2026-120299](https://cna.erlef.org/osv/EEF-CVE-2026-120299.html) and the keyset pagination cursor fix for
-  [GHSA-m5v6-3qwf-6w9r (CVE-2026-124283)](https://github.com/ash-project/ash/security/advisories/GHSA-m5v6-3qwf-6w9r).
-- Raise the AshSql security floor to `~> 0.9 and >= 0.9.1` for
-  [EEF-CVE-2026-128360](https://cna.erlef.org/osv/EEF-CVE-2026-128360.html), which let an aggregate given a tenant read
-  another tenant's rows.
+The operation-hold work was prepared as 1.10.0, never published, and ships in 2.0.0.
 
-- Require DBConnection `~> 2.10 and >= 2.10.3` for
-  [EEF-CVE-2026-133555](https://cna.erlef.org/osv/EEF-CVE-2026-133555.html), which affects
-  logging on forged database streams.
-- Require optional Plug `~> 1.20 and >= 1.20.4` for the multipart length fix in
-  [EEF-CVE-2026-120287](https://cna.erlef.org/osv/EEF-CVE-2026-120287.html).
-- Require Postgrex `~> 0.22 and >= 0.22.4` for the stream comment fix in
-  [EEF-CVE-2026-66838](https://cna.erlef.org/osv/EEF-CVE-2026-66838.html) and the earlier
-  notification channel fixes in
-  [EEF-CVE-2026-32687](https://cna.erlef.org/osv/EEF-CVE-2026-32687.html) and
-  [EEF-CVE-2026-58225](https://cna.erlef.org/osv/EEF-CVE-2026-58225.html).
+**Upgrade action required for existing installations.** Apply the operation-hold,
+external-state, and maintenance migrations before deploying 2.0.0. Verify readiness
+with `mix ash_onetime.doctor --live --install MyApp.Onetime`. See the
+[upgrade procedure](documentation/topics/operations/upgrading.md#database-migrations).
 
-- `AshOnetime.Changes.ReleaseHold` resolves the hold's schema and connection as the protected
-  action that placed it would, including a trusted `data_layer` schema override on create. A new
-  optional `:action` names that action. It is required when the resource's hold protections
-  resolve to more than one target.
-
-- Declare the development version only in `mix.exs`; check documentation claims against it,
-  distinguish unpublished guides from HexDocs, and refuse pre-release publication.
-
-- Verify PostgreSQL 17 and 18 in Work and qualification: the whole suite runs on the
-  PostgreSQL 18 platform engine and a digest-pinned upstream PostgreSQL 17 lane with
-  matching dump/restore clients. The compatibility declaration owns the major, image and
-  client pins; both lanes enforce disposable isolation, SCRAM and unconditional cleanup.
-- Maintenance shape capture reads native constraint enforcement on both supported
-  PostgreSQL majors. Catalogs without `conenforced` have enforced constraints; catalogs
-  carrying the flag retain it, and disabling a CHECK constraint refuses maintenance.
-
-- Cleanup telemetry includes `:responses_expired`, the number of response payloads expired
-  at their response deadline; claim cleanup follows its separate retention deadline.
-  External recovery includes `:outcome_unrecorded` when its independent outcome write cannot
-  be confirmed and the recovery point remains protected.
-- External recovery points survive reap, cleanup, response expiry, prune, roll and ordered
-  migration rollback. Locality is fixed at insertion; only local processing claims reap.
-  External dispatch grants a committed attempt, reclassifies it under the caller lock and
-  binds completion to that attempt. Independent per-attempt outcome records survive aborted
-  caller transactions and cascade only when their claim is removed.
-- `response_retention` defaults to `retention` and may shorten the replay lifetime. Expiry
-  preserves the claim and fingerprint; matching retries return `:response_expired` (410).
-  Cache entries end at the response deadline, and holds preserve both claim and response.
-- External-state upgrades journal all six replaced routines, including their live owner,
-  settings and EXECUTE grants, in an owner-only relation. Rollback restores that exact state
-  and refuses a missing or incomplete journal. Its refusal reads the complete claim set under
-  FORCE RLS and preserves the original security flags. Every migration scope restores the
-  migrating role before Ecto updates its migration journal.
-- Before optional maintenance is installed, external-state maintenance steps have owner-only
-  EXECUTE. Maintenance grants its declared operator role; only the invoker visibility helper
-  grants PUBLIC EXECUTE. The private routine schema remains owner/maintainer only. Claims,
-  nonce and payload partitions refuse all non-owner table and column grants; outcome
-  partitions retain their append-only worker privileges.
 - Existing installations require operation-hold and external-state upgrades before
   maintenance. Generation orders the migrations and refuses missing prerequisites. Upgrades
   authenticate historical keys and constraints; ordered rollbacks lock before refusing
   unresolved external claims or incompatible expired responses. Missing state returns
   `:install_mismatch` before a claim write. Rolling request traffic is supported from v1.9.2;
   stop 1.x maintenance before migrating.
-
-- Mutation checks attribute each failure to its own test, file and assertion. Structured
-  ExUnit records prevent a test name and assertion from unrelated failures from proving a
-  mutation killed; new entries can pin the exact assertion line.
-  The enforcing-site inventory covers rendered installs, upgrades and library classifications;
-  it refuses missing markers or manifest rows. Native catalog comparison checks constraints,
-  trigger modes, policies, routine settings and privileges on plain and hash installations.
-
-- Store failures are classified by SQLSTATE class on every store path. A canceled statement,
-  serialization failure, deadlock, resource exhaustion or system error is the retryable
-  `:store_failure` (503), not `:store_invariant` (500). A connection exception, session
-  termination or server shutdown is `:disconnected`, and statement completion unknown
+- **Breaking.** `AshOnetime.Install` binds admission to a supervised Repo and schema
+  registration. `AshOnetime.Maintenance` runs the four steps with a separate budget for each
+  schema and reports readiness. Admission returns `:maintenance_undeclared`,
+  `:install_mismatch`, `:maintenance_overdue` or `:maintenance_unverified` when the install
+  and its database verdict cannot admit work.
+- **Breaking.** `mix ash_onetime.maintain` and `AshOnetime.Oban.MaintenanceWorker` replace the
+  prune, reap and roll-partitions Mix tasks and the three former Oban workers. The live doctor
+  reads the install verdict. Migration role settings resolve at migration time from
+  configuration references. The literal role flag and the zero partition limit are removed.
+- **Breaking.** The roll recovers up to 24 historical and forward months per call from
+  `_default`, preserves rows and FORCE flags, and resets every new child's table and column
+  grants. `ash_onetime.gen.roll_forward` is removed; the roll performs recovery.
+- **Breaking. Key custody.** Token signing and verification take `AshOnetime.KeyCustody` and
+  `custody_context:`. `KeyCustody.Local` accepts algorithm-tagged, purpose-specific
+  material. External holders can retain signing keys without exporting them. The old
+  material-resolution token API is removed; existing token bytes still verify.
+- **Breaking.** `AshOnetime.Error.category/1` and `http_status/1` expose the closed error
+  catalog. `:outside_window` describes a well-formed proof outside the window. `:clock_fault`
+  describes a trusted clock fault. `:lock_unavailable` is unavailable (503).
+- **Breaking.** Error leaves carry Ash's invalid, forbidden, framework or unknown class
+  according to the failure. Package codes and fixed messages remain stable. The HTTP guide
+  maps unavailable outcomes to 503 and persisted-response and signing faults to 500.
+- **Breaking.** Store failures are classified by SQLSTATE class on every store path. A
+  canceled statement, serialization failure, deadlock, resource exhaustion or system error is
+  the retryable `:store_failure` (503), not `:store_invariant` (500). A connection exception,
+  session termination or server shutdown is `:disconnected`, and statement completion unknown
   (`40003`) is `:dispatched_unknown`; both emit `store_uncertainty`. Integrity, contract and
   configuration faults stay `:store_invariant`.
-- The worker that commits an external-effect claim bounds its own transaction at its 30-second
-  deadline. It used the host repo's `:timeout`, so with Ecto's 15-second default a slow claim
-  failed as `:store_invariant` before the deadline and lock waits above 15 seconds were never
-  honored. The external-effects guide explains how to size the action's transaction timeout.
-- The reference ETS cache holds its entry cap under concurrent writers. Writes go through
-  the owning process, so the cap check, eviction and insert are one step; replacing a
-  present key evicts nothing else; lazy expiry deletes only the expired row; and a write
-  with the cache process stopped returns `{:error, :unavailable}`. Reads stay concurrent.
+- **Breaking. Replay relationships.** Replay admission clears all pending relationship
+  changes, including caller-managed relationships and belongs-to inputs, across create,
+  update, and destroy. A relationship change added later refuses with
+  `:replay_relationship_change` and explicitly rolls back, even with
+  `rollback_on_error?: false`; generic completion carries the same backstop. Fresh
+  relationship execution and compile-time lifecycle refusals are unchanged. The replay
+  guides explain caller hooks and the caller-owned Transaction path. On a replay,
+  any error rolls back everything the replay wrote, whatever `rollback_on_error?`
+  says, and preserves the original error.
+- **Breaking.** A context-boundary change reads each reference from its declared Ash argument
+  or attribute. Missing references refuse the action. Boundary appends, admission, completion
+  and hold release forward the changeset timeout to caller-owned SQL. Direct boundary appends
+  accept `:timeout`.
+- **Breaking.** The ETS cache requires a positive entry cap. Cache startup returns Spark option
+  errors. Token verification, Plug initialization and action changes reject unknown options.
+  Malformed boundary option lists return `:invalid_request`.
+
+### Added
+
+- **Operation holds.** `Transaction.complete/3` accepts `hold: reference`; the
+  `AshOnetime.Hold` callback and idempotency `hold` option place the same hold on Ash
+  action completions, including external effects. PostgreSQL retains held claims and their
+  payloads until the caller releases them in its settling transaction.
+- **Transactional release.** `Transaction.release/2` and `AshOnetime.Changes.ReleaseHold`
+  release visible claims by a caller-chosen reference, restoring at least the normal retention
+  window from release. Release obeys the caller's row security and requires READ COMMITTED.
+- `AshOnetime.Changes.ReleaseHold` resolves the hold's schema and connection as the protected
+  action that placed it would, including a trusted `data_layer` schema override on create. A new
+  optional `:action` names that action. It is required when the resource's hold protections
+  resolve to more than one target.
+- **Hold visibility.** `Store.held_backlog/1` reports count and oldest admission age; the live
+  doctor checks the new schema shape and prints the backlog with an explicit visible-row
+  caveat when row security applies. Unreleased holds are retained forever by design.
+- **Installation and upgrade.** Install templates include the hold CHECK, delete refusal,
+  cleanup exclusion, and partial cleanup/release indexes. `--operation-hold` generates a
+  reversible upgrade with concurrent index builds, hash-child attachment, and invalid-index
+  recovery. The DEFAULT drain moves every payload of a month, held or not, and keeps its
+  locator.
 - **Executing-only values.** An idempotency protection can declare `executing_only` names,
   produced by an `AshOnetime.Producer` (`produce`) or returned by an external effect's
   `execute/3` as `{:ok, peer_result, values}`. `AshOnetime.deliver/2` runs the action and
@@ -156,69 +108,11 @@ All notable changes to this project are documented in this file.
   producer, duplicate names, and an update or destroy with `require_atomic? true`. A generic
   action returning a resource stores the `fields` of the returned resource and replays it as
   a loaded record.
+- `executing_only` validates return fields through Ash NewTypes, every union member,
+  and arrays of those types.
 - **Delivery timing boundary.** Sealing and opening time, envelope length and external
   recovery duration can depend on value length. The security guide states timing, native
   interiors and runtime resource statistics as limits of the confidentiality guarantee.
-- **Delivery review fixes.** Existing CRUD and generic response contracts retain their
-  frozen digests; only generic resource projections bind the returned resource. Exit-boundary
-  inventories cover OTP 28.5 and 29.1.2, and comparisons retain semantic values, settings,
-  frame arguments and event multiplicities. Key-custody controls cover real ETS and
-  persistent-term writes. Missing local completion does not prove an external effect
-  rolled back: recovery can find the committed peer effect without delivering a value.
-- **Response `fields` text.** The DSL documentation states that the first tracked caller
-  also receives only the `fields` projection.
-- External completion restores the caller's lock timeout after non-aborting invariant
-  errors as well as successful writes. Trust and the operation-hold upgrade find fact
-  triggers in every schema by function identity. The security guide explains consumer
-  objects in the containment roots and authenticated column defaults.
-- External completion and hold release restart retention using elapsed seconds across
-  daylight saving changes in any session `TimeZone`. Calendar interval addition could
-  shorten or lengthen the window by an hour. Release still preserves a later deadline.
-- External completion bounds payload INSERT and claims UPDATE with the protection's lock
-  timeout, restores the caller's timeout after success, and returns `:request_in_progress`
-  on contention while retaining the processing claim.
-- Claims and nonce DELETE guards and fact append-only triggers fire ALWAYS on parents and
-  partitions. The mandatory operation-hold upgrade updates existing and renamed fact
-  triggers by function identity. Trusted replica writers bypass DELETE guards without
-  repeating payload deletion; other writers keep the origin rules and fact triggers refuse
-  every mutation. Catalog-qualified authority checks also protect legacy invoker guards
-  from writer search-path shadowing. Trust refuses other firing modes and the live doctor
-  names each trigger.
-- Maintenance audits containment through every dependency, internal part and extension
-  member, without an OID cutoff, and checks all containing schemas and accepted owners'
-  holders. Trust and the live doctor refuse event triggers with untrusted function owners
-  or holders, including disabled and login triggers. The live doctor also refuses
-  owner-equivalent runtime roles; run it for each runtime role after migration or restore.
-  The security guide states the extension-script and DROP DATABASE trust boundaries.
-
-- Maintenance ships an effective-authority audit in 2.0.0. It refuses forbidden
-  table and column privileges held by any non-predefined role, and predefined
-  authority reachable through any membership, including ADMIN without INHERIT or
-  SET. It also refuses SET or ALTER SYSTEM on `session_replication_role`, membership
-  in `pg_create_subscription`, and database subscriptions with untrusted owners.
-  SELECT on owner-only relations remains refused because existing children do not
-  guarantee the root's RLS state and policies. Fresh installs and upgrades from
-  shipped releases embed this audit; maintenance has not previously shipped.
-
-- External replay and finalize claim loads use the protection's lock timeout and return
-  `:request_in_progress` on contention. Each load locks the claim, then reads claim, payload
-  and outcome in a new statement. It restores the caller's timeout after that joined read,
-  before callbacks or later writes.
-
-- **Replay relationships.** Replay admission clears all pending relationship changes,
-  including caller-managed relationships and belongs-to inputs, across create, update,
-  and destroy. A relationship change added later refuses with
-  `:replay_relationship_change` and explicitly rolls back, even with
-  `rollback_on_error?: false`; generic completion carries the same backstop. Fresh
-  relationship execution and compile-time lifecycle refusals are unchanged. The replay
-  guides explain caller hooks and the caller-owned Transaction path. On a replay,
-  any error rolls back everything the replay wrote, whatever `rollback_on_error?`
-  says, and preserves the original error. Real result-authorization tests use the
-  test-only `simple_sat` dependency.
-- **Key custody.** Token signing and verification take `AshOnetime.KeyCustody` and
-  `custody_context:`. `KeyCustody.Local` accepts algorithm-tagged, purpose-specific
-  material. External holders can retain signing keys without exporting them. The old
-  material-resolution token API is removed; existing token bytes still verify.
 - **Callback containment.** The OTP application supervises unlinked, monitored custody,
   verifier and minter workers with a configurable 5,000 ms default and 30,000 ms ceiling.
   Deadlines kill and flush workers. Closed custody errors and allowlisted verification
@@ -234,92 +128,170 @@ All notable changes to this project are documented in this file.
   refuse. An independent implementation authored them; the test suite checks every one
   against the encoder, `AshOnetime.Fingerprint` and the decoder. The fingerprint docs
   name the real `:fingerprint_too_large` error shape.
-
-
-- `AshOnetime.Install` binds admission to a supervised Repo and schema registration.
-  `AshOnetime.Maintenance` runs the four steps with a separate budget for each schema and reports readiness.
-  Admission returns `:maintenance_undeclared`, `:install_mismatch`, `:maintenance_overdue`
-  or `:maintenance_unverified` when the install and its database verdict cannot admit work.
-- `mix ash_onetime.maintain` and `AshOnetime.Oban.MaintenanceWorker` replace the prune,
-  reap and roll-partitions Mix tasks and the three former Oban workers. The live doctor
-  reads the install verdict. Migration role settings resolve at migration time from
-  configuration references. The literal role flag and the zero partition limit are removed.
-- `AshOnetime.Error.category/1` and `http_status/1` expose the closed error catalog.
-  `:outside_window` describes a well-formed proof outside the window. `:clock_fault` describes
-  a trusted clock fault. `:lock_unavailable` is unavailable (503).
-- Maintenance audits EXECUTE in its dedicated routine schema and refuses SET-only
-  access to MAINTAIN holders. Upgrades always compare existing tables against a fresh
-  reference, including when old package routines have been dropped.
-- Maintenance moves into per-schema owner-owned functions with fixed search paths,
-  bounded arguments, READ COMMITTED checks, owner-scoped policies, catalog checks,
-  ACL resets, and transactional step records. PostgreSQL privilege refusals surface as
-  `:maintenance_not_permitted`.
-- The roll recovers up to 24 historical and forward months per call from `_default`,
-  preserves rows and FORCE flags, and resets every new child's table and column grants.
-  `ash_onetime.gen.roll_forward` is removed; the roll performs recovery.
+- `response_retention` defaults to `retention` and may shorten the replay lifetime. Expiry
+  preserves the claim and fingerprint; matching retries return `:response_expired` (410).
+  Cache entries end at the response deadline, and holds preserve both claim and response.
+- Cleanup telemetry includes `:responses_expired`, the number of response payloads expired
+  at their response deadline; claim cleanup follows its separate retention deadline.
+  External recovery includes `:outcome_unrecorded` when its independent outcome write cannot
+  be confirmed and the recovery point remains protected.
 - `ash_onetime.gen.migrations --maintenance --role-config OTP_APP:KEY` generates the
   upgrade after operation holds. Exact relation shapes use stored node trees captured from
   package DDL on the same PostgreSQL server. Package routines are checked by identity and
   definition digest. Recursive locks precede checks; effective MAINTAIN is refused.
   Routines use an owner-owned schema with an effective CREATE audit and no runtime owner
   membership. Executable routine metadata and publication row filters are checked too.
+- Maintenance ships an effective-authority audit in 2.0.0. It refuses forbidden
+  table and column privileges held by any non-predefined role, and predefined
+  authority reachable through any membership, including ADMIN without INHERIT or
+  SET. It also refuses SET or ALTER SYSTEM on `session_replication_role`, membership
+  in `pg_create_subscription`, and database subscriptions with untrusted owners.
+  SELECT on owner-only relations remains refused because existing children do not
+  guarantee the root's RLS state and policies. Fresh installs and upgrades from
+  shipped releases embed this audit; maintenance has not previously shipped.
+- Maintenance status reports capped cleanup and DEFAULT counts, per-store backlog
+  ages, and partition coverage on the UTC write calendar. Install refreshes emit
+  retention gauges and report when the observation is unavailable.
+- Use `--status-role-config OTP_APP:KEY` to grant status access from each installation's
+  deployed list of PostgreSQL roles. With Igniter, `--status-role` writes application
+  configuration. Both paths put only a configuration reference in the migration.
+
+### Changed
+
+- Move guides into the Ash documentation layout and document the 1.x to 2.0.0 upgrade,
+  including deployment role configuration and maintenance scheduling.
+- **Response `fields` text.** The DSL documentation states that the first tracked caller
+  also receives only the `fields` projection.
+- Protected generic Reactor actions retain Ash's runner and input checks. Resource declarations
+  validate option shapes through Spark and report the fact-table declaration's source location.
+  The formatter exports the extension's DSL calls for consumers.
+- External recovery points survive reap, cleanup, response expiry, prune, roll and ordered
+  migration rollback. Locality is fixed at insertion; only local processing claims reap.
+  External dispatch grants a committed attempt, reclassifies it under the caller lock and
+  binds completion to that attempt. Independent per-attempt outcome records survive aborted
+  caller transactions and cascade only when their claim is removed.
+- External completion bounds payload INSERT and claims UPDATE with the protection's lock
+  timeout, restores the caller's timeout after success, and returns `:request_in_progress`
+  on contention while retaining the processing claim.
+- External replay and finalize claim loads use the protection's lock timeout and return
+  `:request_in_progress` on contention. Each load locks the claim, then reads claim, payload
+  and outcome in a new statement. It restores the caller's timeout after that joined read,
+  before callbacks or later writes.
+- External-state upgrades journal all six replaced routines, including their live owner,
+  settings and EXECUTE grants, in an owner-only relation. Rollback restores that exact state
+  and refuses a missing or incomplete journal. Its refusal reads the complete claim set under
+  FORCE RLS and preserves the original security flags. Every migration scope restores the
+  migrating role before Ecto updates its migration journal.
+- Before optional maintenance is installed, external-state maintenance steps have owner-only
+  EXECUTE. Maintenance grants its declared operator role; only the invoker visibility helper
+  grants PUBLIC EXECUTE. The private routine schema remains owner/maintainer only. Claims,
+  nonce and payload partitions refuse all non-owner table and column grants; outcome
+  partitions retain their append-only worker privileges.
+- Claims and nonce DELETE guards and fact append-only triggers fire ALWAYS on parents and
+  partitions. The mandatory operation-hold upgrade updates existing and renamed fact
+  triggers by function identity. Trusted replica writers bypass DELETE guards without
+  repeating payload deletion; other writers keep the origin rules and fact triggers refuse
+  every mutation. Catalog-qualified authority checks also protect legacy invoker guards
+  from writer search-path shadowing. Trust refuses other firing modes and the live doctor
+  names each trigger.
+- Maintenance moves into per-schema owner-owned functions with fixed search paths,
+  bounded arguments, READ COMMITTED checks, owner-scoped policies, catalog checks,
+  ACL resets, and transactional step records. PostgreSQL privilege refusals surface as
+  `:maintenance_not_permitted`.
+- Maintenance audits containment through every dependency, internal part and extension
+  member, without an OID cutoff, and checks all containing schemas and accepted owners'
+  holders. Trust and the live doctor refuse event triggers with untrusted function owners
+  or holders, including disabled and login triggers. The live doctor also refuses
+  owner-equivalent runtime roles; run it for each runtime role after migration or restore.
+  The security guide states the extension-script and DROP DATABASE trust boundaries.
+- Maintenance audits EXECUTE in its dedicated routine schema and refuses SET-only
+  access to MAINTAIN holders. Upgrades always compare existing tables against a fresh
+  reference, including when old package routines have been dropped.
+- Maintenance shape capture reads native constraint enforcement on both supported
+  PostgreSQL majors. Catalogs without `conenforced` have enforced constraints; catalogs
+  carrying the flag retain it, and disabling a CHECK constraint refuses maintenance.
 - Maintenance accepts stock PostgreSQL logical restores by excluding only the inert
   `connoinherit` flag on leaf-partition PRIMARY KEY, UNIQUE and EXCLUDE constraints from
   exact shapes. DEFAULT recovery retains the LIKE-copied primary key for ATTACH to adopt.
+- The maintenance upgrade accepts complete schemas generated by every shipped install,
+  including the original roll-forward and logical-partition upgrade paths. It validates
+  roots and children before converting historical primary keys and CHECKs to fresh-install
+  equality, preserving data and exact trust through PostgreSQL 18 dump/restore.
+- Maintenance skips a step when another transaction holds its per-schema key and
+  continues with the remaining work. Context-boundary appends take the legacy
+  two-integer key before the bigint key so 1.9.2 and 2.0 writers serialize during rolling upgrades.
+- Prune keeps occupied months without locking the payload parent. Before taking the parent
+  lock, prune and roll detect persistent holders of the parent or DEFAULT and report
+  `:lock_unavailable`.
 - `:maintenance_statement_timeout_ms` stays a per-statement PostgreSQL cap.
   The install's `run_timeout_ms` and `status_timeout_ms` give each schema a fresh client budget.
 - Store queries arm PostgreSQL before dispatch so the server can cancel before Ecto's deadline.
   A maintenance cancellation returns `:maintenance_timeout` and rolls back the step.
   Maintenance refuses caller-owned transactions with `:in_transaction`.
-- `installed_at` records install-row creation time; deadlines begin no later than commit.
-  Prune and roll start their lock budgets at the long-holder gate. A slow catalog audit or
-  plan no longer reports `:lock_unavailable` with no lock holder present.
-- The maintenance upgrade accepts complete schemas generated by every shipped install,
-  including the original roll-forward and logical-partition upgrade paths. It validates
-  roots and children before converting historical primary keys and CHECKs to fresh-install
-  equality, preserving data and exact trust through PostgreSQL 18 dump/restore. Historical
-  templates and generators replace approximate upgrade fixtures.
 
 ### Fixed
 
+- Nonce cleanup can no longer reopen a spent proof when the database clock runs ahead of
+  the acceptance clock or later moves back. Each store keeps a nonce cleanup bound that
+  cleanup moves to its cutoff before deleting. Admission refuses a proof whose acceptance
+  deadline (`issued_at + max_age + clock_skew + cleanup margin`) is at or before the bound
+  with `:invalid_nonce_window`. A direct delete of a claim above the bound is refused, a
+  trusted replica delete moves the bound first, and the nonce guard refuses claim updates
+  outside a trusted replica session. Fresh installs and the external-state migration create
+  the bound; trust refuses a bound without its row, and maintenance status reports it as
+  `nonce_cleanup_bound`. The `ash_onetime_raise_nonce_cleanup_bound(timestamptz)` routine
+  hands over a cutoff recorded elsewhere and never lowers the bound.
 - Context-boundary reads return facts and a cutoff from one PostgreSQL snapshot. A matching
   fact committed after that snapshot makes a conditional append return `:context_changed`.
-
-### Prepared as 1.10.0; never published
-
-The following work was prepared as 1.10.0 and never published; it is part of 2.0.0.
-
-**Upgrade action required for existing installations.** Apply the operation-hold,
-external-state, and maintenance migrations before deploying 2.0.0. Verify readiness
-with `mix ash_onetime.doctor --live --install MyApp.Onetime`. See the
-[upgrade procedure](documentation/topics/operations/upgrading.md#database-migrations).
-
-- **Operation holds.** `Transaction.complete/3` accepts `hold: reference`; the
-  `AshOnetime.Hold` callback and idempotency `hold` option place the same hold on Ash
-  action completions, including external effects. PostgreSQL retains held claims and their
-  payloads until the caller releases them in its settling transaction.
-- **Transactional release.** `Transaction.release/2` and `AshOnetime.Changes.ReleaseHold`
-  release visible claims by a caller-chosen reference, restoring at least the normal retention
-  window from release. Release obeys the caller's row security and requires READ COMMITTED.
-- **Installation and upgrade.** Install templates include the hold CHECK, delete refusal,
-  cleanup exclusion, and partial cleanup/release indexes. `--operation-hold` generates a
-  reversible upgrade with concurrent index builds, hash-child attachment, and invalid-index
-  recovery. The DEFAULT drain moves every payload of a month, held or not, and keeps its
-  locator.
-- **Hold visibility.** `Store.held_backlog/1` reports count and oldest admission age; the live
-  doctor checks the new schema shape and prints the backlog with an explicit visible-row
-  caveat when row security applies. Unreleased holds are retained forever by design.
+- The worker that commits an external-effect claim bounds its own transaction at its 30-second
+  deadline. It used the host repo's `:timeout`, so with Ecto's 15-second default a slow claim
+  failed as `:store_invariant` before the deadline and lock waits above 15 seconds were never
+  honored. The external-effects guide explains how to size the action's transaction timeout.
+- External completion restores the caller's lock timeout after non-aborting invariant
+  errors as well as successful writes. Trust and the operation-hold upgrade find fact
+  triggers in every schema by function identity. The security guide explains consumer
+  objects in the containment roots and authenticated column defaults.
+- External completion and hold release restart retention using elapsed seconds across
+  daylight saving changes in any session `TimeZone`. Calendar interval addition could
+  shorten or lengthen the window by an hour. Release still preserves a later deadline.
+- **Delivery fixes.** Existing CRUD and generic response contracts retain their frozen
+  digests; only generic resource projections bind the returned resource. Missing local
+  completion does not prove an external effect rolled back: recovery can find the committed
+  peer effect without delivering a value.
+- The reference ETS cache holds its entry cap under concurrent writers. Writes go through
+  the owning process, so the cap check, eviction and insert are one step; replacing a
+  present key evicts nothing else; lazy expiry deletes only the expired row; and a write
+  with the cache process stopped returns `{:error, :unavailable}`. Reads stay concurrent.
 - **Prune schema resolution.** Resolve the payload parent's namespace from its addressed
   relation, so an empty connecting-user schema first on `search_path` cannot silently skip
   pruning an installation in `public`. The DEFAULT drain and its monthly partition creation
   use that same authoritative namespace. Explicit prefixes remain authoritative.
-- **Dependencies and toolchain.** The development lock moves to Ash 3.41.0, AshSql 0.9.2 and
-  Spark 2.7.12, the floor lock to Ash 3.40.1, and the pinned toolchain to Erlang/OTP 29.1.2
-  and Elixir 1.20.5. The published Ash and AshSql ranges change as the floor entries above
-  describe.
-- **Advisory scan.** CI scans `mix.lock` with osv-scanner, offline against the public Hex
-  advisory database, and fails on any advisory affecting a locked version, or when the scan
-  does not cover every `:hex` and `:git` lock entry.
+- `installed_at` records install-row creation time; deadlines begin no later than commit.
+  Prune and roll start their lock budgets at the long-holder gate. A slow catalog audit or
+  plan no longer reports `:lock_unavailable` with no lock holder present.
+
+### Security
+
+- Raise the Ash security floor to `>= 3.40.1 and < 4.0.0` for the policy fixes in
+  [EEF-CVE-2026-126333](https://cna.erlef.org/osv/EEF-CVE-2026-126333.html), [EEF-CVE-2026-135701](https://cna.erlef.org/osv/EEF-CVE-2026-135701.html),
+  [EEF-CVE-2026-137159](https://cna.erlef.org/osv/EEF-CVE-2026-137159.html), [EEF-CVE-2026-140867](https://cna.erlef.org/osv/EEF-CVE-2026-140867.html),
+  [EEF-CVE-2026-137446](https://cna.erlef.org/osv/EEF-CVE-2026-137446.html), [EEF-CVE-2026-141127](https://cna.erlef.org/osv/EEF-CVE-2026-141127.html) and
+  [EEF-CVE-2026-118894](https://cna.erlef.org/osv/EEF-CVE-2026-118894.html). This floor also includes the `Ash.Type.Keyword` input validation
+  fix for [EEF-CVE-2026-120299](https://cna.erlef.org/osv/EEF-CVE-2026-120299.html) and the keyset pagination cursor fix for
+  [GHSA-m5v6-3qwf-6w9r (CVE-2026-124283)](https://github.com/ash-project/ash/security/advisories/GHSA-m5v6-3qwf-6w9r).
+- Raise the AshSql security floor to `~> 0.9 and >= 0.9.1` for
+  [EEF-CVE-2026-128360](https://cna.erlef.org/osv/EEF-CVE-2026-128360.html), which let an aggregate given a tenant read
+  another tenant's rows.
+- Require DBConnection `~> 2.10 and >= 2.10.3` for
+  [EEF-CVE-2026-133555](https://cna.erlef.org/osv/EEF-CVE-2026-133555.html), which affects
+  logging on forged database streams.
+- Require optional Plug `~> 1.20 and >= 1.20.4` for the multipart length fix in
+  [EEF-CVE-2026-120287](https://cna.erlef.org/osv/EEF-CVE-2026-120287.html).
+- Require Postgrex `~> 0.22 and >= 0.22.4` for the stream comment fix in
+  [EEF-CVE-2026-66838](https://cna.erlef.org/osv/EEF-CVE-2026-66838.html) and the earlier
+  notification channel fixes in
+  [EEF-CVE-2026-32687](https://cna.erlef.org/osv/EEF-CVE-2026-32687.html) and
+  [EEF-CVE-2026-58225](https://cna.erlef.org/osv/EEF-CVE-2026-58225.html).
 
 ## v1.9.2 — November 10, 2026
 
