@@ -31,15 +31,16 @@ See the [changelog](../../../CHANGELOG.md) for the full change history.
 
 ### Database migrations
 
-Generate the upgrades in the directory that contains the installation migrations.
-The generator adds a logical-partition migration for a 1.0 installation that still
-needs it, followed by operation hold, external state, and maintenance in timestamp order.
+Run this generator once to upgrade any 1.x installation. It orders logical partitions,
+operation hold, external state, and maintenance. It reuses a logical-partition migration
+already in the output directory. When the generated logical-partition migration runs,
+it checks the database and does nothing on an installation that already has logical partitions.
 
 ```sh
 mix ash_onetime.gen.migrations --repo MyApp.Repo --operation-hold --maintenance --role-config my_app:maintenance_role
 ```
 
-Use the layout that matches the installation's migration journal.
+Apply the upgrades in one migration run using the installation's existing journal.
 
 - **Ledger and journal in the same schema.** Generate with the command above. If the
   installation used `mix ecto.migrate --prefix ledger`, use that same migration prefix.
@@ -252,8 +253,8 @@ the terminal decision and the action classifies it for storage. Proven absence a
 keeps the claim open.
 
 Stop request traffic and maintenance before reversing maintenance, external state,
-and operation holds in that order. The logical-partition rollback comes last for
-installations upgraded from 1.0 and restores their original claim routines and primary keys.
+and operation holds in that order. The logical-partition rollback runs last and restores
+the original claim routines and primary keys if its forward migration added the columns.
 External-state and maintenance rollback refuse unresolved claims.
 The external-state rollback also refuses expired responses that the old schema cannot
 represent, and drops the nonce cleanup bound with the 2.0 routines. The operation-hold rollback refuses outstanding holds.

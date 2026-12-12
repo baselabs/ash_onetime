@@ -13,6 +13,12 @@ defmodule Mix.Tasks.AshOnetime.Gen.UpgradeTest do
   @install_version 20_260_101_000_000
   @timestamp "20260102000000"
   @claims "ash_onetime_idempotency_claims"
+  @partition_tables ~w(
+    ash_onetime_idempotency_claims
+    ash_onetime_nonce_claims
+    ash_onetime_response_payloads
+  )
+  @upgrade_steps ~w(logical_partitions operation_hold external_state maintenance)
   @ledger_objects ~w(
     ash_onetime_effect_outcomes
     ash_onetime_external_state_restore
@@ -54,19 +60,22 @@ defmodule Mix.Tasks.AshOnetime.Gen.UpgradeTest do
           {ledger, []}
         end
 
-      args = generator_args(c.path, Repo) ++ flags
+      path = if @split, do: c.path, else: Path.join(c.path, "staging")
+      args = generator_args(path, Repo) ++ flags
 
       # An existing logical upgrade must sort before the hold even at the same timestamp.
       if @split, do: LogicalPartitions.run(args)
       generate_chain!(c, args)
 
       opts = [prefix: journal] ++ opts
-      versions = upgrade_versions(c.path, 4)
-      assert Ecto.Migrator.run(Repo, c.path, :up, opts ++ [all: true]) == versions
+      versions = upgrade_versions(path, @upgrade_steps)
+      assert Ecto.Migrator.run(Repo, path, :up, opts ++ [all: true]) == versions
       assert_upgraded(c, ledger)
+      assert length(logical_partition_shape(%{c | schema: ledger})) == 3
 
-      assert Ecto.Migrator.run(Repo, c.path, :down, opts ++ [step: 4]) == Enum.reverse(versions)
+      assert Ecto.Migrator.run(Repo, path, :down, opts ++ [step: 4]) == Enum.reverse(versions)
       assert_rolled_back(c, ledger)
+      assert logical_partition_shape(%{c | schema: ledger}) == []
       assert catalog(c, "public") == primary
 
       assert [[@install_version]] ==
@@ -76,6 +85,73 @@ defmodule Mix.Tasks.AshOnetime.Gen.UpgradeTest do
                  []
                ).rows
     end
+  end
+
+  test "migrates a shipped 1.9.2 install from an empty staging directory", c do
+    write_install!(c.path, "v1.9.2", Repo)
+    opts = [prefix: c.schema, dynamic_repo: c.owner_repo, log: false]
+    assert [@install_version] == Ecto.Migrator.run(Repo, c.path, :up, [all: true] ++ opts)
+    objects = catalog(c, c.schema)
+    partitions = logical_partition_shape(c)
+    assert length(partitions) == 3
+
+    staging = Path.join(c.path, "staging")
+    File.mkdir_p!(staging)
+    generate_chain!(c, generator_args(staging, Repo))
+    versions = upgrade_versions(staging, @upgrade_steps)
+    [logical | remaining] = versions
+
+    assert versions == [
+             20_260_102_000_000,
+             20_260_102_000_001,
+             20_260_102_000_002,
+             20_260_102_000_003
+           ]
+
+    assert Ecto.Migrator.run(Repo, staging, :up, [to: logical] ++ opts) == [logical]
+    assert catalog(c, c.schema) == objects
+    assert logical_partition_shape(c) == partitions
+
+    assert Ecto.Migrator.run(Repo, staging, :up, [all: true] ++ opts) == remaining
+    assert_upgraded(c, c.schema)
+    assert logical_partition_shape(c) == partitions
+
+    assert Ecto.Migrator.run(Repo, staging, :down, [all: true] ++ opts) == Enum.reverse(versions)
+    assert catalog(c, c.schema) == objects
+    assert logical_partition_shape(c) == partitions
+    assert Ecto.Migrator.migrated_versions(Repo, opts) == [@install_version]
+  end
+
+  test "logical migration refuses a partially partitioned install without changing it", c do
+    write_install!(c.path, "v1.0.0", Repo)
+    opts = [prefix: c.schema, dynamic_repo: c.owner_repo, log: false, all: true]
+    assert [@install_version] == Ecto.Migrator.run(Repo, c.path, :up, opts)
+
+    SQL.query!(
+      c.owner_repo,
+      "ALTER TABLE #{rel(c, @claims)} ADD COLUMN logical_partition text NOT NULL DEFAULT 'global'",
+      []
+    )
+
+    partitions = logical_partition_shape(c)
+    assert [[@claims | _]] = partitions
+    objects = catalog(c, c.schema)
+    LogicalPartitions.run(generator_args(c.path, Repo))
+
+    error =
+      assert_raise Postgrex.Error, fn ->
+        Ecto.Migrator.run(Repo, c.path, :up, opts)
+      end
+
+    assert error.postgres.pg_code == "23514"
+
+    assert error.postgres.message ==
+             "logical_partition must exist on all or none of " <>
+               Enum.join(@partition_tables, ", ")
+
+    assert catalog(c, c.schema) == objects
+    assert logical_partition_shape(c) == partitions
+    assert Ecto.Migrator.migrated_versions(Repo, opts) == [@install_version]
   end
 
   test "migrates both directions with an unnamed Repo and neither prefix option", c do
@@ -93,7 +169,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.UpgradeTest do
     assert [@install_version] == Ecto.Migrator.run(UnnamedRepo, c.path, :up, opts ++ [all: true])
 
     generate_chain!(c, generator_args(c.path, UnnamedRepo))
-    versions = upgrade_versions(c.path, 4)
+    versions = upgrade_versions(c.path, @upgrade_steps)
 
     assert Ecto.Migrator.run(UnnamedRepo, c.path, :up, opts ++ [all: true]) == versions
     assert_upgraded(c, c.schema)
@@ -123,7 +199,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.UpgradeTest do
 
     assert SQL.query!(writer, "SELECT current_schema()", []).rows == [[c.schema]]
     opts = [prefix: c.schema, log: false]
-    versions = upgrade_versions(c.path, 2)
+    versions = upgrade_versions(c.path, ~w(operation_hold external_state))
 
     assert Ecto.Migrator.run(Repo, c.path, :up, [dynamic_repo: writer, all: true] ++ opts) ==
              versions
@@ -175,7 +251,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.UpgradeTest do
 
     args = generator_args(c.path, Repo) ++ ["--prefix", c.schema, "--operation-hold"]
     Generator.run(args)
-    versions = upgrade_versions(c.path, 2)
+    versions = upgrade_versions(c.path, ~w(logical_partitions operation_hold external_state))
     File.rm!(Path.join(c.path, "#{@install_version}_install_ash_onetime.exs"))
     admin = StoreCase.start_unboxed_repo!()
     public_objects = catalog(c, "public")
@@ -211,7 +287,8 @@ defmodule Mix.Tasks.AshOnetime.Gen.UpgradeTest do
 
     path = Generator.run(generator_args(c.path, Repo) ++ ["--operation-hold"])
     assert File.exists?(path)
-    assert length(Ecto.Migrator.run(Repo, c.path, :up, [prefix: c.schema] ++ opts)) == 2
+    versions = upgrade_versions(c.path, ~w(logical_partitions operation_hold external_state))
+    assert Ecto.Migrator.run(Repo, c.path, :up, [prefix: c.schema] ++ opts) == versions
     assert fact_trigger(c, facts) == [["A", facts]]
   end
 
@@ -251,23 +328,40 @@ defmodule Mix.Tasks.AshOnetime.Gen.UpgradeTest do
     )
   end
 
-  defp upgrade_versions(path, count) do
-    names = path |> Path.join("*.exs") |> Path.wildcard() |> Enum.map(&Path.basename/1)
-
-    upgrades =
-      if count == 4,
-        do: ~w(logical_partitions operation_hold external_state maintenance),
-        else: Enum.take(~w(operation_hold external_state maintenance), count)
-
-    assert [install | migrations] = names
-    assert install == "#{@install_version}_install_ash_onetime.exs"
+  defp upgrade_versions(path, steps) do
+    migrations =
+      path
+      |> Path.join("*.exs")
+      |> Path.wildcard()
+      |> Enum.map(&Path.basename/1)
+      |> Enum.reject(&(&1 == "#{@install_version}_install_ash_onetime.exs"))
 
     assert Enum.map(migrations, &(&1 |> String.split("_", parts: 2) |> List.last())) ==
-             Enum.map(upgrades, &"add_ash_onetime_#{&1}.exs")
+             Enum.map(steps, &"add_ash_onetime_#{&1}.exs")
 
     versions = Enum.map(migrations, &(&1 |> String.slice(0, 14) |> String.to_integer()))
-    assert length(Enum.uniq(versions)) == count
+    assert Enum.uniq(versions) == versions
     versions
+  end
+
+  defp logical_partition_shape(c) do
+    SQL.query!(
+      c.owner_repo,
+      """
+      SELECT t.relname, a.attnum, format_type(a.atttypid,a.atttypmod), a.attnotnull,
+        pg_get_expr(d.adbin,d.adrelid), ARRAY(
+          SELECT k.conname || ': ' || pg_get_constraintdef(k.oid)
+          FROM pg_constraint k WHERE k.conrelid=t.oid AND a.attnum=ANY(k.conkey)
+          ORDER BY k.conname
+        )
+      FROM pg_class t JOIN pg_namespace n ON n.oid=t.relnamespace
+      JOIN pg_attribute a ON a.attrelid=t.oid AND a.attname='logical_partition'
+      LEFT JOIN pg_attrdef d ON d.adrelid=t.oid AND d.adnum=a.attnum
+      WHERE n.nspname=$1 AND t.relname=ANY($2::text[]) AND NOT a.attisdropped
+      ORDER BY t.relname
+      """,
+      [c.schema, @partition_tables]
+    ).rows
   end
 
   defp create_schema!(c, schema) do

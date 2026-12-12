@@ -15,6 +15,8 @@ defmodule AshOnetime.Test.ShippedMigrations do
     "v1.1.0" => "logical_partition",
     "v1.8.0" => "fact_tables",
     "v1.9.0" => "fact_generator",
+    # v1.9.2 still shipped the v1.1.0 install templates.
+    "v1.9.2" => "logical_partition",
     "v1.10.0" => "operation_hold"
   }
 

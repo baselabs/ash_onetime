@@ -231,7 +231,7 @@ with `mix ash_onetime.doctor --live --install MyApp.Onetime`. See the
 
 ### Fixed
 
-- Generate the full 1.0 upgrade in order with distinct migration versions. The logical-partition
+- Generate the full 1.x upgrade in order with distinct migration versions. The logical-partition
   and hold upgrades honor a fixed ledger schema even when the migration journal is elsewhere.
 - Refuse fixed prefixes in tenant generators and reject invalid PostgreSQL schema names before
   writing files.

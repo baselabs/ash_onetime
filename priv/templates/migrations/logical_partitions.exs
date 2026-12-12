@@ -5,14 +5,51 @@ defmodule <%= inspect(module) %> do
 
   @install_prefix <%= inspect(install_prefix) %>
   @claims "ash_onetime_idempotency_claims"
+  @partition_tables [@claims, "ash_onetime_nonce_claims", "ash_onetime_response_payloads"]
   @restore "ash_onetime_logical_partitions_restore"
 
   def up do
+    case partition_column_count() do
+      0 -> add_logical_partitions()
+      count when count == length(@partition_tables) -> :ok
+      _partial -> refuse_partial_partitions()
+    end
+  end
+
+  def down do
+    %{rows: [[has_restore_table?]]} =
+      repo().query!("SELECT pg_catalog.to_regclass($1) IS NOT NULL", [q(@restore)])
+
+    if has_restore_table?, do: remove_logical_partitions()
+  end
+
+  defp partition_column_count do
+    %{rows: [[count]]} = repo().query!("""
+    SELECT count(*)
+    FROM pg_catalog.pg_attribute a
+    JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = $1 AND c.relname = ANY($2::text[])
+      AND c.relkind IN ('r', 'p')
+      AND a.attname = 'logical_partition' AND NOT a.attisdropped
+    """, [install_schema(), @partition_tables])
+
+    count
+  end
+
+  defp refuse_partial_partitions do
+    execute("DO " <> sql_literal("""
+    BEGIN
+      RAISE EXCEPTION 'logical_partition must exist on all or none of %',
+        #{sql_literal(Enum.join(@partition_tables, ", "))} USING ERRCODE = '23514';
+    END
+    """))
+  end
+
+  defp add_logical_partitions do
     capture_previous_routines()
 
-    add_partition_column("ash_onetime_idempotency_claims")
-    add_partition_column("ash_onetime_nonce_claims")
-    add_partition_column("ash_onetime_response_payloads")
+    Enum.each(@partition_tables, &add_partition_column/1)
 
     replace_collision_constraint(
       "ash_onetime_idempotency_claims",
@@ -25,7 +62,7 @@ defmodule <%= inspect(module) %> do
     )
   end
 
-  def down do
+  defp remove_logical_partitions do
     execute("DO " <> sql_literal("""
     BEGIN
       LOCK TABLE #{q("ash_onetime_idempotency_claims")}, #{q("ash_onetime_nonce_claims")},

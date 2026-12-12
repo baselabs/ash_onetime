@@ -17,8 +17,8 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
 
   `--operation-hold` generates the reversible upgrade for an existing installation,
   detecting plain or hash-partitioned claims and building indexes concurrently. It adds
-  a logical-partition upgrade when the migration directory has no install or upgrade that
-  added the columns. It cannot be combined with install-only options.
+  a logical-partition migration when one is absent from the migration directory.
+  It cannot be combined with install-only options.
 
   `--fact-tables` additionally generates the append-only fact tables backing
   `context_boundary` declarations (one migration creating every named table).
@@ -228,7 +228,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
   defp plan_logical_partition(repo, path, options, installs) do
     logical = predecessor_files(path, "logical_partitions", [])
 
-    if logical == [] and not Enum.any?(installs, &installs_logical_partitions?/1) do
+    if logical == [] do
       {file, _source} = migration = logical_partition_file(repo, path, options, installs)
       {[file], [migration]}
     else
@@ -271,10 +271,6 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
     |> Path.join("**/*.{ex,exs}")
     |> Path.wildcard()
     |> Enum.filter(&migration_version/1)
-  end
-
-  defp installs_logical_partitions?(file) do
-    Regex.match?(~r/^\s*logical_partition\s+text\s+NOT NULL\b/im, File.read!(file))
   end
 
   defp install_files(repo, options, roles) do
