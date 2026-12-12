@@ -2730,11 +2730,7 @@ defmodule AshOnetime.Store.Postgres do
   # PostgreSQL silently truncates identifiers at 63 bytes (NAMEDATALEN), so two context
   # tenants sharing a 63-byte prefix would route to the same physical schema. Fail closed
   # on an over-long prefix, matching the maintenance entry point.
-  # rule:prefix-length-bound
-  defp valid_prefix?(value) do
-    is_binary(value) and byte_size(value) in 1..63 and String.valid?(value) and
-      not String.contains?(value, <<0>>)
-  end
+  defp valid_prefix?(value), do: Install.identifier?(value)
 
   defp valid_logical_partition?(value) do
     is_binary(value) and byte_size(value) in 1..@max_logical_partition_bytes and

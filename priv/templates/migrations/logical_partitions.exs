@@ -3,7 +3,13 @@ defmodule <%= inspect(module) %> do
 
   use Ecto.Migration
 
+  @install_prefix <%= inspect(install_prefix) %>
+  @claims "ash_onetime_idempotency_claims"
+  @restore "ash_onetime_logical_partitions_restore"
+
   def up do
+    capture_previous_routines()
+
     add_partition_column("ash_onetime_idempotency_claims")
     add_partition_column("ash_onetime_nonce_claims")
     add_partition_column("ash_onetime_response_payloads")
@@ -20,9 +26,10 @@ defmodule <%= inspect(module) %> do
   end
 
   def down do
-    execute("""
-    DO $guard$
+    execute("DO " <> sql_literal("""
     BEGIN
+      LOCK TABLE #{q("ash_onetime_idempotency_claims")}, #{q("ash_onetime_nonce_claims")},
+        #{q("ash_onetime_response_payloads")} IN ACCESS EXCLUSIVE MODE;
       IF EXISTS (
         SELECT 1 FROM #{q("ash_onetime_idempotency_claims")}
         WHERE logical_partition <> 'global'
@@ -38,8 +45,7 @@ defmodule <%= inspect(module) %> do
           USING ERRCODE = '23514';
       END IF;
     END
-    $guard$
-    """)
+    """))
 
     restore_global_collision(
       "ash_onetime_idempotency_claims",
@@ -53,9 +59,55 @@ defmodule <%= inspect(module) %> do
       "ash_onetime_nonce_claims_collision_key"
     )
 
-    execute("ALTER TABLE #{q("ash_onetime_response_payloads")} DROP COLUMN logical_partition")
-    execute("ALTER TABLE #{q("ash_onetime_nonce_claims")} DROP COLUMN logical_partition")
-    execute("ALTER TABLE #{q("ash_onetime_idempotency_claims")} DROP COLUMN logical_partition")
+    for table <- ~w(ash_onetime_response_payloads ash_onetime_nonce_claims ash_onetime_idempotency_claims) do
+      restore_primary_key(table)
+      execute("ALTER TABLE #{q(table)} DROP COLUMN logical_partition")
+    end
+
+    restore_previous_routines()
+  end
+
+  # Operation hold and external state replace these routines with definitions
+  # that use the logical key. A full 1.0 rollback restores the original bodies.
+  defp capture_previous_routines do
+    execute("DO " <> sql_literal("""
+    DECLARE
+      grantee oid;
+    BEGIN
+      CREATE TABLE #{q(@restore)} AS
+        SELECT pg_catalog.pg_get_functiondef(p.oid) AS definition
+        FROM pg_catalog.pg_proc p
+        JOIN pg_catalog.pg_class c ON c.relnamespace=p.pronamespace
+        WHERE c.oid=#{sql_literal(q(@claims))}::regclass AND (
+          (p.proname IN ('ash_onetime_guard_idempotency_delete','ash_onetime_guard_nonce_delete')
+            AND p.pronargs=0 AND p.prorettype='pg_catalog.trigger'::regtype)
+          OR (p.proname='ash_onetime_cleanup_idempotency' AND p.proargtypes='23'::oidvector
+            AND p.prorettype='pg_catalog.int8'::regtype)
+        );
+
+      FOR grantee IN SELECT DISTINCT a.grantee FROM pg_catalog.pg_class c,
+        LATERAL pg_catalog.aclexplode(coalesce(c.relacl,pg_catalog.acldefault('r',c.relowner))) a
+        WHERE c.oid=#{sql_literal(q(@restore))}::regclass AND a.grantee<>c.relowner
+      LOOP
+        EXECUTE format('REVOKE ALL PRIVILEGES ON TABLE %s FROM %s CASCADE',
+          #{sql_literal(q(@restore))},
+          CASE WHEN grantee=0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(grantee)) END);
+      END LOOP;
+    END
+    """))
+  end
+
+  defp restore_previous_routines do
+    execute("DO " <> sql_literal("""
+    DECLARE previous record;
+    BEGIN
+      LOCK TABLE #{q(@restore)} IN ACCESS EXCLUSIVE MODE;
+      FOR previous IN SELECT definition FROM #{q(@restore)} LOOP
+        EXECUTE previous.definition;
+      END LOOP;
+      DROP TABLE #{q(@restore)};
+    END
+    """))
   end
 
   defp add_partition_column(table) do
@@ -68,8 +120,7 @@ defmodule <%= inspect(module) %> do
   end
 
   defp replace_collision_constraint(table, new_name) do
-    execute("""
-    DO $replace$
+    execute("DO " <> sql_literal("""
     DECLARE old_name text;
     BEGIN
       SELECT constraint_name INTO old_name
@@ -80,7 +131,7 @@ defmodule <%= inspect(module) %> do
         CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS key_columns(attnum, ordinality)
         JOIN pg_catalog.pg_attribute a
           ON a.attrelid = c.conrelid AND a.attnum = key_columns.attnum
-        WHERE c.conrelid = '#{q(table)}'::regclass AND c.contype = 'u'
+        WHERE c.conrelid = #{sql_literal(q(table))}::regclass AND c.contype = 'u'
         GROUP BY c.conname
       ) constraints
       WHERE columns = ARRAY['operation_hash','scope_hash','key_hash']::name[];
@@ -91,10 +142,9 @@ defmodule <%= inspect(module) %> do
           USING ERRCODE = '23514';
       END IF;
 
-      EXECUTE format('ALTER TABLE #{q(table)} DROP CONSTRAINT %I', old_name);
+      EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', #{sql_literal(q(table))}, old_name);
     END
-    $replace$
-    """)
+    """))
 
     execute("""
     ALTER TABLE #{q(table)}
@@ -115,12 +165,48 @@ defmodule <%= inspect(module) %> do
     """)
   end
 
-  defp q(name) do
-    case prefix() do
-      nil -> quote_identifier(name)
-      prefix_value -> quote_identifier(prefix_value) <> "." <> quote_identifier(name)
-    end
+  # External state promotes the logical partition into the primary key. Restore
+  # the legacy key before dropping its column when rolling all the way back.
+  defp restore_primary_key(table) do
+    execute("DO " <> sql_literal("""
+    DECLARE
+      key_name text;
+      key_columns text;
+      relation regclass := #{sql_literal(q(table))}::regclass;
+    BEGIN
+      SELECT c.conname, string_agg(format('%I', a.attname), ', ' ORDER BY k.ordinal)
+        FILTER (WHERE a.attname <> 'logical_partition')
+      INTO key_name, key_columns
+      FROM pg_catalog.pg_constraint c
+      CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, ordinal)
+      JOIN pg_catalog.pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=k.attnum
+      WHERE c.conrelid=relation AND c.contype='p'
+      GROUP BY c.conname
+      HAVING bool_or(a.attname='logical_partition');
+
+      IF key_name IS NOT NULL THEN
+        EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I, ADD CONSTRAINT %I PRIMARY KEY (%s)',
+          relation, key_name, key_name, key_columns);
+      END IF;
+    END
+    """))
   end
+
+  defp q(name), do: quote_identifier(install_schema()) <> "." <> quote_identifier(name)
+
+  defp install_schema, do: @install_prefix || prefix() || claims_schema()
+
+  defp claims_schema do
+    %{rows: [[schema]]} = repo().query!("""
+    SELECT n.nspname FROM pg_catalog.pg_class c
+    JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+    WHERE c.oid=$1::text::regclass
+    """, [quote_identifier(@claims)])
+
+    schema
+  end
+
+  defp sql_literal(value), do: "E'" <> (value |> String.replace("\\", "\\\\") |> String.replace("'", "''")) <> "'"
 
   defp quote_identifier(value), do: ~s("#{String.replace(value, "\"", "\"\"")}")
 end

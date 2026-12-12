@@ -831,19 +831,19 @@ defmodule AshOnetime.MutationCheck do
     "operation-hold-do-block" => %{
       path: "priv/templates/migrations/operation_hold.exs",
       original:
-        "      \#{install_previous_functions()}\n      ALTER TABLE \#{q(@claims)} DROP CONSTRAINT \#{qi(@check)}, DROP COLUMN hold_reference;\n    END\n    $down$\n    \"\"\")",
+        "      \#{install_previous_functions()}\n      ALTER TABLE \#{q(@claims)} DROP CONSTRAINT \#{qi(@check)}, DROP COLUMN hold_reference;\n    END\n    \"\"\"))",
       mutated:
-        "    END\n    $down$\n    \"\"\")\n    execute(\"\"\"\n    DO $restore$\n    BEGIN\n      \#{install_previous_functions()}\n      ALTER TABLE \#{q(@claims)} DROP CONSTRAINT \#{qi(@check)}, DROP COLUMN hold_reference;\n    END\n    $restore$\n    \"\"\")",
+        "    END\n    \"\"\"))\n    execute(\"DO \" <> sql_literal(\"\"\"\n    BEGIN\n      \#{install_previous_functions()}\n      ALTER TABLE \#{q(@claims)} DROP CONSTRAINT \#{qi(@check)}, DROP COLUMN hold_reference;\n    END\n    \"\"\"))",
       test: "test/ash_onetime/external_state/upgrade_rollback_test.exs",
       tag: "operation_hold_atomic_mutation",
       test_name: "operation-hold rollback restores guards inside the locked refusal block",
       assertion: "assert",
-      assertion_line: 148,
+      assertion_line: 152,
       required_failures: [
         %{
           test_name: "operation-hold rollback restores guards inside the locked refusal block",
           assertion: "assert",
-          assertion_line: 148
+          assertion_line: 152
         }
       ]
     },
@@ -2319,9 +2319,9 @@ defmodule AshOnetime.MutationCheck do
     "M-replica-lookup-claims-up" => %{
       path: "priv/templates/migrations/operation_hold.exs",
       original:
-        "  defp install_hold_functions do\n    execute(\"\"\"\n    CREATE OR REPLACE FUNCTION \#{q(\"ash_onetime_guard_idempotency_delete\")}()\n    RETURNS trigger\n    LANGUAGE plpgsql\n    AS $guard$\n    DECLARE\n      payload_count integer;\n      reap_before text;\n    BEGIN\n      IF pg_catalog.current_setting('session_replication_role') = 'replica'\n        AND pg_catalog.pg_has_role(current_user, (SELECT relowner FROM pg_catalog.pg_class WHERE oid=TG_RELID), 'SET') THEN",
+        "  defp install_hold_functions do\n    execute(\"\"\"\n    CREATE OR REPLACE FUNCTION \#{q(\"ash_onetime_guard_idempotency_delete\")}()\n    RETURNS trigger\n    LANGUAGE plpgsql\n    SET search_path = pg_catalog, pg_temp\n    AS\n    \"\"\" <> sql_literal(\"\"\"\n    DECLARE\n      payload_count integer;\n      reap_before text;\n    BEGIN\n      IF pg_catalog.current_setting('session_replication_role') = 'replica'\n        AND pg_catalog.pg_has_role(current_user, (SELECT relowner FROM pg_catalog.pg_class WHERE oid=TG_RELID), 'SET') THEN",
       mutated:
-        "  defp install_hold_functions do\n    execute(\"\"\"\n    CREATE OR REPLACE FUNCTION \#{q(\"ash_onetime_guard_idempotency_delete\")}()\n    RETURNS trigger\n    LANGUAGE plpgsql\n    AS $guard$\n    DECLARE\n      payload_count integer;\n      reap_before text;\n    BEGIN\n      IF current_setting('session_replication_role') = 'replica'\n        AND pg_has_role(current_user, (SELECT relowner FROM pg_class WHERE oid=TG_RELID), 'SET') THEN",
+        "  defp install_hold_functions do\n    execute(\"\"\"\n    CREATE OR REPLACE FUNCTION \#{q(\"ash_onetime_guard_idempotency_delete\")}()\n    RETURNS trigger\n    LANGUAGE plpgsql\n    AS\n    \"\"\" <> sql_literal(\"\"\"\n    DECLARE\n      payload_count integer;\n      reap_before text;\n    BEGIN\n      IF current_setting('session_replication_role') = 'replica'\n        AND pg_has_role(current_user, (SELECT relowner FROM pg_class WHERE oid=TG_RELID), 'SET') THEN",
       test: "test/ash_onetime/store/maintenance_test.exs",
       tag: "replica_lookup_legacy_mutation",
       test_name: "legacy up claims guard binds replica lookups with nil partitions",
@@ -2330,9 +2330,9 @@ defmodule AshOnetime.MutationCheck do
     "M-replica-lookup-claims-down" => %{
       path: "priv/templates/migrations/operation_hold.exs",
       original:
-        "  defp install_previous_functions do\n    [\n      \"\"\"\n    CREATE OR REPLACE FUNCTION \#{q(\"ash_onetime_guard_idempotency_delete\")}()\n    RETURNS trigger\n    LANGUAGE plpgsql\n    AS $guard$\n    DECLARE\n      payload_count integer;\n      reap_before text;\n    BEGIN\n      IF pg_catalog.current_setting('session_replication_role') = 'replica'\n        AND pg_catalog.pg_has_role(current_user, (SELECT relowner FROM pg_catalog.pg_class WHERE oid=TG_RELID), 'SET') THEN",
+        "  defp install_previous_functions do\n    [\n    \"\"\"\n    CREATE OR REPLACE FUNCTION \#{q(\"ash_onetime_guard_idempotency_delete\")}()\n    RETURNS trigger\n    LANGUAGE plpgsql\n    SET search_path = pg_catalog, pg_temp\n    AS\n    \"\"\" <> sql_literal(\"\"\"\n    DECLARE\n      payload_count integer;\n      reap_before text;\n    BEGIN\n      IF pg_catalog.current_setting('session_replication_role') = 'replica'\n        AND pg_catalog.pg_has_role(current_user, (SELECT relowner FROM pg_catalog.pg_class WHERE oid=TG_RELID), 'SET') THEN",
       mutated:
-        "  defp install_previous_functions do\n    [\n      \"\"\"\n    CREATE OR REPLACE FUNCTION \#{q(\"ash_onetime_guard_idempotency_delete\")}()\n    RETURNS trigger\n    LANGUAGE plpgsql\n    AS $guard$\n    DECLARE\n      payload_count integer;\n      reap_before text;\n    BEGIN\n      IF current_setting('session_replication_role') = 'replica'\n        AND pg_has_role(current_user, (SELECT relowner FROM pg_class WHERE oid=TG_RELID), 'SET') THEN",
+        "  defp install_previous_functions do\n    [\n    \"\"\"\n    CREATE OR REPLACE FUNCTION \#{q(\"ash_onetime_guard_idempotency_delete\")}()\n    RETURNS trigger\n    LANGUAGE plpgsql\n    AS\n    \"\"\" <> sql_literal(\"\"\"\n    DECLARE\n      payload_count integer;\n      reap_before text;\n    BEGIN\n      IF current_setting('session_replication_role') = 'replica'\n        AND pg_has_role(current_user, (SELECT relowner FROM pg_class WHERE oid=TG_RELID), 'SET') THEN",
       test: "test/ash_onetime/store/maintenance_test.exs",
       tag: "replica_lookup_legacy_mutation",
       test_name: "legacy down claims guard binds replica lookups with nil partitions",
@@ -2372,9 +2372,9 @@ defmodule AshOnetime.MutationCheck do
     "M-fact-upgrade-schema" => %{
       path: "priv/templates/migrations/operation_hold.exs",
       original:
-        "      WHERE t.tgfoid=pg_catalog.to_regprocedure($1)\n      \"\"\", [q(\"ash_onetime_fact_append_only\") <> \"()\"]).rows do",
+        "        AND t.tgparentid=0 AND t.tgenabled<>'A'",
       mutated:
-        "      WHERE n.nspname=$1 AND t.tgfoid=pg_catalog.to_regprocedure($2)\n      \"\"\", [prefix() || \"public\", q(\"ash_onetime_fact_append_only\") <> \"()\"]).rows do",
+        "        AND t.tgparentid=0 AND t.tgenabled<>'A'\n        AND c.relnamespace=ledger.relnamespace",
       test: "test/ash_onetime/store/maintenance_test.exs",
       tag: "fact_upgrade_schema_mutation",
       test_name: "operation hold upgrade enables fact triggers outside the install schema",
@@ -2487,9 +2487,9 @@ defmodule AshOnetime.MutationCheck do
     "M-replica-lookup" => %{
       path: "priv/templates/migrations/operation_hold.exs",
       original:
-        "    CREATE OR REPLACE FUNCTION \#{q(\"ash_onetime_guard_nonce_delete\")}()\n    RETURNS trigger LANGUAGE plpgsql AS $guard$\n    BEGIN\n      IF pg_catalog.current_setting('session_replication_role') = 'replica'\n        AND pg_catalog.pg_has_role(current_user, (SELECT relowner FROM pg_catalog.pg_class WHERE oid=TG_RELID), 'SET') THEN",
+        "    CREATE OR REPLACE FUNCTION \#{q(\"ash_onetime_guard_nonce_delete\")}()\n    RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS\n    \"\"\" <> sql_literal(\"\"\"\n    BEGIN\n      IF pg_catalog.current_setting('session_replication_role') = 'replica'\n        AND pg_catalog.pg_has_role(current_user, (SELECT relowner FROM pg_catalog.pg_class WHERE oid=TG_RELID), 'SET') THEN",
       mutated:
-        "    CREATE OR REPLACE FUNCTION \#{q(\"ash_onetime_guard_nonce_delete\")}()\n    RETURNS trigger LANGUAGE plpgsql AS $guard$\n    BEGIN\n      IF current_setting('session_replication_role') = 'replica'\n        AND pg_has_role(current_user, (SELECT relowner FROM pg_class WHERE oid=TG_RELID), 'SET') THEN",
+        "    CREATE OR REPLACE FUNCTION \#{q(\"ash_onetime_guard_nonce_delete\")}()\n    RETURNS trigger LANGUAGE plpgsql AS\n    \"\"\" <> sql_literal(\"\"\"\n    BEGIN\n      IF current_setting('session_replication_role') = 'replica'\n        AND pg_has_role(current_user, (SELECT relowner FROM pg_class WHERE oid=TG_RELID), 'SET') THEN",
       test: "test/ash_onetime/store/maintenance_test.exs",
       tag: "firing_upgrade_mutation",
       test_name: "operation hold upgrade enables every trigger by function with nil partitions",
@@ -5301,7 +5301,7 @@ defmodule AshOnetime.MutationCheck do
       assertion_line: 103
     },
     "prefix-length-bound" => %{
-      path: "lib/ash_onetime/store/postgres.ex",
+      path: "lib/ash_onetime/install.ex",
       original: "is_binary(value) and byte_size(value) in 1..63 and String.valid?(value)",
       mutated: "is_binary(value) and byte_size(value) in 1..64 and String.valid?(value)",
       test: "test/ash_onetime/store/transaction_test.exs",
@@ -10732,9 +10732,9 @@ defmodule AshOnetime.MutationCheck do
                "external-journal-capture" => %{
                  path: "priv/templates/migrations/external_state.exs",
                  original:
-                   "SELECT p.oid::regprocedure::text,pg_get_functiondef(p.oid),p.proowner,p.proconfig,p.prosecdef,p.proacl",
+                   "SELECT r.identity,pg_get_functiondef(p.oid),p.proowner,p.proconfig,p.prosecdef,p.proacl",
                  mutated:
-                   "SELECT p.oid::regprocedure::text,pg_get_functiondef(p.oid),p.proowner,NULL,p.prosecdef,NULL",
+                   "SELECT r.identity,pg_get_functiondef(p.oid),p.proowner,NULL,p.prosecdef,NULL",
                  test: "test/ash_onetime/external_state/review_upgrade_test.exs",
                  tag: "external_state_review_upgrade",
                  test_name: "plain: rollback restores every prior routine definition and grant",

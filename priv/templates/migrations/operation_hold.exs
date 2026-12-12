@@ -1,6 +1,7 @@
 defmodule <%= inspect(module) %> do
   use Ecto.Migration
 
+  @install_prefix <%= inspect(install_prefix) %>
   @disable_ddl_transaction true
   @disable_migration_lock true
   @abandonment_floor_seconds 86_400
@@ -32,8 +33,7 @@ defmodule <%= inspect(module) %> do
 
   def down do
     build_index(@full, "retain_until", nil)
-    execute("""
-    DO $down$
+    execute("DO " <> sql_literal("""
     DECLARE unresolved boolean;
     BEGIN
       PERFORM pg_catalog.set_config('lock_timeout', '5s', true);
@@ -55,8 +55,7 @@ defmodule <%= inspect(module) %> do
       #{install_previous_functions()}
       ALTER TABLE #{q(@claims)} DROP CONSTRAINT #{qi(@check)}, DROP COLUMN hold_reference;
     END
-    $down$
-    """)
+    """))
     flush()
     drop_index(@cleanup)
   end
@@ -119,13 +118,22 @@ defmodule <%= inspect(module) %> do
     end
   end
 
-  defp query!(sql, params), do: Ecto.Adapters.SQL.query!(repo(), sql, params)
+  defp query!(sql, params), do: repo().query!(sql, params)
 
-  defp q(name) do
-    case prefix() do
-      nil -> qi(name)
-      schema -> qi(schema) <> "." <> qi(name)
-    end
+  defp q(name), do: qi(install_schema()) <> "." <> qi(name)
+
+  defp install_schema do
+    @install_prefix || prefix() || claims_schema()
+  end
+
+  defp claims_schema do
+    %{rows: [[schema]]} = query!("""
+    SELECT n.nspname FROM pg_catalog.pg_class c
+    JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+    WHERE c.oid=$1::text::regclass
+    """, [qi(@claims)])
+
+    schema
   end
   defp qi(name), do: ~s("#{String.replace(name, "\"", "\"\"")}")
 
@@ -133,7 +141,8 @@ defmodule <%= inspect(module) %> do
     execute("""
     -- rule:M-replica-lookup
     CREATE OR REPLACE FUNCTION #{q("ash_onetime_guard_nonce_delete")}()
-    RETURNS trigger LANGUAGE plpgsql AS $guard$
+    RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS
+    """ <> sql_literal("""
     BEGIN
       IF pg_catalog.current_setting('session_replication_role') = 'replica'
         AND pg_catalog.pg_has_role(current_user, (SELECT relowner FROM pg_catalog.pg_class WHERE oid=TG_RELID), 'SET') THEN
@@ -144,8 +153,7 @@ defmodule <%= inspect(module) %> do
       END IF;
       RETURN OLD;
     END
-    $guard$
-    """)
+    """))
     # rule:upgrade-enable-claim-delete
     execute("ALTER TABLE #{q(@claims)} ENABLE ALWAYS TRIGGER ash_onetime_idempotency_delete_guard")
     # rule:M-firing-upgrade
@@ -155,9 +163,18 @@ defmodule <%= inspect(module) %> do
       SELECT n.nspname,c.relname,t.tgname FROM pg_catalog.pg_trigger t
       JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
       JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+      JOIN pg_catalog.pg_proc p ON p.oid=t.tgfoid
+      JOIN pg_catalog.pg_class ledger ON ledger.oid=$1::text::regclass
       -- rule:M-fact-upgrade-schema
-      WHERE t.tgfoid=pg_catalog.to_regprocedure($1)
-      """, [q("ash_onetime_fact_append_only") <> "()"]).rows do
+      WHERE p.proname='ash_onetime_fact_append_only' AND p.pronargs=0
+        AND p.prorettype='pg_catalog.trigger'::regtype AND NOT t.tgisinternal
+        AND t.tgparentid=0 AND t.tgenabled<>'A'
+        AND (p.pronamespace=ledger.relnamespace OR (
+          p.pronamespace=c.relnamespace AND t.tgname=(c.relname || '_append_only')
+          AND (c.relowner=ledger.relowner OR pg_catalog.pg_has_role(c.relowner,'USAGE'))
+          AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class other
+            WHERE other.relnamespace=p.pronamespace AND other.relname=$2)))
+      """, [q(@claims), @claims]).rows do
       execute("ALTER TABLE #{qi(schema)}.#{qi(table)} ENABLE ALWAYS TRIGGER #{qi(trigger)}")
     end
   end
@@ -168,7 +185,9 @@ defmodule <%= inspect(module) %> do
     CREATE OR REPLACE FUNCTION #{q("ash_onetime_guard_idempotency_delete")}()
     RETURNS trigger
     LANGUAGE plpgsql
-    AS $guard$
+    SET search_path = pg_catalog, pg_temp
+    AS
+    """ <> sql_literal("""
     DECLARE
       payload_count integer;
       reap_before text;
@@ -244,14 +263,15 @@ defmodule <%= inspect(module) %> do
 
       RETURN OLD;
     END
-    $guard$
-    """)
+    """))
 
     execute("""
     CREATE OR REPLACE FUNCTION #{q("ash_onetime_cleanup_idempotency")}(batch_size integer)
     RETURNS bigint
     LANGUAGE plpgsql
-    AS $cleanup$
+    SET search_path = pg_catalog, pg_temp
+    AS
+    """ <> sql_literal("""
     DECLARE deleted_count bigint;
     BEGIN
       IF batch_size < 1 OR batch_size > 10000 THEN
@@ -278,19 +298,20 @@ defmodule <%= inspect(module) %> do
       SELECT count(*) INTO deleted_count FROM deleted;
       RETURN deleted_count;
     END
-    $cleanup$
-    """)
+    """))
 
   end
 
   # rule:M-replica-lookup-claims-down
   defp install_previous_functions do
     [
-      """
+    """
     CREATE OR REPLACE FUNCTION #{q("ash_onetime_guard_idempotency_delete")}()
     RETURNS trigger
     LANGUAGE plpgsql
-    AS $guard$
+    SET search_path = pg_catalog, pg_temp
+    AS
+    """ <> sql_literal("""
     DECLARE
       payload_count integer;
       reap_before text;
@@ -360,13 +381,14 @@ defmodule <%= inspect(module) %> do
 
       RETURN OLD;
     END
-    $guard$
-      """,
-      """
+    """),
+    """
     CREATE OR REPLACE FUNCTION #{q("ash_onetime_cleanup_idempotency")}(batch_size integer)
     RETURNS bigint
     LANGUAGE plpgsql
-    AS $cleanup$
+    SET search_path = pg_catalog, pg_temp
+    AS
+    """ <> sql_literal("""
     DECLARE deleted_count bigint;
     BEGIN
       IF batch_size < 1 OR batch_size > 10000 THEN
@@ -392,8 +414,7 @@ defmodule <%= inspect(module) %> do
       SELECT count(*) INTO deleted_count FROM deleted;
       RETURN deleted_count;
     END
-    $cleanup$
-      """
+    """)
     ] |> Enum.map_join("\n", &("EXECUTE " <> sql_literal(&1) <> ";"))
   end
 end

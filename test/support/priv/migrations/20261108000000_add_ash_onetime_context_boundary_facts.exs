@@ -11,6 +11,7 @@ defmodule AshOnetime.Test.Repo.Migrations.AddAshOnetimeBoundaryFacts do
     RETURNS boolean
     LANGUAGE sql
     IMMUTABLE
+    SET search_path = pg_catalog, pg_temp
     AS $tags$
     SELECT coalesce(array_length(candidate_tags, 1), 0) BETWEEN 1 AND 16
        AND NOT EXISTS (
@@ -23,6 +24,7 @@ defmodule AshOnetime.Test.Repo.Migrations.AddAshOnetimeBoundaryFacts do
     execute("""
     CREATE FUNCTION #{q("ash_onetime_fact_append_only")}() RETURNS trigger
     LANGUAGE plpgsql
+    SET search_path = pg_catalog, pg_temp
     AS $append_only$
     BEGIN
       RAISE EXCEPTION 'fact table % is append-only', TG_TABLE_NAME USING ERRCODE = '23514';

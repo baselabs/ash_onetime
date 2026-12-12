@@ -133,10 +133,11 @@ defmodule <%= inspect(module) %> do
       -- rule:external-journal-capture
       INSERT INTO #{q("ash_onetime_external_state_restore")}
         (routine_identity,definition,owner_oid,configuration,security_definer,grants)
-        SELECT p.oid::regprocedure::text,pg_get_functiondef(p.oid),p.proowner,p.proconfig,p.prosecdef,p.proacl
-        FROM pg_proc p WHERE p.oid IN (
-          SELECT to_regprocedure(format('%I.%I(%s)',install_schema,r->>'name',r->>'types'))
-          FROM jsonb_array_elements(#{maintenance_literal(Jason.encode!(Enum.filter(@external_functions, &(&1.name in @previous_names))))}::jsonb) r);
+        SELECT r.identity,pg_get_functiondef(p.oid),p.proowner,p.proconfig,p.prosecdef,p.proacl
+        FROM (
+          SELECT format('%I.%I(%s)',install_schema,r->>'name',r->>'types') AS identity
+          FROM jsonb_array_elements(#{maintenance_literal(Jason.encode!(Enum.filter(@external_functions, &(&1.name in @previous_names))))}::jsonb) r
+        ) r JOIN pg_proc p ON p.oid=to_regprocedure(r.identity);
       -- rule:external-journal-capture-complete
       IF (SELECT count(*) FROM #{q("ash_onetime_external_state_restore")})<>6 THEN
         RAISE EXCEPTION 'external rollback journal does not cover all six routines' USING ERRCODE='23514';

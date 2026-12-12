@@ -16,12 +16,14 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
       mix ash_onetime.gen.migrations --repo MyApp.Repo --fact-tables ledger_facts,payment_facts
 
   `--operation-hold` generates the reversible upgrade for an existing installation,
-  detecting plain or hash-partitioned claims and building indexes concurrently. It cannot
-  be combined with install-only options. Apply it before running hold-aware callers.
+  detecting plain or hash-partitioned claims and building indexes concurrently. It adds
+  a logical-partition upgrade when the migration directory has no install or upgrade that
+  added the columns. It cannot be combined with install-only options.
 
   `--fact-tables` additionally generates the append-only fact tables backing
   `context_boundary` declarations (one migration creating every named table).
-  Use `--tenants` to write to the repo tenant migration directory.
+  Use `--tenants` to write to the repo tenant migration directory. Use `--prefix`
+  for a fixed install schema when the migration journal is in a different schema.
   Pass `--role-config OTP_APP:KEY` and `--status-role-config OTP_APP:KEY` to resolve
   roles from application configuration supplied by the deployment at migration time.
   With Igniter available, the repeatable `--status-role` flag writes the current
@@ -32,6 +34,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
 
   import Mix.Generator, only: [create_directory: 1, create_file: 2]
 
+  alias AshOnetime.Install
   alias AshOnetime.Resource.ContextBoundary
 
   @shortdoc "Generates ash_onetime PostgreSQL migrations"
@@ -63,6 +66,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
       Mix.raise("invalid ash_onetime migration generator arguments")
     end
 
+    validate_prefix!(options)
     repo = parse_repo!(options[:repo])
 
     if Keyword.has_key?(options, :status_role) do
@@ -70,12 +74,53 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
     else
       {result, files} = migration_files(repo, options, role_options(options))
 
-      for {file, source} <- files do
-        create_directory(Path.dirname(file))
-        create_file(file, source)
-      end
-
+      write_files(files)
       result
+    end
+  end
+
+  @doc false
+  def generate_logical_partitions(arguments) do
+    Mix.Task.run("compile")
+
+    {options, positional, invalid} =
+      OptionParser.parse(arguments,
+        strict: Keyword.take(@switches, [:repo, :migrations_path, :timestamp, :tenants, :prefix])
+      )
+
+    if positional != [] or invalid != [] do
+      Mix.raise("invalid ash_onetime gen.logical_partitions arguments")
+    end
+
+    validate_prefix!(options)
+    repo = parse_repo!(options[:repo])
+    path = migration_path(repo, options)
+
+    if predecessor_files(path, "logical_partitions", []) != [] do
+      Mix.raise("a logical-partition upgrade migration already exists")
+    end
+
+    {file, _source} = migration = logical_partition_file(repo, path, options, install_paths(path))
+    write_files([migration])
+    file
+  end
+
+  defp write_files(files) do
+    for {file, source} <- files do
+      create_directory(Path.dirname(file))
+      create_file(file, source)
+    end
+  end
+
+  defp validate_prefix!(options) do
+    if options[:tenants] && Keyword.has_key?(options, :prefix) do
+      Mix.raise(
+        "tenant migrations use each tenant's prefix. For a single ledger schema, use --prefix with --migrations-path"
+      )
+    end
+
+    if Keyword.has_key?(options, :prefix) && !Install.identifier?(options[:prefix]) do
+      Mix.raise("--prefix must be a valid PostgreSQL identifier (1..63 UTF-8 bytes, no NUL)")
     end
   end
 
@@ -109,32 +154,30 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
       if files == [],
         do: Mix.raise("--maintenance requires the 2.0 #{label} migration")
 
-      if Enum.any?(files, &(Path.basename(&1) >= "#{timestamp}_")),
+      if Enum.any?(files, &(migration_version(&1) >= String.to_integer(timestamp))),
         do: Mix.raise("the 2.0 #{label} migration must come before maintenance")
 
       validate_hold_order!(suffix, path, files, planned)
     end
 
-    if Path.wildcard(Path.join(path, "*_add_ash_onetime_maintenance.exs")) != [],
+    if predecessor_files(path, "maintenance", []) != [],
       do: Mix.raise("a maintenance upgrade migration already exists")
 
-    file =
-      Path.join(path, "#{timestamp}_add_ash_onetime_maintenance.exs")
+    timestamp = available_timestamp!(path, timestamp, planned)
+    file = Path.join(path, "#{timestamp}_add_ash_onetime_maintenance.exs")
 
     {file, [{file, render_maintenance_upgrade(repo, roles)}]}
   end
 
   defp predecessor_files(path, suffix, planned) do
-    ending = "_add_ash_onetime_#{suffix}.exs"
-
-    Path.wildcard(Path.join(path, "*#{ending}")) ++
-      Enum.filter(planned, &String.ends_with?(&1, ending))
+    ending = "_add_ash_onetime_#{suffix}"
+    Enum.filter(migration_paths(path) ++ planned, &String.ends_with?(Path.rootname(&1), ending))
   end
 
   defp validate_hold_order!("external_state", path, files, planned) do
     holds = predecessor_files(path, "operation_hold", planned)
 
-    if Enum.any?(holds, &(Path.basename(&1) >= Path.basename(hd(files)))),
+    if Enum.any?(holds, &(migration_version(&1) >= migration_version(hd(files)))),
       do:
         Mix.raise("the operation-hold migration must come before external-state and maintenance")
   end
@@ -153,36 +196,85 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
 
     path = migration_path(repo, options)
 
-    if Path.wildcard(Path.join(path, "*_add_ash_onetime_operation_hold.exs")) != [],
+    if predecessor_files(path, "operation_hold", []) != [],
       do: Mix.raise("an operation-hold upgrade migration already exists")
 
-    timestamp = parse_timestamp!(options[:timestamp])
-    file = Path.join(path, "#{timestamp}_add_ash_onetime_operation_hold.exs")
-    hold = {file, render_operation_hold_upgrade(repo, Keyword.take(options, [:prefix]))}
+    installs = install_paths(path)
+    {logical, files} = plan_logical_partition(repo, path, options, installs)
+    prefix_options = Keyword.take(options, [:prefix])
+    timestamp = available_timestamp!(path, options[:timestamp], installs ++ logical)
+    hold = Path.join(path, "#{timestamp}_add_ash_onetime_operation_hold.exs")
+    files = files ++ [{hold, render_operation_hold_upgrade(repo, prefix_options)}]
 
-    files =
-      if predecessor_files(path, "external_state", []) == [] do
-        external =
-          Path.join(path, "#{next_timestamp(timestamp)}_add_ash_onetime_external_state.exs")
-
-        [hold, {external, render_external_state_upgrade(repo, Keyword.take(options, [:prefix]))}]
-      else
-        [hold]
-      end
+    {external, files} = plan_external_state(repo, path, hold, prefix_options, files)
 
     if options[:maintenance] do
+      timestamp = available_timestamp!(path, timestamp, [external])
+
       options =
         options
         |> Keyword.delete(:operation_hold)
-        |> Keyword.put(:timestamp, timestamp |> next_timestamp() |> next_timestamp())
+        |> Keyword.put(:timestamp, timestamp)
 
       {maintenance, planned} =
         maintenance_files(repo, options, roles, Enum.map(files, &elem(&1, 0)))
 
       {maintenance, files ++ planned}
     else
-      {file, files}
+      {hold, files}
     end
+  end
+
+  defp plan_logical_partition(repo, path, options, installs) do
+    logical = predecessor_files(path, "logical_partitions", [])
+
+    if logical == [] and not Enum.any?(installs, &installs_logical_partitions?/1) do
+      {file, _source} = migration = logical_partition_file(repo, path, options, installs)
+      {[file], [migration]}
+    else
+      {logical, []}
+    end
+  end
+
+  defp plan_external_state(repo, path, hold, options, files) do
+    case predecessor_files(path, "external_state", []) do
+      [] ->
+        requested = hold |> Path.basename() |> String.slice(0, 14)
+        timestamp = available_timestamp!(path, requested, [hold])
+        file = Path.join(path, "#{timestamp}_add_ash_onetime_external_state.exs")
+        {file, files ++ [{file, render_external_state_upgrade(repo, options)}]}
+
+      [file] ->
+        if migration_version(file) <= migration_version(hold) do
+          Mix.raise("the operation-hold migration must come before external-state")
+        end
+
+        {file, files}
+
+      _duplicates ->
+        Mix.raise("multiple external-state upgrade migrations exist")
+    end
+  end
+
+  defp logical_partition_file(repo, path, options, installs) do
+    timestamp = available_timestamp!(path, options[:timestamp], installs)
+    file = Path.join(path, "#{timestamp}_add_ash_onetime_logical_partitions.exs")
+    {file, render_logical_partition_upgrade(repo, Keyword.take(options, [:prefix]))}
+  end
+
+  defp install_paths(path) do
+    Enum.filter(migration_paths(path), &String.ends_with?(Path.rootname(&1), "_install_ash_onetime"))
+  end
+
+  defp migration_paths(path) do
+    path
+    |> Path.join("**/*.{ex,exs}")
+    |> Path.wildcard()
+    |> Enum.filter(&migration_version/1)
+  end
+
+  defp installs_logical_partitions?(file) do
+    Regex.match?(~r/^\s*logical_partition\s+text\s+NOT NULL\b/im, File.read!(file))
   end
 
   defp install_files(repo, options, roles) do
@@ -191,7 +283,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
     path = migration_path(repo, options)
     refuse_existing!(path)
 
-    timestamp = parse_timestamp!(options[:timestamp])
+    timestamp = available_timestamp!(path, options[:timestamp], [])
     partition_start = parse_partition_start!(options[:partition_start])
 
     render_options = Keyword.put(roles, :hash_partitions, hash_partitions)
@@ -208,6 +300,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
       {file, [{file, source}]}
     else
       facts_source = render_fact_tables(repo, fact_tables: fact_tables)
+      timestamp = available_timestamp!(path, timestamp, [file])
       facts_file = Path.join(path, "#{timestamp}_ash_onetime_context_boundary_facts.exs")
       {facts_file, [{file, source}, {facts_file, facts_source}]}
     end
@@ -234,7 +327,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
         relative_partitions: not Keyword.has_key?(options, :partition_start),
         maintenance_role: role_ref!(options[:maintenance_role]),
         status_roles: role_ref!(options[:status_roles]),
-        install_prefix: Keyword.get(options, :prefix)
+        install_prefix: render_prefix!(options[:prefix])
       )
 
     source
@@ -251,20 +344,59 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
     |> template_path()
     |> EEx.eval_file(
       module: Module.concat([repo, Migrations, AddAshOnetimeExternalState]),
-      install_prefix: Keyword.get(options, :prefix)
+      install_prefix: render_prefix!(options[:prefix])
     )
     |> Code.format_string!()
     |> IO.iodata_to_binary()
+  end
+
+  defp available_timestamp!(path, requested, predecessors) do
+    timestamp = parse_timestamp!(requested)
+
+    previous =
+      predecessors
+      |> Enum.map(&migration_version/1)
+      |> Enum.max(fn -> -1 end)
+
+    timestamp =
+      if previous >= String.to_integer(timestamp) do
+        previous
+        |> Integer.to_string()
+        |> String.pad_leading(14, "0")
+        |> parse_timestamp!()
+        |> next_timestamp()
+      else
+        timestamp
+      end
+
+    next_free_timestamp(timestamp, MapSet.new(migration_paths(path), &migration_version/1))
+  end
+
+  defp next_free_timestamp(timestamp, occupied) do
+    if MapSet.member?(occupied, String.to_integer(timestamp)),
+      do: next_free_timestamp(next_timestamp(timestamp), occupied),
+      else: timestamp
+  end
+
+  defp migration_version(file) do
+    case Integer.parse(Path.basename(file)) do
+      {value, "_" <> _name} -> value
+      _other -> nil
+    end
+  end
+
+  defp next_timestamp("99991231235959") do
+    Mix.raise("no UTC migration timestamp remains after 99991231235959")
   end
 
   defp next_timestamp(timestamp) do
     <<year::binary-size(4), month::binary-size(2), day::binary-size(2), hour::binary-size(2),
       minute::binary-size(2), second::binary-size(2)>> = timestamp
 
-    {:ok, instant, 0} =
-      DateTime.from_iso8601("#{year}-#{month}-#{day}T#{hour}:#{minute}:#{second}Z")
+    {:ok, instant} =
+      NaiveDateTime.from_iso8601("#{year}-#{month}-#{day}T#{hour}:#{minute}:#{second}")
 
-    instant |> DateTime.add(1, :second) |> Calendar.strftime("%Y%m%d%H%M%S")
+    instant |> NaiveDateTime.add(1, :second) |> Calendar.strftime("%Y%m%d%H%M%S")
   end
 
   @doc "Renders the reversible owner-maintenance upgrade for an operation-hold installation."
@@ -282,7 +414,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
       module: Module.concat([repo, Migrations, AddAshOnetimeMaintenance]),
       maintenance_role: role,
       status_roles: role_ref!(options[:status_roles]),
-      install_prefix: Keyword.get(options, :prefix)
+      install_prefix: render_prefix!(options[:prefix])
     )
     |> Code.format_string!()
     |> IO.iodata_to_binary()
@@ -413,20 +545,22 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
     |> IO.iodata_to_binary()
   end
 
-  @doc "Renders the reversible logical-partition upgrade for an existing installation."
+  @doc """
+  Renders the reversible logical-partition upgrade for an existing installation.
+  Accepts `:prefix` for a fixed install schema.
+  """
   @spec render_logical_partition_upgrade(module(), keyword()) :: binary()
   # The template and migration module suffix are fixed by the local generator.
   # sobelow_skip ["RCE.EEx", "DOS.ModuleConcat"]
   def render_logical_partition_upgrade(repo, options)
       when is_atom(repo) and is_list(options) do
-    if options != [], do: raise(ArgumentError, "logical partition upgrade accepts no options")
-
+    install_prefix = upgrade_prefix!(options)
     module = Module.concat([repo, Migrations, AddAshOnetimeLogicalPartitions])
 
     source =
       "logical_partitions.exs"
       |> template_path()
-      |> EEx.eval_file(module: module)
+      |> EEx.eval_file(module: module, install_prefix: install_prefix)
 
     source
     |> Code.format_string!()
@@ -437,19 +571,43 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
   Renders the reversible operation-hold upgrade for an existing plain or hash-partitioned
   installation. Adds and validates the hold constraint, concurrently builds cleanup and
   release indexes (attaching child indexes for hash claims), recovers invalid builds, and
-  replaces the delete guard and cleanup function. Accepts no rendering options.
+  replaces the delete guard and cleanup function. Accepts `:prefix` for a fixed install schema.
   """
   @spec render_operation_hold_upgrade(module(), keyword()) :: binary()
   # The template and migration module suffix are fixed by the local generator.
   # sobelow_skip ["RCE.EEx", "DOS.ModuleConcat"]
   def render_operation_hold_upgrade(repo, options) when is_atom(repo) and is_list(options) do
-    if options != [], do: raise(ArgumentError, "operation hold upgrade accepts no options")
+    install_prefix = upgrade_prefix!(options)
 
     "operation_hold.exs"
     |> template_path()
-    |> EEx.eval_file(module: Module.concat([repo, Migrations, AddAshOnetimeOperationHold]))
+    |> EEx.eval_file(
+      module: Module.concat([repo, Migrations, AddAshOnetimeOperationHold]),
+      install_prefix: install_prefix
+    )
     |> Code.format_string!()
     |> IO.iodata_to_binary()
+  end
+
+  defp upgrade_prefix!(options) do
+    case Keyword.pop(options, :prefix) do
+      {prefix, []} ->
+        render_prefix!(prefix)
+
+      {_prefix, [{option, _value} | _rest]} ->
+        raise ArgumentError, "unsupported migration rendering option #{inspect(option)}"
+    end
+  end
+
+  defp render_prefix!(nil), do: nil
+
+  defp render_prefix!(prefix) do
+    if Install.identifier?(prefix) do
+      prefix
+    else
+      raise ArgumentError,
+            ":prefix must be a valid PostgreSQL identifier (1..63 UTF-8 bytes, no NUL)"
+    end
   end
 
   defp parse_repo!(nil), do: Mix.raise("--repo is required")
@@ -528,7 +686,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.Migrations do
   end
 
   defp refuse_existing!(path) do
-    if Path.wildcard(Path.join(path, "*_install_ash_onetime.exs")) != [] do
+    if install_paths(path) != [] do
       Mix.raise("an ash_onetime install migration already exists in #{path}")
     end
   end

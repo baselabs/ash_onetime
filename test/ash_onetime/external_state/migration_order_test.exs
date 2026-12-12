@@ -14,7 +14,7 @@ defmodule AshOnetime.ExternalState.MigrationOrderTest do
     {:ok, path: path}
   end
 
-  test "one request orders both mandatory upgrades before maintenance", c do
+  test "one request orders all missing upgrades before maintenance", c do
     Generator.run([
       "--repo",
       inspect(Repo),
@@ -29,9 +29,10 @@ defmodule AshOnetime.ExternalState.MigrationOrderTest do
     ])
 
     assert [
-             "20261116000000_add_ash_onetime_operation_hold.exs",
-             "20261116000001_add_ash_onetime_external_state.exs",
-             "20261116000002_add_ash_onetime_maintenance.exs"
+             "20261116000000_add_ash_onetime_logical_partitions.exs",
+             "20261116000001_add_ash_onetime_operation_hold.exs",
+             "20261116000002_add_ash_onetime_external_state.exs",
+             "20261116000003_add_ash_onetime_maintenance.exs"
            ] = Path.wildcard(Path.join(c.path, "*.exs")) |> Enum.map(&Path.basename/1)
   end
 

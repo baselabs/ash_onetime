@@ -231,6 +231,16 @@ with `mix ash_onetime.doctor --live --install MyApp.Onetime`. See the
 
 ### Fixed
 
+- Generate the full 1.0 upgrade in order with distinct migration versions. The logical-partition
+  and hold upgrades honor a fixed ledger schema even when the migration journal is elsewhere.
+- Refuse fixed prefixes in tenant generators and reject invalid PostgreSQL schema names before
+  writing files.
+- Run the generated upgrade on unnamed Repos through Ecto's `:dynamic_repo` option.
+- Give fresh installations with fact tables separate migration versions for the ledger and facts.
+- Upgrade fact triggers whose append-only routine and table live in a separate schema.
+- Pin generated hold and fact routines to a fixed search path.
+- Restore external-state routines even when the rollback connection uses a different search path.
+- Restore the original routine definitions and primary keys when rolling back to 1.0.
 - Nonce cleanup can no longer reopen a spent proof when the database clock runs ahead of
   the acceptance clock or later moves back. Each store keeps a nonce cleanup bound that
   cleanup moves to its cutoff before deleting. Admission refuses a proof whose acceptance

@@ -33,13 +33,35 @@ See the [changelog](../../../CHANGELOG.md) for the full change history.
 
 ### Database migrations
 
-Apply the operation-hold, external-state, and maintenance migrations in that order
-for every installed schema. Generate the three upgrade files in timestamp order with
-one command. Fresh installs include all three shapes.
+Generate the upgrades in the directory that contains the installation migrations.
+The generator adds a logical-partition migration for a 1.0 installation that still
+needs it, followed by operation hold, external state, and maintenance in timestamp order.
 
 ```sh
 mix ash_onetime.gen.migrations --repo MyApp.Repo --operation-hold --maintenance --role-config my_app:maintenance_role
 ```
+
+Use the layout that matches the installation's migration journal.
+
+- **Ledger and journal in the same schema.** Generate with the command above. If the
+  installation used `mix ecto.migrate --prefix ledger`, use that same migration prefix.
+  Running bare `mix ecto.migrate` when the journal lives in `ledger.schema_migrations`
+  can replay the install.
+- **Ledger and journal in separate schemas.** Use the generator command below. Include
+  `--migrations-path PATH` if your migration directory is outside the Repo's default path.
+  Migrate using the journal's existing Ecto prefix, or bare `mix ecto.migrate` when the
+  journal uses the Repo's default.
+
+  ```sh
+  mix ash_onetime.gen.migrations --repo MyApp.Repo --operation-hold --maintenance --role-config my_app:maintenance_role --prefix ledger
+  ```
+
+- **Tenant migrations.** Add `--tenants` and run the application's tenant migrator.
+  Each run uses the tenant's Ecto prefix.
+
+For an unnamed Repo, run the same migration chain with
+`Ecto.Migrator.run(RepoModule, migrations, :up, all: true, dynamic_repo: pid)`.
+Pass `prefix: schema` when the journal uses an explicit Ecto prefix.
 
 The external-state migration also creates the `ash_onetime_nonce_cleanup_bound` relation
 and sets the bound to the migration's transaction time. Every role can read it; only the
@@ -60,9 +82,6 @@ refuse an extra trigger on a package relation.
    admits without consulting the bound, so it can admit again a proof whose claim the
    application removed under the handed-over cutoff.
 
-Use `--prefix` for a named schema and `--tenants` for a tenant migration directory.
-Apply the files with `mix ecto.migrate` or your application's tenant migration command.
-
 Set matching `{:config, otp_app, key}` references in the migration and the install
 declaration. Replace the old `--maintenance-role` flag with `--role-config OTP_APP:KEY`.
 Pass `--status-role-config OTP_APP:KEY` to grant optional read-only status access.
@@ -79,14 +98,11 @@ privileges, subscriptions, event triggers, and publication row filters against t
 #### Existing installations before 1.9.2
 
 For a rolling deployment, bring request nodes to 1.9.2 first. For an offline cutover,
-stop every request node before applying the mandatory migrations. Apply missing historical
-prerequisites before the new chain.
+stop every request node before applying the migration chain. The logical-partition
+upgrade backfills the `global` partition. Its rollback refuses non-global rows.
 
-1. For an original 0.1 install without the forward-partition index, generate and apply
-   `ash_onetime.gen.roll_forward` on a 1.x release that provides it. Preserve its migration.
-2. For an install without logical-partition columns, generate and apply
-   `mix ash_onetime.gen.logical_partitions --repo MyApp.Repo`. This backfills the
-   `global` partition and widens the key. The down migration refuses non-global rows.
+For an original 0.1 install without the forward-partition index, generate and apply
+`ash_onetime.gen.roll_forward` on a 1.x release that provides it. Preserve its migration.
 
 ### Deployment order
 
@@ -238,7 +254,9 @@ the terminal decision and the action classifies it for storage. Proven absence a
 keeps the claim open.
 
 Stop request traffic and maintenance before reversing maintenance, external state,
-and operation holds in that order. Each down migration refuses unresolved peer claims.
+and operation holds in that order. The logical-partition rollback comes last for
+installations upgraded from 1.0 and restores their original claim routines and primary keys.
+External-state and maintenance rollback refuse unresolved claims.
 The external-state rollback also refuses expired responses that the old schema cannot
 represent, and drops the nonce cleanup bound with the 2.0 routines. The operation-hold rollback refuses outstanding holds.
 

@@ -211,6 +211,7 @@ defmodule AshOnetime.Install do
   def resolve(value), do: value
 
   @doc false
+  # rule:prefix-length-bound
   def identifier?(value) do
     is_binary(value) and byte_size(value) in 1..63 and String.valid?(value) and
       not String.contains?(value, <<0>>)

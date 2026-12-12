@@ -33,7 +33,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.UpgradeTest do
     @layout if(split, do: "separate ledger and journal", else: "shared ledger and journal")
 
     test "migrates a shipped 1.0 install with #{@layout}", c do
-      ledger = if @split, do: create_schema!(c, c.schema <> "'$guard$"), else: c.schema
+      ledger = if @split, do: create_schema!(c, c.schema <> "'$replace$"), else: c.schema
       primary = catalog(c, "public")
       opts = [dynamic_repo: c.owner_repo, log: false]
       write_install!(c.path, "v1.0.0", Repo)
@@ -87,23 +87,21 @@ defmodule Mix.Tasks.AshOnetime.Gen.UpgradeTest do
 
     assert Process.whereis(UnnamedRepo) == nil
     assert SQL.query!(repo, "SELECT current_schema()", []).rows == [[c.schema]]
-    write_install!(c.path, "v1.1.0", UnnamedRepo)
+    write_install!(c.path, "v1.0.0", UnnamedRepo)
     opts = [dynamic_repo: repo, log: false]
 
     assert [@install_version] == Ecto.Migrator.run(UnnamedRepo, c.path, :up, opts ++ [all: true])
 
     generate_chain!(c, generator_args(c.path, UnnamedRepo))
-    versions = upgrade_versions(c.path, 3)
+    versions = upgrade_versions(c.path, 4)
 
     assert Ecto.Migrator.run(UnnamedRepo, c.path, :up, opts ++ [all: true]) == versions
     assert_upgraded(c, c.schema)
 
-    assert Ecto.Migrator.run(UnnamedRepo, c.path, :down, opts ++ [step: 3]) ==
+    assert Ecto.Migrator.run(UnnamedRepo, c.path, :down, opts ++ [step: 4]) ==
              Enum.reverse(versions)
 
-    refute "ash_onetime_effect_outcomes" in catalog(c, c.schema)
-    refute "ash_onetime_idempotency_claims_hold_index" in catalog(c, c.schema)
-    assert "ash_onetime_idempotency_claims_retain_until_index" in catalog(c, c.schema)
+    assert_rolled_back(c, c.schema)
   end
 
   test "renderer upgrades restore routines when the rollback has a different search path", c do
@@ -135,8 +133,8 @@ defmodule Mix.Tasks.AshOnetime.Gen.UpgradeTest do
     assert "ash_onetime_guard_effect_outcome" in catalog(c, c.schema)
     assert SQL.query!(c.owner_repo, "SELECT current_schema()", []).rows != [[c.schema]]
 
-    assert Ecto.Migrator.run(Repo, c.path, :down, [dynamic_repo: c.owner_repo, step: 2] ++ opts) ==
-             Enum.reverse(versions)
+    rollback_opts = [dynamic_repo: c.owner_repo, step: 2] ++ opts
+    assert Ecto.Migrator.run(Repo, c.path, :down, rollback_opts) == Enum.reverse(versions)
 
     refute "ash_onetime_idempotency_claims_hold_check" in claim_constraints(c, c.schema)
     refute "ash_onetime_guard_effect_outcome" in catalog(c, c.schema)
@@ -303,6 +301,13 @@ defmodule Mix.Tasks.AshOnetime.Gen.UpgradeTest do
     assert "ash_onetime_guard_idempotency_delete" in objects
     assert catalog(c, Postgres.routine_schema(schema)) == []
     refute "ash_onetime_idempotency_claims_hold_check" in claim_constraints(c, schema)
+    refute "ash_onetime_logical_partitions_restore" in objects
+
+    assert SQL.query!(
+             c.owner_repo,
+             "SELECT #{q(schema)}.ash_onetime_cleanup_idempotency(1)",
+             []
+           ).rows == [[0]]
 
     assert SQL.query!(
              c.owner_repo,

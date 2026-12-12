@@ -105,7 +105,7 @@ defp install_maintenance(mode) when mode in [:fresh, :upgrade] do
       PERFORM set_config('role',migrating_role,true);
     END IF;
 
-    SELECT coalesce(jsonb_agg(jsonb_build_object('oid',p.oid,'identity',p.oid::regprocedure::text,'definition',pg_get_functiondef(p.oid),'owner',pg_get_userbyid(p.proowner))),'[]')
+    SELECT coalesce(jsonb_agg(jsonb_build_object('oid',p.oid,'identity',format('%I.%I(%s)',install_schema,p.proname,pg_catalog.oidvectortypes(p.proargtypes)),'definition',pg_get_functiondef(p.oid),'owner',pg_get_userbyid(p.proowner))),'[]')
     INTO old_functions FROM pg_proc p WHERE p.pronamespace=schema_oid
       AND p.proname IN ('ash_onetime_cleanup_idempotency','ash_onetime_cleanup_nonce','ash_onetime_reap_idempotency',
         'ash_onetime_cleanup_eligible','ash_onetime_guard_nonce_delete','ash_onetime_guard_idempotency_delete','ash_onetime_guard_idempotency_update','ash_onetime_guard_effect_outcome',
