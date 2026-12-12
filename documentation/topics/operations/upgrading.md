@@ -12,8 +12,6 @@ serving requests on the new release.
 
 This guide targets v2.0.0.
 
-This development version is unpublished, and [HexDocs](https://hexdocs.pm/ash_onetime/) covers the published release.
-
 ## Upgrade from 1.x to 2.0.0
 
 ### Dependencies
