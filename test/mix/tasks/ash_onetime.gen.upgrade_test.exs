@@ -279,6 +279,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.UpgradeTest do
         "DROP SCHEMA IF EXISTS #{q(Postgres.routine_schema(schema))} CASCADE",
         []
       )
+
       SQL.query!(c.owner_repo, "DROP SCHEMA IF EXISTS #{q(schema)} CASCADE", [])
     end)
 
