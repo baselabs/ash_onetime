@@ -8,7 +8,8 @@ for partitioning <- [nil, 2] do
               "Claims#{partitioning || "Plain"}"
             ) do
     use AshOnetime.Test.ExternalStateCase, async: false
-    alias AshOnetime.Test.{Migration, ShippedMigrations}
+    alias AshOnetime.{Error, Transaction, Verified}
+    alias AshOnetime.Test.{Clock, Migration, ShippedMigrations}
     alias Mix.Tasks.AshOnetime.Gen.Migrations, as: Generator
     @moduletag hash_partitions: partitioning
     @moduletag install_in_test: true
@@ -72,7 +73,7 @@ for partitioning <- [nil, 2] do
     end
 
     @tag :nonce_bound_consumer_handover
-    test "#{partitioning || "plain"}: a consumer's own sweep record hands its cutoff to the bound",
+    test "#{partitioning || "plain"}: a consumer's sweep cutoff moves the bound, prune runs and a swept proof is refused",
          c do
       install_historical(c, unquote(partitioning))
       claims = rel(c, "ash_onetime_nonce_claims")
@@ -137,6 +138,41 @@ for partitioning <- [nil, 2] do
 
       assert {:ok, %{rows: [[%{"checks" => %{"trust" => true}}]]}} =
                step(c, "ash_onetime_maintenance_status", "")
+
+      # (d) The package's prune runs on the handed-over store and removes an expired claim.
+      SQL.query!(
+        c.runtime_repo,
+        "INSERT INTO #{claims} (id,logical_partition,operation_hash,scope_hash,key_hash,issued_at,admitted_at,retain_until,inserted_at,verifier_id) VALUES (gen_random_uuid(),'global',sha256('operation'::bytea),sha256('scope'::bytea),sha256('expired'::bytea),transaction_timestamp()-interval '2 days',transaction_timestamp()-interval '2 days',transaction_timestamp()-interval '1 day',transaction_timestamp()-interval '2 days','test')",
+        []
+      )
+
+      assert {:ok, %{rows: [[1]]}} = step(c, "ash_onetime_cleanup_nonce", "100")
+      assert scalar(c.owner_repo, "SELECT count(*) FROM #{claims}") == 0
+      assert DateTime.compare(scalar(c.owner_repo, "SELECT cutoff FROM #{relation}"), saved) != :lt
+
+      # (e) A proof the consumer spent and swept before the upgrade has no row left; its
+      # acceptance deadline is at or before the handed-over cutoff, so it stays refused.
+      issued = scalar(c.owner_repo, "SELECT transaction_timestamp()")
+      Clock.freeze(issued)
+      {:ok, verified} = Verified.new(key: "swept", issued_at: issued, verifier_id: "handover")
+
+      options = [
+        operation: {__MODULE__, :nonce},
+        partition: "global",
+        prefix: c.schema,
+        scope: "principal",
+        key: "swept",
+        verified: [verified],
+        max_age: 300,
+        retain_for: 664,
+        clock_skew: 0,
+        clock: Clock
+      ]
+
+      assert {:ok, {:error, %Error{code: :invalid_nonce_window}}} =
+               runtime_transaction(c, fn -> Transaction.nonce(Repo, options) end)
+
+      assert scalar(c.owner_repo, "SELECT count(*) FROM #{claims}") == 0
     end
 
     defp install_historical(c, partitions) do
