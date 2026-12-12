@@ -92,7 +92,8 @@ defmodule AshOnetime.Transaction do
   Returns `{:execute, admission}` for a new request, `{:replay, exact_bytes}` for a completed
   matching request, or a typed `AshOnetime.Error`. Reusing the locator with a different
   fingerprint returns `:key_reused_with_different_request`; an incomplete matching request
-  returns `:request_in_progress`.
+  returns `:request_in_progress`; a completed matching request whose stored response has
+  passed its retention returns `:response_expired` while the key stays reserved.
   """
   @spec idempotency(Ecto.Repo.t(), keyword()) ::
           {:execute, admission()} | {:replay, binary()} | {:error, Error.t()}
@@ -412,6 +413,19 @@ defmodule AshOnetime.Transaction do
       not locator_matches?(claim, target, request) -> invariant_error()
       not digest_matches?(claim.fingerprint, request.fingerprint) -> fingerprint_error()
       true -> {:error, Error.new(:request_in_progress, "request is already processing")}
+    end
+  end
+
+  defp resolve_idempotency(
+         %Result{status: :complete_expired, transaction: :open, claim: %Claim{} = claim},
+         target,
+         request,
+         _codec
+       ) do
+    cond do
+      not locator_matches?(claim, target, request) -> invariant_error()
+      not digest_matches?(claim.fingerprint, request.fingerprint) -> fingerprint_error()
+      true -> {:error, Error.new(:response_expired, "stored response has expired")}
     end
   end
 
