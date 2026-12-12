@@ -40,8 +40,9 @@ and `:nonce` for cleanup, `:reaped` for reap, `:partitions_created` for roll, an
 `:prefix`, `:step` and `:outcome` (`:ok`, `:skipped` or `{:error, error}`).
 `AshOnetime.Maintenance.status/2` emits `[:ash_onetime, :maintenance, :status]` with
 `%{schemas: count}` and `:install`, `:ready?`, `:refused?` and `:reasons`. The
-`[:ash_onetime, :cleanup]` and `[:ash_onetime, :reap]` events above come only from direct
-`AshOnetime.Store` calls, so dashboards for scheduled maintenance read the step event.
+`[:ash_onetime, :cleanup]` and `[:ash_onetime, :reap]` events above are not emitted by
+`AshOnetime.Maintenance.run/2` or the scheduled runner, so dashboards for scheduled
+maintenance read the step event.
 `AshOnetime.Telemetry.attach/0` does not forward the maintenance events.
 
 ## Store diagnostics

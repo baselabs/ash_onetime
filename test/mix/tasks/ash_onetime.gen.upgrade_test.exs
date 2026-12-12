@@ -262,9 +262,8 @@ defmodule Mix.Tasks.AshOnetime.Gen.UpgradeTest do
   test "renderer upgrades restore routines when the rollback has a different search path", c do
     writer = connection!(c, :owner, 2, parameters: [search_path: q(c.schema)])
     write_install!(c.path, "v1.1.0", Repo)
-
-    assert [@install_version] ==
-             Ecto.Migrator.run(Repo, c.path, :up, prefix: c.schema, dynamic_repo: writer)
+    install_opts = [all: true, prefix: c.schema, dynamic_repo: writer]
+    assert [@install_version] == Ecto.Migrator.run(Repo, c.path, :up, install_opts)
 
     File.write!(
       Path.join(c.path, "20260102000000_add_ash_onetime_operation_hold.exs"),

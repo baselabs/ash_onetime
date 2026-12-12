@@ -119,6 +119,9 @@ defmodule AshOnetime.OperationHoldTest do
 
   test "after release, a retry whose response expired returns response_expired", ctx do
     id = complete!(ctx.prefix, "released-expired")
+    # Release moves the response deadline with the claim deadline, so the response expires
+    # after the release.
+    assert {:ok, {:ok, 1}} = release(ctx.prefix)
 
     restore_fixture!(
       Repo,
@@ -126,7 +129,6 @@ defmodule AshOnetime.OperationHoldTest do
       [uuid(id)]
     )
 
-    assert {:ok, {:ok, 1}} = release(ctx.prefix)
     assert {:ok, %{responses_expired: 1, idempotency: 0}} = Store.cleanup(ctx.target, 100)
 
     assert {:ok, {:error, %Error{code: :response_expired}}} =
