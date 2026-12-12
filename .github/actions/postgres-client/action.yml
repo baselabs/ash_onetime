@@ -40,7 +40,13 @@ runs:
         # apt's own timeouts fire only on an idle connection, and nothing caps the whole command;
         # Work 46855147931 stalled three jobs here until their 85-minute limit. Slowest green in
         # that run, 35 jobs: update 32 s, install 11 s; the bounds are about 4x and 5x those.
-        sudo timeout 120 apt-get update -q
+        # Refresh only the PGDG source added above: the image's other third-party sources can
+        # fail independently (Work 48923386553: packages.microsoft.com answered 403). The image's
+        # Ubuntu index files stay in place for dependencies outside PGDG.
+        sudo timeout 120 apt-get update -q \
+          -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/pgdg.list \
+          -o Dir::Etc::sourceparts=- \
+          -o APT::Get::List-Cleanup=0
         libpq="${LIBPQ_VERSION:-$VERSION}"
         # The pins are authoritative: the runner image may ship a newer libpq5 than the pin.
         sudo timeout 60 apt-get install -y -q --no-install-recommends --allow-downgrades "postgresql-client-$major=$VERSION" "libpq5=$libpq"
