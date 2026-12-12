@@ -11,7 +11,7 @@ defmodule AshOnetime.Delivery.TransactionRollbackTest do
   import AshOnetime.Test.DeliveryCase
 
   alias AshOnetime.Delivery
-  alias AshOnetime.Test.DeliveryExamples.{NestedDeliverCheck, Outer, Resource}
+  alias AshOnetime.Test.DeliveryExamples.{NestedDeliverHook, Outer, Resource}
 
   setup_all do
     installation = install_store!()
@@ -48,19 +48,19 @@ defmodule AshOnetime.Delivery.TransactionRollbackTest do
     end
 
     @tag executing_only_transaction: true
-    test "case B on #{route}: a nested deliver/2 in a policy check under Ash's transaction", %{
+    test "case B on #{route}: a nested deliver/2 in a before_action hook under Ash's transaction", %{
       prefix: prefix
     } do
       build = builder(prefix, @route, unique_key("policy-transaction"))
 
-      Process.put({NestedDeliverCheck, :subject}, build)
+      Process.put({NestedDeliverHook, :subject}, build)
 
       outer =
         Outer
         |> Ash.ActionInput.for_action(:outer, %{})
         |> Ash.run_action(authorize?: true)
 
-      nested = Process.delete({NestedDeliverCheck, :result})
+      nested = Process.delete({NestedDeliverHook, :result})
 
       assert {:error, _error} = outer
       assert error_code(nested) == :executing_only_in_transaction

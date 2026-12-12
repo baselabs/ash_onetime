@@ -3,13 +3,14 @@
 # SPDX-License-Identifier: MIT
 
 defmodule AshOnetime.Delivery.AshFactsTest do
-  # The Ash facts of §2.7.7 that deliver/2 relies on, observed at Ash 3.37.4 from inside
+  # The Ash facts of §2.7.7 that deliver/2 relies on, observed at Ash 3.40.1 from inside
   # real `deliver/2` calls against the real store:
   #
   #   * F1: a prepended around-action encloses before-action, the data layer and
   #     after-action, all in the calling process.
-  #   * F7: the generic order, from around_transaction to the return-type load, with the
-  #     input in the transaction reason.
+  #   * F7: the generic order, from authorization to the return-type load, with the
+  #     input in the transaction reason. Since Ash 3.39.2 authorization runs first,
+  #     before around_transaction and outside the transaction.
   #   * F8: tracer success callbacks receive neither result nor subject; `set_error/2`
   #     receives the raw exception and a stacktrace with arguments.
   #   * F9: `to_error_class/2` keeps the subject, context included, in the error.
@@ -101,7 +102,7 @@ defmodule AshOnetime.Delivery.AshFactsTest do
 
   describe "F7: the generic order" do
     @tag ash_fact: :f7
-    test "around_transaction to the return-type load, with the input in the reason", %{
+    test "authorization to the return-type load, with the input in the reason", %{
       prefix: prefix,
       canary: canary
     } do
@@ -149,10 +150,10 @@ defmodule AshOnetime.Delivery.AshFactsTest do
       assert nested == []
 
       assert [
+               {:authorize, :armed},
                {:around_transaction_in, :armed},
                {:before_transaction, :armed},
                {{:transaction_begin, reason}, :armed},
-               {:authorize, :armed},
                {:produced, :claimed},
                {:before_action, :sealed},
                {:run, :sealed},

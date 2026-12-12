@@ -39,33 +39,37 @@ defmodule AshOnetime.Test.DeliveryExamples.OuterRun do
 
   alias Ash.Error.Invalid
 
-  # The outer action fails after its policy check ran, so Ash rolls back the transaction
-  # the check ran in.
+  # The outer action fails after its before_action hook ran, so Ash rolls back the
+  # transaction the hook ran in.
   @impl true
   def run(_input, _opts, _context),
     do: {:error, Invalid.exception(errors: [])}
 end
 
-defmodule AshOnetime.Test.DeliveryExamples.NestedDeliverCheck do
+defmodule AshOnetime.Test.DeliveryExamples.NestedDeliverHook do
   @moduledoc false
-  use Ash.Policy.SimpleCheck
+  use Ash.Resource.Preparation
 
-  # Runs a nested `AshOnetime.deliver/2` from inside a policy check, under the outer
-  # action's transaction. The subject comes from the process dictionary; the result goes
-  # back to the test process the same way.
+  # Runs a nested `AshOnetime.deliver/2` from a before_action hook, which Ash runs inside
+  # the outer action's transaction (actions/action.ex, run_with_transaction). The subject
+  # comes from the process dictionary; the result goes back to the test process the same
+  # way. Authorization no longer runs there: since Ash 3.39.2 a generic action authorizes
+  # before its transaction opens.
   @impl true
-  def describe(_opts), do: "runs a nested executing-only delivery"
+  def supports(_opts), do: [Ash.ActionInput]
 
   @impl true
-  def match?(_actor, _context, _opts) do
-    case Process.delete({__MODULE__, :subject}) do
-      nil ->
-        true
+  def prepare(input, _opts, _context) do
+    Ash.ActionInput.before_action(input, fn input ->
+      case Process.delete({__MODULE__, :subject}) do
+        nil ->
+          input
 
-      build when is_function(build, 0) ->
-        Process.put({__MODULE__, :result}, AshOnetime.deliver(build.()))
-        true
-    end
+        build when is_function(build, 0) ->
+          Process.put({__MODULE__, :result}, AshOnetime.deliver(build.()))
+          input
+      end
+    end)
   end
 end
 
@@ -250,13 +254,14 @@ defmodule AshOnetime.Test.DeliveryExamples.Outer do
   actions do
     action :outer, :integer do
       transaction? true
+      prepare AshOnetime.Test.DeliveryExamples.NestedDeliverHook
       run {AshOnetime.Test.DeliveryExamples.OuterRun, []}
     end
   end
 
   policies do
     policy action(:outer) do
-      authorize_if AshOnetime.Test.DeliveryExamples.NestedDeliverCheck
+      authorize_if always()
     end
   end
 end

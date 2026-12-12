@@ -82,13 +82,11 @@ defmodule AshOnetime.Delivery.NestedClaimTest do
   end
 
   # A Task crossing: the nested operation runs in another process, whose dictionary has
-  # no entry. Generic actions with policies authorize inside the transaction
-  # (actions/action.ex:180-260), where the sandboxed connection is held by this process,
-  # so a generic row crosses from its before_transaction hook only.
+  # no entry. Every route authorizes before its transaction opens (generic actions since
+  # Ash 3.39.2, actions/action.ex:78-91), so every route crosses from both callbacks.
   for route <- @routes,
       callback <- [:policy, :before_transaction],
-      shape <- [:a, :b],
-      route != :generic or callback == :before_transaction do
+      shape <- [:a, :b] do
     @route route
     @hook_callback callback
     @shape shape
@@ -314,21 +312,17 @@ defmodule AshOnetime.Delivery.NestedClaimTest do
     end
   end
 
-  # The expected outcome of each matrix row (§2.7.4, decisions 1 and 3). A CRUD action
-  # authorizes and runs before_transaction hooks outside its transaction
-  # (actions/update/update.ex:359-362), so a nested operation there commits or fails on
-  # its own. A generic action with `transaction? true` authorizes inside its transaction
-  # (actions/action.ex:180-260): a nested Ash call joins it inline
-  # (data_layer.ex:640-641), and a nested failure rolls the whole transaction back, so
-  # the outer call fails with the nested error and nothing commits.
+  # The expected outcome of each matrix row (§2.7.4, decisions 1 and 3). Every route
+  # authorizes and runs before_transaction hooks outside its transaction: CRUD actions
+  # always have (actions/update/update.ex:359-362), and generic actions do since Ash
+  # 3.39.2 moved authorization ahead of around_transaction (actions/action.ex:78-91;
+  # EEF-CVE-2026-137446). A nested operation there commits or fails on its own.
   defp expected(route, callback, shape) do
-    inside? = route == :generic and callback != :before_transaction
-
     # A hard destroy whose record the nested call removed fails the outer's filter
     # authorization (actions/destroy/destroy.ex:150).
     removed? = route == :destroy and callback != :before_transaction
 
-    if inside?, do: inside_transaction(shape), else: outside_transaction(shape, removed?)
+    outside_transaction(shape, removed?)
   end
 
   defp outside_transaction(:a, removed?),
@@ -350,17 +344,6 @@ defmodule AshOnetime.Delivery.NestedClaimTest do
 
   defp outside_transaction(:deliver_fail, _removed?),
     do: %{outer: :executed, nested: :failed, claims: 1}
-
-  defp inside_transaction(:a), do: %{outer: :lost, nested: :ok, claims: 0}
-
-  defp inside_transaction(:b),
-    do: %{outer: {:error, :executing_only_refused}, nested: nil, claims: 0}
-
-  defp inside_transaction(shape) when shape in [:cS, :cC],
-    do: %{outer: {:error, :executing_only_requires_call}, nested: nil, claims: 0}
-
-  defp inside_transaction(_deliver),
-    do: %{outer: :executed, nested: {:error, :executing_only_in_transaction}, claims: 1}
 
   # The producer reports each production in this process (the fact, never the value), so
   # a row counts the productions both calls made here.
