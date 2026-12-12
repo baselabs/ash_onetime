@@ -256,7 +256,8 @@ defmodule Mix.Tasks.AshOnetime.Gen.UpgradeTest do
     assert Ecto.Migrator.run(UnnamedRepo, c.path, :down, opts ++ [step: 4]) ==
              Enum.reverse(versions)
 
-    assert_rolled_back(c, c.schema)
+    # The restored 1.0 routine resolves its tables through the caller's search_path.
+    assert_rolled_back(c, c.schema, repo)
   end
 
   test "renderer upgrades restore routines when the rollback has a different search path", c do
@@ -491,7 +492,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.UpgradeTest do
     assert "ash_onetime_idempotency_claims_hold_check" in claim_constraints(c, schema)
   end
 
-  defp assert_rolled_back(c, schema) do
+  defp assert_rolled_back(c, schema, routine_repo \\ nil) do
     objects = catalog(c, schema)
     refute Enum.any?(@ledger_objects, &(&1 in objects))
     assert "ash_onetime_idempotency_claims_retain_until_index" in objects
@@ -502,7 +503,7 @@ defmodule Mix.Tasks.AshOnetime.Gen.UpgradeTest do
     refute @logical_restore in objects
 
     assert SQL.query!(
-             c.owner_repo,
+             routine_repo || c.owner_repo,
              "SELECT #{q(schema)}.ash_onetime_cleanup_idempotency(1)",
              []
            ).rows == [[0]]
