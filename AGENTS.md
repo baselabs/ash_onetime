@@ -68,7 +68,7 @@ Dockerfile, a release script or a secret.
   organization API-read credential is used only for the collision check. The read-back job
   verifies the served archives and exports `release-assets`. The Published Livebooks job
   runs after read-back with the same actor restriction and no environment or key. Qualification
-  uses only local package consumers. After read-back, tag the release commit `v<version>` and
+  uses only local package consumers. After read-back, create the annotated tag `baselabs_ash_onetime-v<version>` (the docs `source_ref`) on the release commit and
   create the GitHub release from that run's `release-assets`, with notes from the packaged
   changelog.
 - **You write your own workflow changes; the infrastructure session reviews them.** Before landing a change to
