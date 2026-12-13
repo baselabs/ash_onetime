@@ -10,7 +10,9 @@ Use this guide to upgrade an existing AshOnetime installation. Prepare the appli
 and its scheduled jobs, migrate the database, then verify each installed schema before
 serving requests on the new release.
 
-This guide targets v2.0.0.
+This guide targets v2.0.1.
+
+This development version is unpublished, and [HexDocs](https://hexdocs.pm/ash_onetime/) covers the published release.
 
 ## Upgrade from 1.x to 2.0.0
 

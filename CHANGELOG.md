@@ -8,6 +8,8 @@ SPDX-License-Identifier: MIT
 
 All notable changes to this project are documented in this file.
 
+## Unreleased — 2.0.1
+
 ## v2.0.0 — December 12, 2026
 
 ### Upgrade actions

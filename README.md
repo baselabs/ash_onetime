@@ -17,6 +17,8 @@ AshOnetime is an [Ash Framework](https://hexdocs.pm/ash/) extension for transact
 PostgreSQL actions that need safe retries or one-time proof consumption. Declare the strategy,
 the scope, and the key on each protected action.
 
+This development version is unpublished, and [HexDocs](https://hexdocs.pm/ash_onetime/) covers the published release.
+
 ## Guarantees
 
 - Idempotency executes a local effect once per scoped key and replays its stored result
