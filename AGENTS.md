@@ -40,15 +40,16 @@ The lock and `.tool-versions` pin development releases; published ranges preserv
 
 ## CI/CD and releases
 
-The organization's infrastructure session owns CI/CD, the build box, releases and their keys for
-every product. The organization's CI requirements for every product are binding here. Re-read
+This repository owns its CI, its publish workflow, its tags and its GitHub releases; its own
+session releases them. The infrastructure session operates the hosts and shared runners and
+publishes nothing. The organization's CI requirements for every product are binding here. Re-read
 them, from the infrastructure repository's default branch, whenever you touch a workflow, a
 Dockerfile, a release script or a secret.
 
-- **Your part ends at the default branch.** Land only through the landing tool. Never release,
-  deploy, publish, tag a version, dispatch a workflow, push an image by hand, or handle a
-  release, publish or CI key. When something should go out, send the infrastructure session one
-  message: the repository, the full commit, what goes out and anything it needs.
+- **Your part ends at the published release.** Land only through the landing tool. Publish only
+  a landed, qualified default-branch commit, after the release coordinator's go-ahead and an
+  exposure check that clears that commit's tree. Never print, test or handle a publish or CI
+  key; the workflow's environment holds it. Never push an image by hand.
 - **A landing ends with its cleanup.** A landing is not done until everything the change created
   is gone. In the same step that confirms the default branch moved, remove:
   - its work branch, on GitHub and locally (`git branch -d` succeeds, because the landed commits
@@ -61,13 +62,15 @@ Dockerfile, a release script or a secret.
   replacement lands. The landing report lists what was removed. A child agent's final report
   lists every branch, ref, worktree, file and artifact it created, so the landing can remove
   them.
-- **Publication.** Infra dispatches `publish.yml` from the default branch with the full
-  qualified `release_commit`. The shared Hex action builds and records both archives during
+- **Publication.** Dispatch `publish.yml` from the default branch with the full qualified
+  `release_commit`. The shared Hex action builds and records both archives during
   qualification. The upload job uses workload identity in environment `publish`; the
   organization API-read credential is used only for the collision check. The read-back job
   verifies the served archives and exports `release-assets`. The Published Livebooks job
   runs after read-back with the same actor restriction and no environment or key. Qualification
-  uses only local package consumers.
+  uses only local package consumers. After read-back, tag the release commit `v<version>` and
+  create the GitHub release from that run's `release-assets`, with notes from the packaged
+  changelog.
 - **You write your own workflow changes; the infrastructure session reviews them.** Before landing a change to
   `.github/`, a Dockerfile, a release script or anything that touches a secret, send the
   infrastructure session the branch and head and wait for its review. Take any CI/CD, runner,
